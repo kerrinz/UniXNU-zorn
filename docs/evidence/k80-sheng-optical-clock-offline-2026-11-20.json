@@ -1,0 +1,85 @@
+{
+  "K80_hardware_capture_present": false,
+  "Sheng_hardware_capture_present": false,
+  "application_pair": {
+    "bytes": 1573,
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/screen-probe-20261120/frame-timing-v419/pair.json",
+    "sha256": "e50b893db3fb332f4355f629e78c0c970d60198a3a3f4235752b8259319f8b16"
+  },
+  "checked": [
+    "Exact video hash and frame PTS sequence binding for every supplied capture timestamp.",
+    "Fixed 8-second capture-clock window with per-sample bounded error included at both endpoints.",
+    "A 4x-retimed copy reproduces the original sample bounds when supplied with a correctly associated clock archive.",
+    "PTS-only compatibility with earlier archives and v3 applications."
+  ],
+  "confirmation_boundary": [
+    "The independent origin and physical accuracy of submitted capture timestamps require separate hardware evidence.",
+    "The historical 30 fps archive describes its captured sample rate. It does not establish camera capability in other modes.",
+    "Frame ID estimates apply to the three optical bands. Full-screen frames and tearing require separate evidence."
+  ],
+  "device_stop_reason": "RuntimeError('primary GPT differs')",
+  "fixture": {
+    "bytes": 7302,
+    "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/scripts/check-ios26-optical-clock.py",
+    "sha256": "e978a41ab99910408b3d430eb1f6b00232a0a4c0002f8c3d1302cf0f09051e07"
+  },
+  "historical_camera_clip": {
+    "bytes": 417464,
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/camera-host-recheck-20261116-7da6a423e3a6/camera-only-3s.mp4",
+    "sha256": "e00357c91561ab0546663d100a9bc38fa480c31e1bca6dbfecaf2541d7a7f5a4"
+  },
+  "historical_camera_encoded_pts_samples_per_second": 29.976423038059952,
+  "historical_camera_samples": 90,
+  "ideal_120fps_model": {
+    "begin_capture_s": 1.0,
+    "confirmed_advances": 959,
+    "confirmed_advances_per_s": 119.875,
+    "duration_s": 8,
+    "end_capture_s": 9.0,
+    "first_measured_capture_s": 0.0,
+    "in_window_band_disagreement": 0,
+    "in_window_matched_samples": 1919,
+    "in_window_unreadable": 0,
+    "in_window_video_samples": 1921,
+    "largest_camera_interval_ms": 4.166666666666667,
+    "largest_matched_sample_gap_ms": 4.166666666666667,
+    "last_measured_capture_s": 10.0,
+    "max_directly_confirmable_advances_per_s_from_camera_samples": 240.0,
+    "ordered_possible_advances": 961,
+    "ordered_possible_advances_per_s": 120.125,
+    "outer_sample_gap_after_ms": 4.166666666666667,
+    "outer_sample_gap_before_ms": 4.166666666666667,
+    "outer_valid_ids": [
+      120,
+      1081
+    ]
+  },
+  "phone_access": false,
+  "physical_screen_fps": null,
+  "result": {
+    "bytes": 24141,
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/screen-probe-20261120/clock-v422-review/result.json",
+    "sha256": "4e58763d5da36b977b367140998f7ac0df4b355d1b4119e645a9c360a0645207"
+  },
+  "screen_probe_version": 7,
+  "storage_recovery": {
+    "bytes": 716,
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/v422-optical-storage-recovery.json",
+    "sha256": "ce1ebade11a219b31928bd73c25085181bed60741afb19f625b461a2dc9b1af8"
+  },
+  "tool": {
+    "bytes": 13604,
+    "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/scripts/compare-ios26-screen-fps.py",
+    "sha256": "ff3af6ba02da69556dbd38c38a68ec90cbf999a7eeb49478ed8a85c070ff596c"
+  },
+  "v3_compatibility": {
+    "bytes": 4034,
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/screen-probe-20261120/clock-v422-review/v3-compat.json",
+    "sha256": "bae884a0c2543523998b3bb213ad9cb1e93a9df82130619c0c8d11af9dbccb49"
+  },
+  "v421_offline_preflight": {
+    "bytes": 28799,
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v421-disjoint-rows-33bac4d294b74136b3ca032d83065103/host-tests/sustained-preflight.json",
+    "sha256": "0d5b9a349dad19416652a8d1ec8efe4d65047a255533c5853a1d6bbf990160d5"
+  }
+}

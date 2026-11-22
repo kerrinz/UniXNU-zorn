@@ -16,6 +16,7 @@ from pathlib import Path
 import socket
 import struct
 import subprocess
+import tempfile
 import time
 
 from zorn_adb_endpoint import LEGACY_ARCHIVE_PORT, LOOPBACK, bundle_port, device_arguments, port_number
@@ -251,7 +252,25 @@ def validate_admission(path, bundle_path):
     return bundle, claim
 
 
+RECOVERY_ARCHIVE_RESERVE_BYTES = 16 * 1024 * 1024
+
+
 def run(bundle, claim, *, record_result=None):
+    # Hold real blocks on the archive filesystem before consuming the claim.
+    # Reported free space can include APFS space that writes cannot allocate.
+    with tempfile.TemporaryFile(dir=claim.parent) as reserve:
+        chunk = bytes(1024 * 1024)
+        for _ in range(RECOVERY_ARCHIVE_RESERVE_BYTES // len(chunk)):
+            if reserve.write(chunk) != len(chunk):
+                raise OSError('short Recovery archive reservation')
+        reserve.flush()
+        os.fsync(reserve.fileno())
+        if os.fstat(reserve.fileno()).st_blocks * 512 < RECOVERY_ARCHIVE_RESERVE_BYTES:
+            raise OSError('Recovery archive reservation did not allocate its backing blocks')
+        return run_reserved(bundle, claim, reserve, record_result=record_result)
+
+
+def run_reserved(bundle, claim, reserve, *, record_result=None):
     out, pins = claim.parent, bundle['pins']
     port = bundle_port(bundle)
     current = load(CURRENT)
@@ -379,6 +398,7 @@ def run(bundle, claim, *, record_result=None):
         else:
             raise RuntimeError(f'no Recovery within {io.deadline_seconds}s;STOP,no reboot/flash/retry')
         status['recovery_observed_seconds'] = time.monotonic() - started
+        reserve.close()
         after = protected_recovery(io, pins, bundle['accepted_recovery'])
         for name, data in after.items():
             (out / ('after-' + name + '.bin')).write_bytes(data)
@@ -403,6 +423,8 @@ def run(bundle, claim, *, record_result=None):
         status.update(status='failed-device-operations-stopped', error=repr(error))
         raise
     finally:
+        # Make the reserve available even when the run failed during capture.
+        reserve.close()
         try:
             record()
         except OSError as error:

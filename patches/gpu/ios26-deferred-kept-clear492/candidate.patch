@@ -1,0 +1,22 @@
+--- a/MiniIOMobileFramebuffer.cpp
++++ b/MiniIOMobileFramebuffer.cpp
+@@ -2652,13 +2652,12 @@
+ 			}
+ 		}
+ #if defined(ZORN_IOS26)
+-        const auto clearBegan = fZornGap470.previousDoneUs ? mach_absolute_time() : 0;
+-#endif
+-		MiniIOSurfaceClearKept();               /* (the next frame is some milliseconds away) */
+-#if defined(ZORN_IOS26)
+-        if (clearBegan) fZornGap470.measure(ZornScaledStageTrace408::ClearKept,
+-            zornDisplayUptimeUs348(clearBegan), zornDisplayUptimeUs348(mach_absolute_time()));
+-#endif
++        // Live scanout keeps the presenter available for the next frame.
++        // surfaceMemoryBack schedules the existing delayed scrub. Reuse of
++        // a dirty kept allocation still zeroes and writes it back first.
++        if (!fZornGap470.previousDoneUs)
++#endif
++            MiniIOSurfaceClearKept();
+ 	}
+ #if defined(ZORN_IOS26)
+     if (stage) {

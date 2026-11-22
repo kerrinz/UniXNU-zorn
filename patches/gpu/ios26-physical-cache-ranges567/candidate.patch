@@ -1,0 +1,48 @@
+--- a/NativeAdrenoCpu.cpp
++++ b/NativeAdrenoCpu.cpp
+@@ -7,6 +7,7 @@
+ #include <kern/clock.h>
+ #include <vm/memory_types.h>
+ extern "C" vm_offset_t phystokv(uint64_t pa);
++extern "C" vm_map_address_t phystokv_range(uint64_t pa, vm_size_t *max_len);
+ extern "C" uint64_t gPhysBase,gPhysSize;   /* the physical range phystokv covers (the kernel's own DRAM); anything else panics in phystokv */
+ extern "C" void pmap_set_cache_attributes(ppnum_t pn,unsigned int cacheattr);
+ extern "C" unsigned int pmap_cache_attributes(ppnum_t pn);
+@@ -88,15 +89,28 @@
+         const size_t line=(size_t)4<<((ctr>>16)&15);
+         if(line>4096) {enable_preemption();return kIOReturnUnsupported;}
+         __asm__ volatile("dsb sy":::"memory");
+-        for(unsigned run=0;run<64 && offset<bytes;++run,offset+=4096) {
+-            /* A page outside the kernel's DRAM is device memory (the firmware framebuffer the display hand-off imports): the CPU maps it
+-             * uncached (kIOMapInhibitCache), no cache line of it exists to maintain, and phystokv would panic on it (int-080: illegal PA
+-             * 0xb8000000). */
+-            const uint64_t page=physical+offset;
+-            if(page<gPhysBase || page-gPhysBase>=gPhysSize)continue;
+-            const vm_offset_t alias=phystokv(page);
+-            if(!alias) {__asm__ volatile("dsb sy":::"memory");enable_preemption();return kIOReturnUnsupported;}
+-            for(uintptr_t address=alias,end=alias+4096;address<end;address+=line) {
++        const size_t remaining = bytes - offset;
++        const size_t runEnd = offset + (remaining < 64 * 4096 ? remaining : 64 * 4096);
++        while (offset < runEnd) {
++            const uint64_t page = physical + offset;
++            if (page < gPhysBase || page - gPhysBase >= gPhysSize) {
++                offset += 4096;
++                continue;
++            }
++            // Keep the same DRAM eligibility check for every 4 KiB unit.
++            // XNU clips a range at the actual physical-aperture mapping boundary.
++            vm_size_t length = runEnd - offset;
++            const uint64_t dramLeft = gPhysSize - (page - gPhysBase);
++            if (length > dramLeft) length = (dramLeft + 4095) & ~uint64_t(4095);
++            const vm_map_address_t alias = phystokv_range(page, &length);
++            if (!alias || !length || (length & 4095) || length > runEnd - offset ||
++                alias > UINTPTR_MAX - length) {
++                __asm__ volatile("dsb sy":::"memory");
++                enable_preemption();
++                return kIOReturnUnsupported;
++            }
++            offset += length;
++            for(uintptr_t address=alias,end=alias+length;address<end;address+=line) {
+                 if(op==NativeAdrenoClean)__asm__ volatile("dc cvac, %0"::"r"(address):"memory");
+                 else if(op==NativeAdrenoCleanInvalidate)__asm__ volatile("dc civac, %0"::"r"(address):"memory");
+                 else __asm__ volatile("dc ivac, %0"::"r"(address):"memory");

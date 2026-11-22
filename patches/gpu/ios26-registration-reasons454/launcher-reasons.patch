@@ -1,0 +1,26 @@
+diff --git a/OpenScreenProbe.mm b/OpenScreenProbe.mm
+--- a/OpenScreenProbe.mm
++++ b/OpenScreenProbe.mm
+@@ -116,14 +116,16 @@
+         NSURL *actual = registeredURL(proxyClass);
+         if (isExpectedURL(actual)) return 0;
+         // A record for a different URL is a conflict. Only seed an absent entry.
+-        if (actual || !bundleOnReadOnlyRoot() || !volatileAppRegistry())
+-            return report("bundle_registration_mismatch", 8);
++        if (actual) return report("registry_url_conflict", 12);
++        if (!bundleOnReadOnlyRoot()) return report("registry_bundle_unverified", 13);
++        if (!volatileAppRegistry()) return report("registry_mount_unverified", 14);
+         if (![workspace respondsToSelector:@selector(_LSPrivateRebuildApplicationDatabasesForSystemApps:internal:user:)])
+-            return report("foreground_request_unavailable", 9);
++            return report("registry_rebuild_unavailable", 15);
+         // Same system/internal scope as UniXNU-houji. No user app rebuild.
+-        if (![workspace _LSPrivateRebuildApplicationDatabasesForSystemApps:YES internal:YES user:NO] ||
+-            !isExpectedURL(registeredURL(proxyClass)))
+-            return report("bundle_registration_mismatch", 8);
++        if (![workspace _LSPrivateRebuildApplicationDatabasesForSystemApps:YES internal:YES user:NO])
++            return report("registry_rebuild_refused", 16);
++        if (!isExpectedURL(registeredURL(proxyClass)))
++            return report("registry_lookup_after_rebuild_failed", 17);
+         return 0;
+     }
+ 

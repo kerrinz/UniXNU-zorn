@@ -1,0 +1,147 @@
+{
+  "architecture": "arm64e",
+  "baseline": {
+    "bytes": 7992,
+    "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/docs/evidence/k80-gpu-v410-ib-mapping-lookup-offline-2026-11-20.json",
+    "sha256": "e26bbba93b4b6745fa4c27e33e60f9155244cc568f8f3f9b3cb32b3635aacfbc"
+  },
+  "boot": {
+    "bytes": 11923456,
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v411-iova-range-search-b67fd46520574afb87aaefd8b092bdae/release/ios-26.6.2-23G90/zorn_ios26/boot/boot.img",
+    "sha256": "f55609fc59990895971cc11e0b5ed89b066d86b0028c6837301693b4f333ddcf"
+  },
+  "boot_tag": "b67fd46520574afb87aaefd8b092bdae",
+  "cpu_page_bytes": 16384,
+  "device_ready": false,
+  "device_stop_reason": "RuntimeError('primary GPT differs')",
+  "exact_FAT_and_boot_inputs": {
+    "bytes": 1946,
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v411-iova-range-search-b67fd46520574afb87aaefd8b092bdae/release/ios-26.6.2-23G90/zorn_ios26/payload/payload.json",
+    "sha256": "f2389bdde92766ef4aa87989cdabe50e59ccb5bc51c8aa7c9b4cdc862eeae49c"
+  },
+  "fat": {
+    "bytes": 201326592,
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v411-iova-range-search-b67fd46520574afb87aaefd8b092bdae/release/ios-26.6.2-23G90/zorn_ios26/payload/payload.img",
+    "sha256": "8c4f28d62558854c20b88ef2f6c9a4da52d87bf40f8bde969edd9f6271b50990"
+  },
+  "hardware_qualified": false,
+  "host_checks": [
+    {
+      "bytes": 1008,
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v411-iova-range-search-b67fd46520574afb87aaefd8b092bdae/host-tests/iova-range/result.json",
+      "sha256": "be700c8ea75ba351aa0af1427d2023db170623784fbca14e8c8bb8b76574d64d"
+    },
+    {
+      "bytes": 1080,
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v411-iova-range-search-b67fd46520574afb87aaefd8b092bdae/host-tests/ib-mapping/result.json",
+      "sha256": "7e52403852970242de1aa6fa6ce79b9ad4f52e16174ccfc150f79675ecaab26c"
+    },
+    {
+      "bytes": 1679,
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v411-iova-range-search-b67fd46520574afb87aaefd8b092bdae/host-tests/submit-rollback/result.json",
+      "sha256": "e8bad039ac05e4133a9d07608470fb07e62aeaa7092900cd0fc67216ef91fd26"
+    },
+    {
+      "bytes": 1080,
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v411-iova-range-search-b67fd46520574afb87aaefd8b092bdae/host-tests/package-readback.json",
+      "sha256": "5c633f32c3171e3d0007a1757d6fd1aed446afae30ec1f872b4dbd61da258059"
+    }
+  ],
+  "host_model": {
+    "max_range_slots": 262144,
+    "randomized_comparisons": 32768,
+    "stdout": [
+      "full range table: 67108864 v410 slot visits, 4352 v411 binary probes",
+      "PASS partition edges, upper-address wrap boundary, and 32768 map/unmap comparisons"
+    ]
+  },
+  "kernel": {
+    "bytes": 31198936,
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v411-iova-range-search-b67fd46520574afb87aaefd8b092bdae/release/ios-26.6.2-23G90/zorn_ios26/kernel/kernel.macho",
+    "sha256": "2b134e1c6e525c06f75f1ec78e6f6f973b62a0b8765c509d640566b9078e4c7d"
+  },
+  "limits": [
+    "The existing SMMU audit rejects nonascending or overlapping seed ranges. The VM preserves that ordering within each half.",
+    "Only overlap and location CPU work uses binary search. Physical alias checks, full mapping span verification, table transactions, cache maintenance and retirement remain on the same paths.",
+    "The comparison counts are for a model at the compiled maximum range capacity. Device latency and physical screen FPS require device observations.",
+    "After an ENOSPC in the boot packer, packaging resumed from the complete FAT after rechecking linked objects, changed source pins and all FAT members."
+  ],
+  "link_command": {
+    "bytes": 18124,
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v411-iova-range-search-b67fd46520574afb87aaefd8b092bdae/link-command.json",
+    "sha256": "771fbca35aadcc893de595671c8752f3d08f8be61a51855bf631dda169469b3e"
+  },
+  "link_filelist": {
+    "bytes": 238005,
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v411-iova-range-search-b67fd46520574afb87aaefd8b092bdae/link.filelist",
+    "sha256": "e322399ce65d7badc27fa6196ec43aa9f8599552cdce21e1232c98be712c6f87"
+  },
+  "link_receipt": {
+    "bytes": 357114,
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v411-iova-range-search-b67fd46520574afb87aaefd8b092bdae/release/ios-26.6.2-23G90/zorn_ios26/kernel/native-inputs.json",
+    "sha256": "e8684999b17fecc779663c4c246130986fd06f98622dba39403bc8cad1beed23"
+  },
+  "native_link_inputs": 1400,
+  "os_profile": "iOS 26.6.2 (23G90)",
+  "package_manifest": {
+    "bytes": 1731,
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v411-iova-range-search-b67fd46520574afb87aaefd8b092bdae/release/ios-26.6.2-23G90/zorn_ios26/package.manifest.json",
+    "sha256": "6891057be295a7fa6ad6f08e0f64629554e8b984284a6ee6a6f219d59dc1f080"
+  },
+  "package_readback_recipe": {
+    "bytes": 3707,
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v411-iova-range-search-b67fd46520574afb87aaefd8b092bdae/host-tests/verify-package.py",
+    "sha256": "d0c3eba365e48c1dd9249928cd52a28991ba9313f7d0aee95960e5f96bbecd2e"
+  },
+  "phone_access": false,
+  "physical_screen_fps": null,
+  "prior_vm_inputs": {
+    "bytes": 799,
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v411-iova-range-search-b67fd46520574afb87aaefd8b092bdae/prior-vm-inputs.json",
+    "sha256": "74f9d300e603358c00efd7a5a808677440c46ffb91c07469a588b3a63b960043"
+  },
+  "recipe": [
+    {
+      "bytes": 4002,
+      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/patches/gpu/ios26-iova-range-search411/kernel.patch",
+      "sha256": "2363e9cc320e2f0b7ec3ed4a9086275acfc4be0cff9a352bd1b493558bcb2980"
+    },
+    {
+      "bytes": 9861,
+      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/patches/gpu/ios26-iova-range-search411/replay.py",
+      "sha256": "061248f79a01a2b36c425110f2d566cd108801a35c5d9ebc83459a63ffdd3a5f"
+    },
+    {
+      "bytes": 2983,
+      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/patches/gpu/ios26-iova-range-search411/check.py",
+      "sha256": "09261ab94ce1c2ae68f2151ba2559ce8f10a9495a8ceeb5277f4047a981932a6"
+    },
+    {
+      "bytes": 4453,
+      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/patches/gpu/ios26-iova-range-search411/check.cpp",
+      "sha256": "c43390994c919807b5e7bd4205a9eb964f807ff1e55744b9b50069f436edbc8e"
+    }
+  ],
+  "recompiled_objects": 14,
+  "smmu_live_audit_source": {
+    "bytes": 44054,
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/source/board/zorn/firmware/gpu-direct-vm-core-candidate/sparse/ArmSmmu4KLive.c",
+    "sha256": "ecdd361a63c9714098fbcfbbe5a249ebaf50e4b1e7aa05a387b164f66ecb92c4"
+  },
+  "smmu_live_compile_recipe": {
+    "bytes": 14573,
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/release-23g90-verified/zorn/ios-26.6.2-23G90/zorn_ios26/kernel/native-build/components/1254-1254-ZornGen7SparseLive.cpo.command.json",
+    "sha256": "da2cb01008aab2f18e5822e6c6f9d51ce41752b8f1095be636e7d5978e595f40"
+  },
+  "source_binding": {
+    "bytes": 6116,
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v411-iova-range-search-b67fd46520574afb87aaefd8b092bdae/inputs.json",
+    "sha256": "5f73e6cb897a7d098bf28d66ec5d2268088ca03d06427d6d9d010c3d2b5c8f58"
+  },
+  "verify_result": {
+    "bytes": 1155,
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v411-iova-range-search-b67fd46520574afb87aaefd8b092bdae/verified-offline.json",
+    "sha256": "ffdd82fa894db993de205b649902c5f5a9a24bf54174b065a5d874214cf85084"
+  },
+  "version": 411
+}

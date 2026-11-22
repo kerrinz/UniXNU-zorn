@@ -1,0 +1,166 @@
+--- a/MiniIOMobileFramebuffer.cpp
++++ b/MiniIOMobileFramebuffer.cpp
+@@ -103,6 +103,11 @@
+ static uint32_t houji26FBOpenAttempts, houji26FBClientStarts;
+ static bool houji26FBPublished;
+ #if defined(ZORN_IOS26)
++static uint32_t zornActiveDisplayClients;
++extern "C" bool zorn26_display_client_active533()
++{
++    return __atomic_load_n(&zornActiveDisplayClients, __ATOMIC_ACQUIRE) != 0;
++}
+ static uint32_t zornBackboardOpens, zornBackboardStarts, zornBackboardSwapEnds;
+ static uint64_t zornBackboardFirstReturn;
+ static uint32_t zornBackboardFirstFrameStages;
+@@ -3376,6 +3381,14 @@
+ 	bool                    fClosed;
+ #if defined(ZORN_IOS26)
+     bool fBackboardCaller;
++    bool fDisplayClientCounted;
++    void withdrawDisplayClient() {
++        // Called while fLock is held, or from final free after all references drain.
++        if (fDisplayClientCounted) {
++            fDisplayClientCounted = false;
++            __atomic_fetch_sub(&zornActiveDisplayClients, 1u, __ATOMIC_RELEASE);
++        }
++    }
+ #endif
+ 
+ 	static void vsyncFired(thread_call_param_t self, thread_call_param_t unused);
+@@ -3401,6 +3414,7 @@
+ #if UNIXNU_IOS26
+     __atomic_fetch_add(&houji26FBOpenAttempts, 1U, __ATOMIC_RELAXED);
+ #if defined(ZORN_IOS26)
++    fDisplayClientCounted = false;
+     fBackboardCaller=zorn26BackboardCaller();
+     if(fBackboardCaller)__atomic_fetch_add(&zornBackboardOpens,1U,__ATOMIC_RELAXED);
+ #endif
+@@ -3431,6 +3445,12 @@
+     if (ready) __atomic_fetch_add(&houji26FBClientStarts, 1U, __ATOMIC_RELAXED);
+ #if defined(ZORN_IOS26)
+     if (ready && fBackboardCaller) {
++        IOLockLock(fLock);
++        if (!fClosed && !fDisplayClientCounted) {
++            __atomic_fetch_add(&zornActiveDisplayClients, 1u, __ATOMIC_RELEASE);
++            fDisplayClientCounted = true;
++        }
++        IOLockUnlock(fLock);
+         __atomic_fetch_add(&zornBackboardStarts, 1U, __ATOMIC_RELAXED);
+         zorn26_note_backboard_display_client();
+     }
+@@ -3445,6 +3465,9 @@
+ 	if (fLock != NULL) {
+ 		IOLockLock(fLock);
+ 		fClosed = true;
++#if defined(ZORN_IOS26)
++        withdrawDisplayClient();
++#endif
+ 		IOLockUnlock(fLock);
+ 	}
+ 	if (fVSyncCall != NULL) {
+@@ -3459,6 +3482,9 @@
+ void
+ IOMobileFramebufferUserClient::free(void)
+ {
++#if defined(ZORN_IOS26)
++    withdrawDisplayClient();
++#endif
+ 	if (fVSyncCall != NULL) {
+ 		thread_call_cancel_wait(fVSyncCall);
+ 		thread_call_free(fVSyncCall);
+--- a/ZornUiSceneService269.cpp
++++ b/ZornUiSceneService269.cpp
+@@ -36,6 +36,7 @@
+ extern "C" void zorn26_sample_apps_display_smmu336(uint32_t (&)[ZornDisplaySmmu336::Words]);
+ extern "C" void zorn26_display_live_trace348(uint32_t *);
+ extern "C" void zorn26_scanout_reservation_snapshot345(uint32_t *);
++extern "C" bool zorn26_display_client_active533();
+ extern "C" bool zorn26_native_writer_ready527(void *);
+ extern "C" void zorn26_with_native_writer527(uint32_t *, bool (*)(void *, void *), void *);
+ extern "C" void zorn26_ordinary_writer_delay524(void *, unsigned);
+@@ -490,7 +491,8 @@
+ template<class Port, class Wait, class Copy, class OwnsFront>
+ bool compareOrdinaryCadence524(Port &port, uint64_t deadline, Wait wait, Copy copy,
+                                OwnsFront ownsFront, uint32_t (&out)[12], bool freshNative = false,
+-                               void (*activated)(uint64_t, unsigned) = nullptr)
++                               void (*activated)(uint64_t, unsigned) = nullptr,
++                               bool (*clientActive)() = nullptr)
+ {
+     namespace P = ZornK80AutorefreshPeriod347;
+     namespace S = ZornPostAutoRefresh479;
+@@ -521,7 +523,7 @@
+     const bool sampled = S::sample(ordinary, baseline, copy, P::Inherited);
+     if (!ordinary.valid || !ownsFront()) return freshNative; // No period change has been attempted.
+     const auto now = port.nowUs();
+-    if (!sampled || now >= deadline || deadline - now < 4500000) return true;
++    if ((clientActive && !clientActive()) || !sampled || now >= deadline || deadline - now < 4500000) return true;
+     const auto entered = P::change(port, P::Inherited, P::Comparison);
+     if (entered.state != P::State::Applied) return !entered.keepResources;
+     // Keep the selected cadence for the available board lease. Leave time
+@@ -531,8 +533,22 @@
+         ? (deadline - armed - 3500000) / 1000 : 0;
+     const unsigned holdMs = unsigned(budgetMs < 120000 ? budgetMs : 120000);
+     if (activated) activated(armed, holdMs);
+-    const bool observed = holdMs >= S::SampleMs &&
+-        S::sample(ordinary, fast, copy, P::Comparison, holdMs);
++    bool observed = false;
++    if (clientActive) {
++        // The last complete one-second sample is reported. Reporting a sample
++        // does not end ownership while a compositor client still needs scanout.
++        while (clientActive()) {
++            const uint64_t stamp = port.nowUs();
++            if (stamp >= deadline || deadline - stamp < 4500000) break;
++            uint32_t interval[S::Words]{};
++            if (!S::sample(ordinary, interval, copy, P::Comparison)) break;
++            for (unsigned i = 0; i < S::Words; ++i) fast[i] = interval[i];
++            observed = true;
++        }
++    } else {
++        observed = holdMs >= S::SampleMs &&
++            S::sample(ordinary, fast, copy, P::Comparison, holdMs);
++    }
+     if (!ordinary.valid || !ownsFront() || P::change(port, P::Comparison, P::Inherited).state != P::State::Applied)
+         return false;
+     if (observed) {
+@@ -741,6 +757,7 @@
+     // and the declared boot observation limit.
+     uint64_t bootLimit = 0;
+     nanoseconds_to_absolutetime(Sync401::BootLimitUs * 1000, &bootLimit);
++    const uint64_t boardDeadline = deadline;
+     // Leave time for native handoff and serial readback within the fixed boot.
+     uint64_t reportingLimit = 0;
+     nanoseconds_to_absolutetime(245000000ull * 1000, &reportingLimit);
+@@ -750,6 +767,13 @@
+     uint32_t autonomousTrial = 0;
+     const bool autonomous = PE_parse_boot_argn("zorn26_autonomous_scanout_trial", &autonomousTrial,
+                                               sizeof(autonomousTrial)) && autonomousTrial == 1;
++    if (!autonomous) {
++        // In the one-shot boot leave 15 s for serial completion and recovery.
++        // The actual board lease remains an independent upper bound.
++        uint64_t recoveryLimit = 0;
++        nanoseconds_to_absolutetime((Sync401::BootLimitUs - 15000000) * 1000, &recoveryLimit);
++        deadline = boardDeadline < recoveryLimit ? boardDeadline : recoveryLimit;
++    }
+     // The autonomous diagnostic keeps its full manual transfer budget.
+     // Admit a late producer only when the actual session can still fit.
+     const uint64_t operationUs = autonomous ? ZornSustainedScanout400::WatchReserveUs +
+@@ -896,7 +920,7 @@
+                         scanoutPlan401.bootTag[i] = kZornPlatformRecordTrial[i];
+                     __atomic_store_n(&scanoutPlanPublished401, 1u, __ATOMIC_RELEASE);
+                     screenDisplayStage449(ZornScreenDisplayPlanPublished449);
+-                });
++                }, zorn26_display_client_active533);
+             if (!safe) {
+                 out[R::Retain] = 1;
+                 port.mmio.retainControllerMappings();
+--- a/ZornUfsOwner26.cpp
++++ b/ZornUfsOwner26.cpp
+@@ -1590,7 +1590,7 @@
+ {
+     // Keep two slots for the asynchronous display result without delaying
+     // GPU gates or changing the 30-normal-frame and 38-packet limits.
+-    return idle && normal >= 28 && normal < 30 && uptimeUs < 250000000 &&
++    return idle && normal >= 28 && normal < 30 && uptimeUs < 287000000 &&
+            (!displayEnded || (displayRestored && !postRefresh));
+ }
+ 

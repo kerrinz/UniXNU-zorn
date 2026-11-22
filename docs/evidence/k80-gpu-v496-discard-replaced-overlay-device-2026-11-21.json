@@ -1,0 +1,305 @@
+{
+  "version": 496,
+  "scope": "single-92988a43-ios26-v496-ef2404cd65-discard-replaced-overlay-5037",
+  "boot_tag": "ef2404cd65c0442580c416f295486a2b",
+  "boot_sha256": "f6bc0acd8216e4411c1f8510385187fc4b43c257ce706d8702831226b33ca318",
+  "manual_link_timing": {
+    "start_us": 124527417,
+    "count": 1214,
+    "program_to_latch_us": 116657,
+    "program_to_ctl_done_us": 15122857,
+    "program_to_dsi_done_us": 15119363,
+    "dsi_done_to_retire_us": 97441,
+    "copies": 4,
+    "means_us": {
+      "program_to_latch_us": 96.09308072487644,
+      "program_to_ctl_done_us": 12457.04859967051,
+      "program_to_dsi_done_us": 12454.170510708402,
+      "dsi_done_to_retire_us": 80.26441515650741
+    }
+  },
+  "completed_transfer_timing": {
+    "session": {
+      "start_us": 124527417,
+      "stop_us": 172528440,
+      "completed": 1214,
+      "phases": {
+        "queue_to_draw": {
+          "total_us": 16942657,
+          "mean_us": 13956.060131795717,
+          "max_us": 24852
+        },
+        "ready_to_program": {
+          "total_us": 4155244,
+          "mean_us": 3422.7710049423395,
+          "max_us": 10573
+        },
+        "program_to_completion": {
+          "total_us": 15216804,
+          "mean_us": 12534.434925864909,
+          "max_us": 17215
+        }
+      },
+      "restored": true
+    },
+    "copies": 4
+  },
+  "rgb_grid_scanout": {
+    "session": {
+      "start_us": 124527417,
+      "stop_us": 172528440,
+      "sampled_transfers": 1214,
+      "changed_rgb_grid": 732,
+      "first_changed_us": 125236079,
+      "last_changed_us": 171947113,
+      "restored": true,
+      "sampled_changes_per_active_second": 15.249674991301747,
+      "physical_screen_fps": null
+    },
+    "copies": 4
+  },
+  "recovery": {
+    "identities": {
+      "before": {
+        "family": "TWRP",
+        "properties": {
+          "ro.orangefox.boot": "",
+          "ro.twrp.boot": "1",
+          "ro.twrp.version": "3.7.1_16-POCO_F7_Pro-By_Mr3333_droid"
+        },
+        "identity_scope": "property identity only;not hardware or storage authority"
+      },
+      "after": {
+        "family": "TWRP",
+        "properties": {
+          "ro.orangefox.boot": "",
+          "ro.twrp.boot": "1",
+          "ro.twrp.version": "3.7.1_16-POCO_F7_Pro-By_Mr3333_droid"
+        },
+        "identity_scope": "property identity only;not hardware or storage authority"
+      }
+    },
+    "duration_seconds": 335.2296467500273,
+    "protected_pairs": 7,
+    "adb_server_port": 5037,
+    "protected_GPT_and_root_manifest": true,
+    "BCB_before_boot_checked": true
+  },
+  "thermal_stop_confirmed": false,
+  "physical_screen_fps": null,
+  "physical_screen_fps_measured": false,
+  "sustained_DSI": {
+    "start_us": 124527417,
+    "stop_us": 172528440,
+    "nominal_duration_us": 48000000,
+    "first_DSI_completion_us": 124579965,
+    "last_DSI_completion_us": 172511368,
+    "attempts": 1214,
+    "completed": 1214,
+    "refused": 0,
+    "last_transfer": 12,
+    "result": "restored",
+    "retain": false,
+    "attempt_limit_reached": false,
+    "DSI_completions_per_active_second": 25.291127649508635
+  },
+  "known_task": {
+    "raw": 0,
+    "phase": 6,
+    "flags": 63,
+    "grant_raw": 0,
+    "ring_read": 101,
+    "ring_write": 101,
+    "fence": 2,
+    "completed_fence": 2,
+    "native_outstanding": 0,
+    "submit_outstanding": 0,
+    "VM_poisoned": 0,
+    "submit_poisoned": 0,
+    "device_references": 0,
+    "output_crc": 3896750698,
+    "first_bad": 4294967295,
+    "expected_bad_byte": 0,
+    "actual_bad_byte": 0,
+    "table_acquires": 2,
+    "table_releases": 2,
+    "ring_busy": 1895825408,
+    "ring_status": 1,
+    "io_raw": 0,
+    "task_OOB_flags": 127,
+    "task_OOB_raw": 0,
+    "available": true,
+    "task_complete": true,
+    "checks": {
+      "completed_worker": true,
+      "actual_snapshot": true,
+      "original_task_completed": true,
+      "grant_returned_success": true,
+      "ring_idle_record": true,
+      "real_fence_completed": true,
+      "no_task_outstanding": true,
+      "not_poisoned": true,
+      "unmapped_no_device_references": true,
+      "actual_RGBA_readback": true,
+      "table_lease_balance": true,
+      "native_IO_success": true,
+      "actual_task_OOB_release": true
+    },
+    "scope": "Initial retained native kernel known-image task only;not a Metal frontend/ordinary surface/physical scanout or long-term stability oracle"
+  },
+  "staging": {
+    "start_us": 124527417,
+    "requested": true,
+    "buffer_bytes": 12582912,
+    "snapshots": 0,
+    "staged_DSI_completions": 0,
+    "direct_DSI_completions": 1214,
+    "bytes_copied": 0,
+    "copy_total_us": 0,
+    "copy_max_us": 0,
+    "staged_draw_total_us": 0,
+    "direct_draw_total_us": 1177700,
+    "mean_snapshot_us": null,
+    "mean_staged_draw_us": null,
+    "mean_direct_draw_us": 970.0988467874794
+  },
+  "thermal_sample_peak_celsius": {
+    "cpu": 71.1,
+    "gpu": 61.0
+  },
+  "optical_grid_calibration": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v496-discard-replaced-overlay-ef2404cd65c0442580c416f295486a2b/observation-v496/optical-grid-calibration.json",
+    "bytes": 295,
+    "sha256": "79d91c6c3c7f863f54fc1c1ef5b42b4cac29da81c62fbda6671b5f60fa8e159c"
+  },
+  "optical_bounds": {
+    "version": 496,
+    "boot_tag": "ef2404cd65c0442580c416f295486a2b",
+    "dsi_completions": 1214,
+    "video_sha256": "3b24cac5cd1c072a932603873fb9f8e634d4fdcb93c3b7889a4230bb9a6ec51f",
+    "pts_samples": 4496,
+    "segments": [
+      [
+        271,
+        539,
+        283,
+        246
+      ],
+      [
+        625,
+        549,
+        628,
+        241
+      ],
+      [
+        980,
+        545,
+        984,
+        262
+      ]
+    ],
+    "three_strip_samples": 361,
+    "total_accepted_samples": 490,
+    "counters": {
+      "accepted_two_strip_samples": 129,
+      "conflicting_strip_samples": 2
+    },
+    "strict": {
+      "begin_pts_s": 50.112233,
+      "end_pts_s": 98.621433,
+      "first_observed_id": 2,
+      "last_observed_id": 1214,
+      "confirmed_advances_lower_bound": 67,
+      "possible_advances_upper_bound": 1212,
+      "observed_advances_per_second_lower": 1.3811813016912255,
+      "observed_advances_per_second_upper": 24.984951308205453
+    },
+    "bracketed": {
+      "begin_pts_s": 50.112233,
+      "end_pts_s": 98.621433,
+      "first_observed_id": 2,
+      "last_observed_id": 1214,
+      "confirmed_advances_lower_bound": 191,
+      "possible_advances_upper_bound": 1212,
+      "observed_advances_per_second_lower": 3.937397442134688,
+      "observed_advances_per_second_upper": 24.984951308205453
+    },
+    "whole_screen_fps_measured": false,
+    "matched_application_workload": false
+  },
+  "optical_replay": {
+    "decoder": {
+      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/patches/gpu/ios26-discard-replaced-overlay496/inspect-marker-quorum.py",
+      "bytes": 6293,
+      "sha256": "eba0280db5041b74bbd3ed3d756ec2cf654468d886eae6f209fdb9f16cbd0d1f"
+    },
+    "check": {
+      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/patches/gpu/ios26-discard-replaced-overlay496/check-marker-quorum.py",
+      "bytes": 2023,
+      "sha256": "9f96a5cdf2ab2ca85dee25bfc04a5fc63694e0a6c380fa2d77e5567b53d77930"
+    },
+    "runs": {
+      "493": {
+        "video_analysis": {
+          "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v493-manual-link-timing-bound-e9a10d10242d4155bf2e6b8d474159a9/observation-v493/optical-bracketed.json",
+          "bytes": 1322,
+          "sha256": "bc5700443e788d5e8a61366505d422f2c89a2e8d6b641eedeb03d66a1f310f25"
+        },
+        "strict_advances": 166,
+        "bracketed_advances": 337
+      },
+      "494": {
+        "video_analysis": {
+          "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v494-confirmed-rgb-fca8a8ad54c34e14b0a56e8ac55a23e2/observation-v494/optical-bracketed.json",
+          "bytes": 1321,
+          "sha256": "919c64e74076a0609aa00a31ad95a7d701a89a64dfbc7f7d1bcd99fef0d3b999"
+        },
+        "strict_advances": 82,
+        "bracketed_advances": 290
+      },
+      "495": {
+        "video_analysis": {
+          "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v495-contiguous-optical-rows-26cd62915dce41bb91a30a984a95f266/observation-v495/optical-bracketed.json",
+          "bytes": 1360,
+          "sha256": "6e91556c9911be77baf4ec20a39f5b4fabff70ad6704e29d077858b038faebbc"
+        },
+        "strict_advances": 95,
+        "bracketed_advances": 264
+      },
+      "496": {
+        "video_analysis": {
+          "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v496-discard-replaced-overlay-ef2404cd65c0442580c416f295486a2b/observation-v496/optical-bracketed.json",
+          "bytes": 1321,
+          "sha256": "6fceb7f4ff0e36fcb2fb5cba78a147f3e0510f64ddc23941dc87270a3e2e5199"
+        },
+        "strict_advances": 67,
+        "bracketed_advances": 191
+      }
+    },
+    "matched_application_workload": false
+  },
+  "verified_archive": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v496-discard-replaced-overlay-ef2404cd65c0442580c416f295486a2b/evidence-verified.json",
+    "bytes": 51132,
+    "sha256": "6e3e0082c866d0655f012c493f7fc2f674540113998e635b2e785fbcadb92fc1"
+  },
+  "build_record": {
+    "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/docs/evidence/k80-gpu-v496-discard-replaced-overlay-offline-2026-11-21.json",
+    "bytes": 18404,
+    "sha256": "6ba9c041bf362449eafbc93084e89372c917811cfe0bda691647fc62cab9b0f3"
+  },
+  "comparison": {
+    "control": {
+      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/docs/evidence/k80-gpu-v495-contiguous-optical-rows-device-2026-11-21.json",
+      "bytes": 8047,
+      "sha256": "0c97f08851aa5f37b3d17544fe2ba4deaaa9ae9f852d94e6aeb40e83cccf5992"
+    },
+    "scene": "Unattended lock-screen windows; content was not matched frame by frame.",
+    "draw_prior_mean_us": 1147.3672131147541,
+    "draw_candidate_mean_us": 970.0988467874794,
+    "draw_delta_percent": -15.450011495974758,
+    "completed_dsi_delta": -6,
+    "actual_ui_fps_proven": false,
+    "matched_application_workload": false
+  }
+}

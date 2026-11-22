@@ -1,0 +1,151 @@
+--- a/ZornSustainedScanout400.h
++++ b/ZornSustainedScanout400.h
+@@ -4,8 +4,16 @@
+ #include <stdint.h>
+ 
+ namespace ZornSustainedScanout400 {
+-constexpr uint32_t DurationUs = 72000000;
+-constexpr uint32_t MaxAttempts = 1536;
++constexpr uint32_t DurationUs = 96000000;
++constexpr uint32_t MaxAttempts = 3072;
++constexpr uint32_t OpticalLastFrame = (1u << 11) - 1;
++constexpr uint32_t OpticalWindowUs = 60000000;
++static_assert(OpticalWindowUs < DurationUs && OpticalLastFrame < MaxAttempts);
++
++constexpr bool unmarked(uint32_t completed, uint64_t nowUs, uint64_t cutoverUs)
++{
++    return completed >= OpticalLastFrame || nowUs >= cutoverUs;
++}
+ constexpr uint32_t WatchReserveUs = 7000000;
+ constexpr uint32_t OwnerExtensionMs = DurationUs / 1000;
+ struct ManualLinkTiming {
+--- a/ZornScanoutSeconds482.h
++++ b/ZornScanoutSeconds482.h
+@@ -6,7 +6,7 @@
+ namespace ZornScanoutSeconds482 {
+ 
+ constexpr uint32_t SecondUs = 1000000;
+-constexpr unsigned Seconds = 73; // 72-second window and a final in-flight transfer.
++constexpr unsigned Seconds = 97; // 96-second window and a final in-flight transfer.
+ 
+ struct Bin {
+     uint8_t completed;
+--- a/MiniIOMobileFramebuffer.cpp
++++ b/MiniIOMobileFramebuffer.cpp
+@@ -772,8 +772,6 @@
+ static ZornOpticalPresentMarkers486::Overlay optical486[2];
+ // Cut the diagnostic overlay while the same writer and manual DSI path
+ // are still live. The deadline and its restore callback remain in charge.
+-static constexpr uint32_t ZornOverlayOffTailUs501 = 12000000;
+-static_assert(ZornOverlayOffTailUs501 < ZornSustainedScanout400::DurationUs);
+ static struct {
+     uint32_t cutoverUs, firstCleanUs, markedCompletions, cleanAddress;
+ } zornOverlay501;
+@@ -884,7 +882,7 @@
+         for (auto &slot : optical486) slot.valid = false;
+         activeGaps483 = {};
+         s.deadlineUs = zornDisplayUptimeUs348(s.deadline);
+-        zornOverlay501 = {uint32_t(s.deadlineUs - ZornOverlayOffTailUs501), 0, 0, 0};
++        zornOverlay501 = {s.sustained.startUs + ZornSustainedScanout400::OpticalWindowUs, 0, 0, 0};
+         s.out[Trace348::StopUs] = uint32_t(zornDisplayUptimeUs348(s.traceDeadline));
+         s.out[Trace348::Status] = Trace348::Active;
+         if (!__atomic_load_n(&zornQueueAdmissionPublished397, __ATOMIC_RELAXED))
+@@ -2853,7 +2851,9 @@
+         return false;
+     }
+     const uint64_t drawStarted = live ? mach_absolute_time() : 0;
+-    const bool cleanLogical = logical && zornDisplayUptimeUs348(drawStarted) >= zornOverlay501.cutoverUs;
++    const auto drawUptime = logical ? zornDisplayUptimeUs348(drawStarted) : 0;
++    const bool cleanLogical = logical && ZornSustainedScanout400::unmarked(
++        live->sustained.completed, drawUptime, zornOverlay501.cutoverUs);
+     uint32_t targetAddress = 0;
+     const uint8_t *previousPixels = nullptr;
+     if (live) {
+@@ -3067,7 +3067,6 @@
+             : live->logicalPresented ? rgb.confirmedSignature : readyRgb;
+         if (deferLiveSwap(mach_absolute_time())) return retryAfterRestore();
+         if (logical && !cleanLogical) {
+-            static_assert(ZornSustainedScanout400::MaxAttempts < (1u << 11));
+             const uint32_t tag = kZornPlatformTrial[0] | (uint32_t(kZornPlatformTrial[1]) << 8) |
+                 ((uint32_t(kZornPlatformTrial[2]) & 3) << 16);
+             ZornScanoutSeconds482::Bin rate{};
+@@ -3086,6 +3085,9 @@
+             const auto &shown = live->buffers.shown();
+             if (cleanLogical) {
+                 if (!zornOverlay501.firstCleanUs) {
++                    // The ID limit may require an earlier cutoff than the timer.
++                    if (drawUptime < zornOverlay501.cutoverUs)
++                        zornOverlay501.cutoverUs = uint32_t(drawUptime);
+                     zornOverlay501.firstCleanUs = uint32_t(shown.completed);
+                     zornOverlay501.markedCompletions = live->sustained.completed - 1;
+                 }
+--- a/ZornUiSceneService269.cpp
++++ b/ZornUiSceneService269.cpp
+@@ -706,7 +706,11 @@
+     // and the declared boot observation limit.
+     uint64_t bootLimit = 0;
+     nanoseconds_to_absolutetime(Sync401::BootLimitUs * 1000, &bootLimit);
++    // Leave time for native handoff and serial readback within the fixed boot.
++    uint64_t reportingLimit = 0;
++    nanoseconds_to_absolutetime(245000000ull * 1000, &reportingLimit);
+     if (deadline > bootLimit) deadline = bootLimit;
++    if (deadline > reportingLimit) deadline = reportingLimit;
+     static_assert(ZornSustainedScanout400::WatchReserveUs >= 7000000);
+     constexpr uint64_t operationUs = ZornSustainedScanout400::WatchReserveUs +
+         ZornSustainedScanout400::DurationUs;
+--- a/ZornUfsOwner26.cpp
++++ b/ZornUfsOwner26.cpp
+@@ -1325,7 +1325,7 @@
+     uint32_t post[ZornPostAutoRefresh479::Words]{};
+     if (zorn26_post_refresh_snapshot479(post)) {
+         char payload[128];
+-        const int count = snprintf(payload, sizeof(payload), ",au479=%x/%x/%x/%x/%x/%x/%x,af500=%x/%x/%x/%x/%x",
++        const int count = snprintf(payload, sizeof(payload), ",au521=%x/%x/%x/%x/%x/%x/%x,af500=%x/%x/%x/%x/%x",
+             ZornSustainedScanout400::DurationUs, post[0], post[1], post[2], post[3], post[4], post[5],
+             post[1], post[2], post[6], post[7], post[8]);
+         if (count > 0 && unsigned(count) < sizeof(payload))
+@@ -1334,7 +1334,7 @@
+     uint32_t twoTe510[8]{};
+     if (zorn26_two_te_live_snapshot510(twoTe510)) {
+         char payload[88];
+-        const int count = snprintf(payload, sizeof(payload), ",tl510=%x/%x/%x/%x/%x/%x/%x/%x",
++        const int count = snprintf(payload, sizeof(payload), ",tl521=%x/%x/%x/%x/%x/%x/%x/%x",
+             twoTe510[0], twoTe510[1], twoTe510[2], twoTe510[3],
+             twoTe510[4], twoTe510[5], twoTe510[6], twoTe510[7]);
+         if (count > 0 && unsigned(count) < sizeof(payload))
+@@ -1343,7 +1343,7 @@
+     uint32_t fault512[10]{};
+     if (zorn26_two_te_fault_snapshot512(fault512)) {
+         char payload[104];
+-        const int count = snprintf(payload, sizeof(payload), ",tf512=%x/%x/%x/%x/%x/%x/%x/%x/%x/%x",
++        const int count = snprintf(payload, sizeof(payload), ",tf521=%x/%x/%x/%x/%x/%x/%x/%x/%x/%x",
+             fault512[0], fault512[1], fault512[2], fault512[3], fault512[4], fault512[5],
+             fault512[6], fault512[7], fault512[8], fault512[9]);
+         if (count > 0 && unsigned(count) < sizeof(payload))
+@@ -1361,7 +1361,7 @@
+     uint32_t cutover[3]{};
+     if (zorn26_overlay_cutover501(cutover)) {
+         char payload[40];
+-        const int count = snprintf(payload, sizeof(payload), ",ov501=%x/%x/%x",
++        const int count = snprintf(payload, sizeof(payload), ",ov521=%x/%x/%x",
+                                    cutover[0], cutover[1], cutover[2]);
+         if (count > 0 && unsigned(count) < sizeof(payload))
+             size = ZornQueueAdmission397::append(line, cap, size, payload, unsigned(count));
+@@ -1389,7 +1389,7 @@
+     unsigned sustainedBytes = 0, stageBytes = 0, lossBytes = 0, rgbBytes = 0, timingBytes = 0, gapBytes = 0;
+     static_assert(ZornScanoutSeconds482::Seconds ==
+                   ZornSustainedScanout400::DurationUs / ZornScanoutSeconds482::SecondUs + 1);
+-    constexpr char cadencePrefix[] = ",pc502=";
++    constexpr char cadencePrefix[] = ",pc521=";
+     constexpr unsigned prefixBytes = sizeof(cadencePrefix) - 1;
+     char cadenceSummary[prefixBytes + ((2 * ZornScanoutSeconds482::Seconds + 2) / 3) * 4 + 1];
+     unsigned cadenceBytes = 0;
+@@ -1404,7 +1404,7 @@
+     unsigned busyBytes = 0;
+     ZornSustainedScanout400::Summary sustained{};
+     if (size && zorn26_sustained_scanout_snapshot400(sustained)) {
+-        const int n = snprintf(sustainedSummary, sizeof(sustainedSummary), ",ls400=%x/%x/%x/%x/%x/%x/%x/%x/%x/%x",
++        const int n = snprintf(sustainedSummary, sizeof(sustainedSummary), ",ls521=%x/%x/%x/%x/%x/%x/%x/%x/%x/%x",
+             sustained.startUs, sustained.stopUs, sustained.firstDoneUs, sustained.lastDoneUs,
+             sustained.attempts, sustained.completed, sustained.refused, sustained.lastTransfer,
+             sustained.result, sustained.retain);

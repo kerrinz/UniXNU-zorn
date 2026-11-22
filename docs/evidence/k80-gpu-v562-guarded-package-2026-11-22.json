@@ -1,0 +1,55 @@
+{
+  "boot_tag": "aa177cc082954459aff7564f341393a7",
+  "boot": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/v562-guarded-7g3zikfd/boot.img",
+    "bytes": 12230656,
+    "sha256": "c99965111bd3f7c06b61d0bc5e03ed1f506217e191af9d227456c3677c3348d4"
+  },
+  "ordinary_candidate": {
+    "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/docs/evidence/k80-gpu-v562-panel-horizontal-filter-offline-2026-11-22.json",
+    "bytes": 51052,
+    "sha256": "341d9dd73cb7b80ddf2ff9c4d122de32efa71340217534615061a39cdfa608b9"
+  },
+  "watchdog_candidate": {
+    "path": "/Volumes/macData/projects/ios-zorn/uefi-zorn/docs/evidence/k80-pre-dxe-watchdog-offline-2026-11-22.json",
+    "bytes": 2117,
+    "sha256": "ba317ca336fe5b0bf4d679de4c3015218cbe24eecfb723e87ddbc1784e979e66"
+  },
+  "FD": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/mailbox-fd556-gb0j2ehp/control-3wdzxcye/FV/FVMAIN_COMPACT.Fv",
+    "bytes": 3145728,
+    "sha256": "1bf94507996700b508474956f5d7f96fa7df764201951b0ce8e5ce8b592a11ab"
+  },
+  "BootShim": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/pre-dxe-watchdog-r2dc2xb5/guarded/shim-scratch/shim.bin",
+    "bytes": 4096,
+    "sha256": "8680fa495665f32e8902aabdcf0f01ff50e11666830f756455170976b834da14"
+  },
+  "FAT": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v562-panel-horizontal-filter-aa177cc082954459aff7564f341393a7/release/ios-26.6.2-23G90/zorn_ios26/payload/payload.img",
+    "bytes": 201326592,
+    "sha256": "9c782b1d4c088d3f68c67cd9620e7379ca8bb685c7bc5fbea0f1b3e3f752ffb6"
+  },
+  "verified_members": {
+    "EFI/BOOT/BOOTAA64.EFI": "ff9c6d7ed60b8d93976a736422cbfd2a4200f44c9cee0e3cd3a211a7cd19ae49",
+    "EFI/UniXNU/Drivers/DarwinBoot26.efi": "eeaa255a3ca0f5ce8cdf9ca0041e9c72fe814222c792d66912a73cd7b06ec7d0",
+    "EFI/UniXNU/Payloads/kernel.macho": "aade0e12d49d34def8c432e39c4cd176cf324f836406f06272d316489f26efe1",
+    "EFI/UniXNU/Payloads/kernel.macho.adt": "f74979bdeb629ef874f6fd6b38a1f266d8274d1affa6545dce20070692bc1014",
+    "EFI/UniXNU/unixnu.toml": "2c63141bf85ed9739b8ca830c78fe536157ab149bf7b00287899bf884695816e"
+  },
+  "root_sha256": "951d3de636fb50a26886ac6b07e24db5bf3da6a0b58be2706542f28339fca301",
+  "pack_command": [
+    "python3",
+    "-B",
+    "/Volumes/macData/projects/ios-zorn/uefi-zorn/scripts/package-zorn-boot.py",
+    "--pre-dxe-watchdog",
+    "--ramdisk",
+    "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v562-panel-horizontal-filter-aa177cc082954459aff7564f341393a7/release/ios-26.6.2-23G90/zorn_ios26/payload/payload.img",
+    "--fd",
+    "/Volumes/macData/projects/ios-zorn/out/zorn/mailbox-fd556-gb0j2ehp/control-3wdzxcye/FV/FVMAIN_COMPACT.Fv",
+    "-o",
+    "/Volumes/macData/projects/ios-zorn/out/zorn/v562-guarded-7g3zikfd/boot.img"
+  ],
+  "device_ready": false,
+  "device_boots": 0
+}

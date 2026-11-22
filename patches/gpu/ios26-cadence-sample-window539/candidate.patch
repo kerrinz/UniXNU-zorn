@@ -1,0 +1,45 @@
+--- a/ZornPostAutoRefresh479.h
++++ b/ZornPostAutoRefresh479.h
+@@ -12,9 +12,10 @@
+ // Runs with the display lease still held after a verified restore. The
+ // ordinary presenter can continue writing the front buffer during this read.
+ template<class Port, class CopySnapshot>
+-bool sample(Port &port, uint32_t (&out)[Words], CopySnapshot copySnapshot, uint32_t expected = Inherited, unsigned durationMs = SampleMs)
++bool sample(Port &port, uint32_t (&out)[Words], CopySnapshot copySnapshot, uint32_t expected = Inherited, unsigned durationMs = SampleMs, bool *lateWindow = nullptr)
+ {
+     namespace Cmd = ZornDpuCommandTransfer339;
++    if (lateWindow) *lateWindow = false;
+     constexpr uint32_t registers[] = {Cmd::InterfaceFrames, 0xa4, 0x298};
+     uint32_t first[3]{}, last[3]{};
+     const auto take = [&](uint32_t (&values)[3]) {
+@@ -34,8 +35,12 @@
+     if (!take(last)) return false;
+     const auto copiedAfter = copySnapshot();
+     const uint64_t end = port.nowUs();
+-    if (end < begin || end - begin < durationUs - 10000 || end - begin > durationUs + 500000 || end >= 300000000)
++    if (end < begin || end - begin < durationUs - 10000 || end >= 300000000)
+         return false;
++    if (end - begin > durationUs + 500000) {
++        if (lateWindow) *lateWindow = true;
++        return false;
++    }
+     out[Config] = expected;
+     out[BeginUs] = uint32_t(begin);
+     out[EndUs] = uint32_t(end);
+--- a/ZornUiSceneService269.cpp
++++ b/ZornUiSceneService269.cpp
+@@ -543,7 +543,13 @@
+             const uint64_t stamp = port.nowUs();
+             if (stamp >= deadline || deadline - stamp < 4500000) break;
+             uint32_t interval[S::Words]{};
+-            if (!S::sample(ordinary, interval, copy, P::Comparison)) break;
++            bool lateWindow = false;
++            if (!S::sample(ordinary, interval, copy, P::Comparison, S::SampleMs, &lateWindow)) {
++                // Both register snapshots and the lease survived a delayed wake.
++                // Discard the timing observation and recheck the client and deadline.
++                if (lateWindow) continue;
++                break;
++            }
+             for (unsigned i = 0; i < S::Words; ++i) fast[i] = interval[i];
+             observed = true;
+         }

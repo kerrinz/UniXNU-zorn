@@ -1,0 +1,121 @@
+diff --git a/MiniIOMobileFramebuffer.cpp b/MiniIOMobileFramebuffer.cpp
+--- a/MiniIOMobileFramebuffer.cpp
++++ b/MiniIOMobileFramebuffer.cpp
+@@ -439,7 +439,7 @@
+     uint64_t fZornRuntimeQueued341 = 0, fZornRuntimeCopied341 = 0;
+     bool fZornEpochOpen343 = false; // Actual GOP writer, guarded by fLock.
+     ZornGopLiveSession348::Session *fZornLiveScanout348 = nullptr; // Guarded by fLock.
+-    uint8_t *fZornScaledStage407 = nullptr; // Borrowed CPU scratch for the active session.
++    uint8_t *fZornScaledStage407 = nullptr; // Presenter-owned scratch, published under fLock.
+     ZornScaledStageTrace408::Summary fZornScaledStageTrace408; // Guarded by fLock.
+     ZornGopWriterReservation350::Reservation fZornWriterRequest350;
+     ZornPresentWake384::Event fZornWriterProgress395;
+@@ -783,10 +783,8 @@
+ {
+     struct Input {
+         Live348::Session &session;
+-        uint8_t *stage;
+         bool requested;
+-    } input{session, nullptr, gFilter && gScaledStage408};
+-    if (input.requested) input.stage = IONewData(uint8_t, ZornScaledStageBytes407);
++    } input{session, gFilter && gScaledStage408};
+     const bool retain = zorn26_with_gop_writer350(ZORN_SCANOUT_FRONT, ZORN_SCANOUT_STRIDE, session.phase, [](void *cookie) {
+         auto &input = *static_cast<Input *>(cookie);
+         auto &s = input.session;
+@@ -808,11 +806,10 @@
+         s.out[Trace348::Status] = Trace348::Active;
+         if (!__atomic_load_n(&zornQueueAdmissionPublished397, __ATOMIC_RELAXED))
+             zornQueueAdmission397.startUs = s.out[Trace348::StartUs];
+-        fb->fZornScaledStage407 = input.stage;
+         fb->fZornScaledStageTrace408 = {};
+         fb->fZornScaledStageTrace408.startUs = s.sustained.startUs;
+         fb->fZornScaledStageTrace408.requested = input.requested;
+-        fb->fZornScaledStageTrace408.capacity = input.stage ? ZornScaledStageBytes407 : 0;
++        fb->fZornScaledStageTrace408.capacity = fb->fZornScaledStage407 ? ZornScaledStageBytes407 : 0;
+         fb->fZornLiveScanout348 = &s;
+         while (s.canDraw(mach_absolute_time())) {
+             IOLockSleepDeadline(fb->fLock, &fb->fZornLiveScanout348, s.deadline, THREAD_UNINT);
+@@ -820,7 +817,6 @@
+         if (s.out[Trace348::Attempts] >= Trace348::MaxFlips)
+             s.out[Trace348::CapReached] = 1;
+         fb->fZornLiveScanout348 = nullptr;
+-        fb->fZornScaledStage407 = nullptr;
+         // The writer lock excludes all row jobs after withdrawal. The
+         // controller never receives an address from the CPU scratch.
+         s.sustained.stopUs = uint32_t(zornDisplayUptimeUs348(mach_absolute_time()));
+@@ -841,7 +837,6 @@
+             __atomic_store_n(&zornQueueAdmissionPublished397, 1u, __ATOMIC_RELEASE);
+         return s.out[Trace348::Retain] != 0;
+     }, &input);
+-    if (input.stage) IODeleteData(input.stage, uint8_t, ZornScaledStageBytes407);
+     return retain;
+ }
+ static uint32_t zornDisplayUptimeUs341(uint64_t absolute)
+@@ -2340,6 +2335,16 @@
+ #if UNIXNU_IOS26
+ 	bool paced = false;
+ #if defined(ZORN_IOS26)
++    // Allocate once outside the display and GPU locks. Ordinary and live
++    // presentation both use this CPU-only buffer on the same worker.
++    uint8_t *stage = nullptr;
++    if (gFilter && gScaledStage408 && (fPanelWidth != fWidth || fPanelHeight != fHeight))
++        stage = IONewData(uint8_t, ZornScaledStageBytes407);
++    if (stage) {
++        IOLockLock(fLock);
++        fZornScaledStage407 = stage;
++        IOLockUnlock(fLock);
++    }
+     ZornPresentCost278 cost278;ZornPresentClock278 clock278;
+     uint64_t leaseObserved278=0;
+     ZornSwapPhases349 phase349;
+@@ -2491,7 +2496,7 @@
+         if(terminal){
+             IOLockLock(fSwapLock);fZornPresenterStopped=true;
+             IOLockWakeup(fSwapLock,&fSwapsWaiting,false);IOLockUnlock(fSwapLock);
+-            return; // Lease was released first;do not drop unknown frame resources.
++            break; // Keep queued surfaces when device completion is uncertain.
+         }
+ #endif
+         if (!completed) {
+@@ -2514,6 +2519,16 @@
+ 		}
+ 		MiniIOSurfaceClearKept();               /* (the next frame is some milliseconds away) */
+ 	}
++#if defined(ZORN_IOS26)
++    if (stage) {
++        // Every show has joined its CPU row helpers and released its writer
++        // lease. Withdraw the scratch before freeing it on this worker.
++        IOLockLock(fLock);
++        fZornScaledStage407 = nullptr;
++        IOLockUnlock(fLock);
++        IODeleteData(stage, uint8_t, ZornScaledStageBytes407);
++    }
++#endif
+ }
+ 
+ /*
+@@ -2674,9 +2689,9 @@
+     }
+     ZornStagedLayer420 stagedSources[SWAP_LAYERS]{};
+     bool stagedFrame = false;
+-    if (live && fZornScaledStage407 && gpuReadLease && (!fRecBase || fRecDone) &&
++    if (fZornScaledStage407 && gpuReadLease && (!fRecBase || fRecDone) &&
+         (fPanelWidth != fWidth || fPanelHeight != fHeight)) {
+-        const uint64_t began = mach_absolute_time();
++        const uint64_t began = live ? mach_absolute_time() : 0;
+         const size_t bytes = zorn26StageScaledLayers420(fZornScaledStage407, ZornScaledStageBytes407,
+                                                         swap, surfaces, stagedSources);
+         if (bytes) {
+@@ -2684,8 +2699,10 @@
+             // Source reads are complete. Helpers receive only the private
+             // snapshot; the writer lock still protects it and the target.
+             gpuReadLease->release();
+-            fZornScaledStageTrace408.noteCopy(uint32_t(bytes), zornDisplayUptimeUs348(mach_absolute_time() - began));
+-            if (deferLiveSwap(mach_absolute_time())) return retryAfterRestore();
++            if (live) {
++                fZornScaledStageTrace408.noteCopy(uint32_t(bytes), zornDisplayUptimeUs348(mach_absolute_time() - began));
++                if (deferLiveSwap(mach_absolute_time())) return retryAfterRestore();
++            }
+         }
+     }
+     // Invalidate the CPU-copy view before the first store to the target.

@@ -1,0 +1,443 @@
+--- a/ZornGopLiveSession348.h
++++ b/ZornGopLiveSession348.h
+@@ -56,4 +56,5 @@
+     ZornSustainedScanout400::Summary sustained{};
+     bool sampleAttempt = false;
++    bool logical = false, logicalPresented = false;
+ 
+     bool canDraw(uint64_t now) const
+--- a/ZornUiSceneService269.cpp
++++ b/ZornUiSceneService269.cpp
+@@ -11,4 +11,5 @@
+ #include "ZornQseedTrace477.h"
+ #include "ZornPostAutoRefresh479.h"
++#include "ZornLogicalScanout480.h"
+ #include "ZornScreenProbeState448.inc"
+ #include <sys/proc_private.h>
+@@ -312,5 +313,5 @@
+ uint32_t postRefresh479[ZornPostAutoRefresh479::Words]{};
+ uint32_t postRefreshPublished479 = 0;
+-constexpr uint32_t QseedDwellMs476 = 750;
++
+ }
+ 
+@@ -450,4 +451,40 @@
+     return true;
+ }
++template<class Port>
++bool switchQseed480(Port &port, ZornGopLiveSession348::Session &session, uint64_t sequence,
++                    uint32_t swap, uint32_t target, uint64_t queued, uint64_t ready, uint64_t deadline,
++                    const ZornQseedScanout::Configuration &from, const ZornQseedScanout::Configuration &to,
++                    uint32_t (&result)[ZornDpuCommandTransfer339::Words],
++                    ZornDpuCommandTransfer339::Notice notice, void *noticeContext)
++{
++    namespace Q = ZornQseedRoundTrip;
++    ZornQseedTrace477::Trace<Port> trace(port, qseedTrace477);
++    trace.begin(target);
++    struct Transition {
++        ZornQseedTrace477::Trace<Port> &trace;
++        const ZornQseedScanout::Configuration &from, &to;
++    } transition{trace, from, to};
++    port.qseedTrace = &trace;
++    port.scaleContext = &transition;
++    port.programScale = [](void *context) {
++        auto &state = *static_cast<Transition *>(context);
++        if (!Q::matches(state.trace, state.from)) return false;
++        qseedRoundTrip476[Q::Retain] = 1;
++        for (const auto &pipe : state.to.pipes)
++            for (const auto &reg : pipe)
++                if (!state.trace.writeScale(reg.offset, reg.value)) return false;
++        return Q::matches(state.trace, state.to);
++    };
++    const bool complete = ZornK80ManualLive445::present(port, session.buffers, sequence, swap, target,
++        queued, ready, deadline, result, notice, noticeContext);
++    port.programScale = nullptr;
++    port.scaleContext = nullptr;
++    port.qseedTrace = nullptr;
++    if (!complete) return false;
++    if (Q::matches(trace, to)) return true;
++    session.buffers.markUncertain();
++    return false;
++}
++
+ }
+ 
+@@ -618,4 +655,5 @@
+         uint32_t readyCopy;
+         IOMemoryMap *mapping = nullptr;
++        ZornQseedScanout::Configuration original{}, scaled{};
+     } context{port, publication, deadline, reserve, readyCopy};
+ 
+@@ -647,12 +685,10 @@
+             }
+             namespace Q = ZornQseedRoundTrip;
+-            namespace Scan = ZornQseedScanout;
+             uint32_t geometry[ZornVigMediaGeometry::Words]{};
+             geometry[0] = ZornVigMediaGeometry::sample([&] { return p.lease(); },
+                 [&](uint32_t offset, uint32_t &value) { return p.readMdp(offset, value); }, geometry);
+-            Scan::Configuration scaled{};
+-            if (!buildQseedK80478(geometry, c.mapping->getLength(), scaled)) {
++            if (!buildQseedK80478(geometry, c.mapping->getLength(), c.scaled) ||
++                !Q::snapshot(p, c.scaled, c.original) || !Q::matches(p, c.original)) {
+                 qseedRoundTrip476[Q::Status] = Q::SnapshotUnavailable;
+-                __atomic_store_n(&qseedRoundTripPublished476, 1u, __ATOMIC_RELEASE);
+                 return false;
+             }
+@@ -666,63 +702,28 @@
+             }
+             s.back = reinterpret_cast<uint8_t *>(c.mapping->getVirtualAddress());
+-            // A small set of distinctive regions in the logical source checks
+-            // orientation, the seam, and whether the full height is scaled.
+-            auto *pixels = reinterpret_cast<volatile uint32_t *>(s.back);
+-            for (uint32_t y = 0; y != Scan::SourceHeight; ++y) {
+-                const uint32_t row = y * ZORN_SCANOUT_WIDTH;
+-                for (uint32_t x = 0; x != Scan::SourceWidth; ++x) {
+-                    const uint32_t upper = x < 562 ? 0xffff381cu : 0xff2080f0u;
+-                    const uint32_t lower = x < 562 ? 0xff109040u : 0xffffc020u;
+-                    pixels[row + x] = (x >= 556 && x < 569) || (y >= 1212 && y < 1224)
+-                        ? 0xffffffffu : y < 1218 ? upper : lower;
+-                }
+-            }
+-            __asm__ volatile("dsb sy" ::: "memory");
+-            uint64_t ownerNs = 0;
+-            absolutetime_to_nanoseconds(c.ownerDeadline, &ownerNs);
+-            const auto stop = ownerNs / 1000 - operationUs;
+-            ZornQseedTrace477::Trace<Port> trace(p, qseedTrace477);
+-            p.qseedTrace = &trace;
+-            Q::run(trace, scaled,
+-                [&](uint32_t target, const auto &configure, uint32_t &status, uint32_t &duration) {
+-                    trace.begin(target);
+-                    struct Bridge { decltype(configure) operation; } bridge{configure};
+-                    p.scaleContext = &bridge;
+-                    p.programScale = [](void *context) { return static_cast<Bridge *>(context)->operation(); };
+-                    C::Timing timing{};
+-                    uint32_t packet[C::Words]{};
+-                    const auto current = target == ZORN_SCANOUT_BACK ? ZORN_SCANOUT_FRONT : ZORN_SCANOUT_BACK;
+-                    C::run(p, current, ZORN_SCANOUT_STRIDE, packet, {target, liveConfig, stop, &timing});
+-                    p.programScale = nullptr;
+-                    p.scaleContext = nullptr;
+-                    status = packet[C::Status];
+-                    duration = uint32_t(timing.completed ? timing.completed - timing.programmed : 0);
+-                    return status == C::TransferObserved && !packet[C::Retain] && packet[C::FrameDelta] == 1;
+-                }, [] { IOSleep(QseedDwellMs476); }, qseedRoundTrip476);
+-            p.qseedTrace = nullptr;
+-            __atomic_store_n(&qseedRoundTripPublished476, 1u, __ATOMIC_RELEASE);
+-            if (qseedRoundTrip476[Q::Retain]) {
+-                s.out[R::Status] = R::TransferUncertain;
+-                s.out[R::Retain] = 1;
+-                return false;
+-            }
+-            if (qseedRoundTrip476[Q::Status] != Q::Restored) {
+-                const auto restored = P::change(p, liveConfig, P::Inherited, true);
+-                s.out[R::RestorePhase] = uint32_t(restored.state);
+-                s.out[R::Retain] = restored.state != P::State::Applied;
+-                s.out[R::Status] = s.out[R::Retain] ? R::RestoreUncertain : R::EntryRefused;
+-                return false;
+-            }
++            qseedRoundTrip476[Q::Status] = Q::Ready;
+             return true;
+         },
+         [](Live::Session &s, uint32_t swap, uint32_t target, uint64_t queued, uint64_t ready,
+            uint32_t &guard, D::PendingFlushNotice notice, void *noticeContext) {
+-            auto &p = static_cast<Context *>(s.context)->port;
++            auto &c = *static_cast<Context *>(s.context);
++            auto &p = c.port;
++            namespace Q = ZornQseedRoundTrip;
+             const uint32_t seq = ++s.sustained.attempts;
+             if (s.sampleAttempt) ++s.out[R::Attempts];
+             uint32_t result[C::Words]{};
+             guard = 0;
+-            const bool transferred = Manual::present(p, s.buffers, seq, swap, target, queued, ready,
+-                s.deadlineUs, result, notice, noticeContext);
++            const bool first = !s.logicalPresented;
++            const bool transferred = first
++                ? switchQseed480(p, s, seq, swap, target, queued, ready, s.deadlineUs,
++                    c.original, c.scaled, result, notice, noticeContext)
++                : Manual::present(p, s.buffers, seq, swap, target, queued, ready, s.deadlineUs,
++                    result, notice, noticeContext);
++            if (first) {
++                qseedRoundTrip476[Q::Forward] = result[C::Status];
++                if (result[C::Status] == C::TransferObserved)
++                    qseedRoundTrip476[Q::ForwardUs] = result[C::DsiUs];
++                if (transferred) s.logicalPresented = true;
++            }
+             s.sustained.lastTransfer = result[C::Status];
+             if (s.sampleAttempt) s.out[R::LastTransfer] = result[C::Status];
+@@ -737,21 +738,35 @@
+         },
+         [](Live::Session &s, uint8_t *original) {
+-            auto &p = static_cast<Context *>(s.context)->port;
++            auto &c = *static_cast<Context *>(s.context);
++            auto &p = c.port;
++            namespace Q = ZornQseedRoundTrip;
+             s.out[R::Status] = R::RestoreUncertain;
+             s.out[R::Retain] = 1;
+-            const bool backActive = !s.buffers.originalRestored();
+-            if (backActive) {
+-                if (s.buffers.writableAddress() != ZORN_SCANOUT_FRONT) return;
+-                Live::seed(original, s.back);
++            if (s.logicalPresented) {
++                const uint32_t target = s.buffers.writableAddress();
++                if (!target) return;
++                ZornLogicalScanout480::expandForRestore(s.writable(original, target), s.visible(original));
+                 __asm__ volatile("dsb sy" ::: "memory");
+-            }
+-            if (backActive) {
+                 uint32_t transfer[C::Words]{};
+-                const auto ready = p.nowUs();
+-                const bool returned = Manual::present(p, s.buffers, uint64_t(s.sustained.attempts) + 1,
+-                    0, ZORN_SCANOUT_FRONT, ready, ready, 0, transfer);
++                auto ready = p.nowUs();
++                const auto seq = uint64_t(s.sustained.attempts) + 1;
++                const bool returned = switchQseed480(p, s, seq, 0, target, ready, ready, 0,
++                    c.scaled, c.original, transfer, nullptr, nullptr);
++                qseedRoundTrip476[Q::Reverse] = transfer[C::Status];
++                if (transfer[C::Status] == C::TransferObserved)
++                    qseedRoundTrip476[Q::ReverseUs] = transfer[C::DsiUs];
++                if (!returned) return;
+                 s.out[R::RestoreTransfer] = transfer[C::Status];
+-                if (!returned || !s.buffers.originalRestored()) return;
+                 s.out[R::RestoreDsiUs] = transfer[C::DsiUs];
++                if (target == ZORN_SCANOUT_BACK) {
++                    if (s.buffers.writableAddress() != ZORN_SCANOUT_FRONT) return;
++                    Live::seed(original, s.back);
++                    __asm__ volatile("dsb sy" ::: "memory");
++                    uint32_t copied[C::Words]{};
++                    ready = p.nowUs();
++                    if (!Manual::present(p, s.buffers, seq + 1, 0, ZORN_SCANOUT_FRONT, ready, ready, 0, copied))
++                        return;
++                }
++                if (!s.buffers.originalRestored()) return;
+             }
+             const auto restored = P::change(p, liveConfig, P::Inherited, true);
+@@ -763,5 +778,15 @@
+         }
+     };
++    session.logical = true;
+     (void)zorn26_with_live_gop348(session);
++    using Q = ZornQseedRoundTrip::Field;
++    if (out[R::Retain] && qseedRoundTrip476[Q::Retain])
++        qseedRoundTrip476[Q::Status] = ZornQseedRoundTrip::TransferUncertain;
++    else if (session.logicalPresented && out[R::Status] == R::Restored) {
++        qseedRoundTrip476[Q::Status] = ZornQseedRoundTrip::Restored;
++        qseedRoundTrip476[Q::Retain] = 0;
++    }
++    if (qseedRoundTrip476[Q::Status])
++        __atomic_store_n(&qseedRoundTripPublished476, 1u, __ATOMIC_RELEASE);
+     if (out[R::Retain]) {
+         port.mmio.retainControllerMappings(); // The writable alias remains referenced too.
+--- a/MiniIOMobileFramebuffer.cpp
++++ b/MiniIOMobileFramebuffer.cpp
+@@ -38,6 +38,7 @@
+ #include "ZornRuntimeDisplayFrame341.h"
+ #include "ZornGopWriterEpoch343.h"
+ #include "ZornGopLiveSession348.h"
++#include "ZornLogicalScanout480.h"
+ #include "ZornPanelSampling383.h"
+ #include "ZornGopWriterReservation350.h"
+ #include "ZornRuntimeDisplayCadence344.h"
+@@ -548,7 +549,7 @@
+ 	void reportFrameTimes(void);
+ 	bool drawLayer(MiniIOSurface *s, const int32_t *src, const int32_t *dst,
+ 	    uint8_t *target, const uint8_t *seedFrom = nullptr, const uint8_t *sourceOverride = nullptr,
+-        uint32_t sourceFirstRow = 0);
++        uint32_t sourceFirstRow = 0, bool logical = false);
+ 	void drawRows(const struct RowJob * job, int32_t y0, int32_t y1, uint32_t * blendRow);
+ 	static void helperMain(void * self, wait_result_t result);
+ 	/* the scaling shared out (fb_threads): fThreads drawers, the presenter and fThreads - 1 helpers */
+@@ -811,6 +812,8 @@
+         s.phase[Phase350::WriterFlags] = (fb->fGraphics ? 1u : 0u) | (fb->fDiff ? 2u : 0u) |
+             (fb->fZornLiveScanout348 ? 4u : 0u);
+         if (s.phase[Phase350::WriterFlags] != 1u) return false;
++        if (s.logical && (fb->fWidth != ZornLogicalScanout480::Width ||
++                          fb->fHeight != ZornLogicalScanout480::Height)) return false;
+         if (!s.enter(s)) return s.out[Trace348::Retain] != 0;
+         const uint64_t begin = mach_absolute_time();
+         uint64_t interval = 0;
+@@ -872,6 +875,7 @@
+ void IOMobileFramebuffer::captureSerialFrame310()
+ {
+     // Caller holds fLock. Pixels and the completed present ledger are paired.
++    if (fZornLiveScanout348 && fZornLiveScanout348->logical) return;
+     if (!__atomic_load_n(&zornGopTransferUncertain339, __ATOMIC_ACQUIRE) &&
+         zorn26_ui_menu_capture_ready313() && fZornLastShownRecord310[1] >= 64 &&
+         fZornLastShownRecord310[9] && zornSerialShot265.pending()) {
+@@ -1344,6 +1348,19 @@
+     }
+ }
+ 
++// The scanout alias needs naturally aligned stores. The compositor can place
++// an unscaled layer at an odd X even though each framebuffer row starts aligned.
++static inline void
++copyLogicalRow481(const uint8_t *src, uint32_t *target, uint32_t count)
++{
++    auto *out = static_cast<volatile uint32_t *>(target);
++    for (uint32_t pixel = 0; pixel < count; ++pixel) {
++        uint32_t value;
++        __builtin_memcpy(&value, src + size_t(pixel) * sizeof(value), sizeof(value));
++        out[pixel] = value;
++    }
++}
++
+ static inline void
+ copyFilteredRow(const uint32_t *from, uint32_t *out, uint32_t n)
+ {
+@@ -1520,6 +1537,7 @@
+     bool dynamicRows = false;
+     const int64_t *rowOffsets = nullptr;
+     uint32_t repeatRowOffset = 0;
++    bool logical = false;
+ #endif
+ };
+ 
+@@ -1549,6 +1567,13 @@
+ 		}
+ 		to = (uint32_t *) (job->target + (size_t) y * fRowBytes);
+ 		if (job->unscaled) {
++#if defined(ZORN_IOS26)
++            if (job->logical) {
++                const auto *sourceRow = pixels + size_t(sy + y - py0) * stride + size_t(sx) * 4;
++                copyLogicalRow481(sourceRow, to + px0, uint32_t(sw));
++                continue;
++            }
++#endif
+ 			/* not scaled at all */
+ 			memcpy(to + px0, pixels + (size_t) (sy + (y - py0)) * stride + (size_t) sx * 4, (size_t) sw * 4);
+ 			continue;
+@@ -1786,8 +1811,10 @@
+ bool
+ IOMobileFramebuffer::drawLayer(MiniIOSurface *s, const int32_t *src, const int32_t *dst,
+     uint8_t *target, const uint8_t *seedFrom __unused, const uint8_t *sourceOverride,
+-    uint32_t sourceFirstRow)
+-{
++    uint32_t sourceFirstRow, bool logical)
++{
++    const uint32_t presentWidth = logical ? fWidth : fPanelWidth;
++    const uint32_t presentHeight = logical ? fHeight : fPanelHeight;
+ 	int32_t sx = src[0], sy = src[1], sw = src[2], sh = src[3];
+ 	int32_t dx = dst[0], dy = dst[1], dw = dst[2], dh = dst[3];
+ 	int32_t px0, py0, px1, py1, cx0, cx1, cy0, cy1;
+@@ -1811,8 +1838,8 @@
+ 		return false;
+ 	}
+ 	Zorn26PanelAxis x, y;
+-	if (!zorn26PanelAxis(dx, dw, fWidth, fPanelWidth, x) ||
+-	    !zorn26PanelAxis(dy, dh, fHeight, fPanelHeight, y)) {
++	if (!zorn26PanelAxis(dx, dw, fWidth, presentWidth, x) ||
++	    !zorn26PanelAxis(dy, dh, fHeight, presentHeight, y)) {
+ 		return false;
+ 	}
+ 	px0 = x.first;
+@@ -1828,15 +1855,15 @@
+ 		return false;
+ 	}
+ 	/* the rectangle on the panel */
+-	px0 = (int32_t) ((int64_t) dx * fPanelWidth / fWidth);
+-	py0 = (int32_t) ((int64_t) dy * fPanelHeight / fHeight);
+-	px1 = (int32_t) ((int64_t) (dx + dw) * fPanelWidth / fWidth);
+-	py1 = (int32_t) ((int64_t) (dy + dh) * fPanelHeight / fHeight);
++	px0 = (int32_t) ((int64_t) dx * presentWidth / fWidth);
++	py0 = (int32_t) ((int64_t) dy * presentHeight / fHeight);
++	px1 = (int32_t) ((int64_t) (dx + dw) * presentWidth / fWidth);
++	py1 = (int32_t) ((int64_t) (dy + dh) * presentHeight / fHeight);
+ 	if (px1 <= px0 || py1 <= py0) {
+ 		return false;
+ 	}
+ 	cx0 = px0 < 0 ? 0 : px0;
+-	cx1 = (uint32_t) px1 > fPanelWidth ? (int32_t) fPanelWidth : px1;
++	cx1 = (uint32_t) px1 > presentWidth ? (int32_t) presentWidth : px1;
+ 	cy0 = py0;
+ 	cy1 = py1;
+ #endif
+@@ -1878,8 +1905,9 @@
+ 	}
+ 	filter = filter && fBlendRow != NULL;
+ #endif
+-	job.unscaled = px1 - px0 == sw && py1 - py0 == sh && px0 >= 0 && (uint32_t) px1 <= fPanelWidth;
+-#if defined(ZORN_IOS26)
++	job.unscaled = px1 - px0 == sw && py1 - py0 == sh && px0 >= 0 && (uint32_t) px1 <= presentWidth;
++#if defined(ZORN_IOS26)
++    job.logical = logical;
+     if (!job.unscaled) {
+         ZornPanelSampling383::columns(fZornColumns383, {px0, px1, cx0, cx1, sw, filter ? 0 : sx, filter},
+                                       fColumn, fColumnWeight);
+@@ -1928,8 +1956,8 @@
+ 	}
+ #endif
+ #if defined(ZORN_IOS26)
+-    if (seedFrom && (cx0 != 0 || cy0 != 0 || uint32_t(cx1) != fPanelWidth || uint32_t(cy1) != fPanelHeight)) {
+-        if (!fDiff && fPanelWidth == ZORN_SCANOUT_WIDTH && fPanelHeight == ZORN_SCANOUT_HEIGHT &&
++    if (seedFrom && (cx0 != 0 || cy0 != 0 || uint32_t(cx1) != presentWidth || uint32_t(cy1) != presentHeight)) {
++        if (!fDiff && presentWidth == ZORN_SCANOUT_WIDTH && presentHeight == ZORN_SCANOUT_HEIGHT &&
+             fRowBytes == ZORN_SCANOUT_STRIDE &&
+             ((reinterpret_cast<uintptr_t>(target) | reinterpret_cast<uintptr_t>(seedFrom)) & 7) == 0) {
+             Live348::seedUncovered(target, seedFrom, cx0, cy0, cx1, cy1);
+@@ -2720,6 +2748,13 @@
+ #endif
+     uint8_t *target = fBase;
+ #if defined(ZORN_IOS26)
++    const bool logical = live && live->logical;
++    const uint32_t presentWidth = logical ? fWidth : fPanelWidth;
++    const uint32_t presentHeight = logical ? fHeight : fPanelHeight;
++#else
++    const uint32_t presentWidth = fPanelWidth, presentHeight = fPanelHeight;
++#endif
++#if defined(ZORN_IOS26)
+     if (__atomic_load_n(&zornGopTransferUncertain339, __ATOMIC_ACQUIRE)) {
+         IOLockUnlock(fLock);
+         return false;
+@@ -2739,6 +2774,8 @@
+         }
+         target = live->writable(fBase, targetAddress);
+         previousPixels = live->visible(fBase);
++        if (logical && !live->logicalPresented)
++            ZornLogicalScanout480::seedFromNative(target, previousPixels);
+     }
+     ZornStagedLayer420 stagedSources[SWAP_LAYERS]{};
+     bool stagedFrame = false;
+@@ -2830,15 +2867,17 @@
+ 				 * hypervisor, and bzero's DC ZVA and unaligned stores fault there ("Unaligned kernel data
+ 				 * abort" in IOMobileFramebuffer::show, the first time SpringBoard dropped the bottom layer).
+ 				 */
+-				for (uint32_t y = 0; y < fPanelHeight; y++) {
++				for (uint32_t y = 0; y < presentHeight; y++) {
+ 					volatile uint64_t *row = (volatile uint64_t *) (target + (size_t) y * fRowBytes);
+ 
+-					for (uint32_t x = 0; x < fPanelWidth / 2; x++) {
++					for (uint32_t x = 0; x < presentWidth / 2; x++) {
+ 						row[x] = 0;
+ 					}
++                    if (presentWidth & 1)
++                        reinterpret_cast<volatile uint32_t *>(row)[presentWidth - 1] = 0;
+ 				}
+ #if defined(ZORN_IOS26)
+-				wrotePixels = fPanelWidth >= 2 || wrotePixels;
++				wrotePixels = presentWidth != 0 || wrotePixels;
+ #endif
+ 			}
+ 			continue;
+@@ -2870,8 +2909,9 @@
+ 			}
+ #endif
+ #if defined(ZORN_IOS26)
+-			if (!drawLayer(s, src, dst, target, wrotePixels ? nullptr : previousPixels,
+-                           stagedSources[layer].pixels, stagedSources[layer].firstRow)) {
++			const bool seeded = logical && !live->logicalPresented;
++            if (!drawLayer(s, src, dst, target, wrotePixels || seeded ? nullptr : previousPixels,
++                           stagedSources[layer].pixels, stagedSources[layer].firstRow, logical)) {
+ 				continue;
+ 			}
+ 			wrotePixels = true;
+@@ -2906,8 +2946,10 @@
+         // distinct, stable and cover the same validated K80 scanout geometry.
+         // The signature samples visible RGB only, and adds no framebuffer stores.
+         const bool sample = live->sampleAttempt;
+-        const uint32_t visibleRgb = RuntimeFrame341::signature(previousPixels, fRowBytes);
+-        const uint32_t readyRgb = RuntimeFrame341::signature(target, fRowBytes);
++        const uint32_t readyRgb = logical ? ZornLogicalScanout480::signature(target)
++            : RuntimeFrame341::signature(target, fRowBytes);
++        const uint32_t visibleRgb = !logical ? RuntimeFrame341::signature(previousPixels, fRowBytes)
++            : live->logicalPresented ? ZornLogicalScanout480::signature(previousPixels) : readyRgb;
+         if (deferLiveSwap(mach_absolute_time())) return retryAfterRestore();
+         uint32_t guard = 0;
+         wrotePixels = live->transfer(*live, swapId, targetAddress,

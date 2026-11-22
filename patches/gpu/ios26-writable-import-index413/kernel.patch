@@ -1,0 +1,103 @@
+diff --git a/direct-runtime/ZornGen7DirectVm26.h b/direct-runtime/ZornGen7DirectVm26.h
+--- a/direct-runtime/ZornGen7DirectVm26.h
++++ b/direct-runtime/ZornGen7DirectVm26.h
+@@ -86,6 +86,8 @@
+     // Counts over the same live range ledger, including immutable boot seeds.
+     // Indexed by writeback, shareability and privileged bits in aliasClass().
+     size_t alias_class_spans_[16]{};
++    // The serialized completion and mapper paths share this packed-slot list.
++    uint64_t writable_imports_[(ZornGen7DirectVm26MaxObjects + 63) / 64]{};
+     // IBs name other BOs through GPU addresses, not through the submit ABI's
+     // IB list. Each unretired submission therefore pins the entire namespace:
+     // existing mapping references keep every backing object alive. An append
+@@ -110,6 +112,8 @@
+     unsigned since_audit_=0;
+     IOReturn fail(ZornSmmuSparse4KStatus);
+     void freeMetadata();
++    void setWritableImport(size_t slot, const Mapping &mapping);
++    size_t nextWritableImport(size_t first) const;
+     Mapping *find(uint64_t) const;
+     const Mapping *findAt(uint64_t handle, uint64_t iova) const;
+     size_t rangeLowerBound(unsigned upper, uint64_t iova) const;
+diff --git a/direct-runtime/ZornGen7DirectVm26.cpp b/direct-runtime/ZornGen7DirectVm26.cpp
+--- a/direct-runtime/ZornGen7DirectVm26.cpp
++++ b/direct-runtime/ZornGen7DirectVm26.cpp
+@@ -201,6 +201,7 @@
+     visibility_[0]={};visibility_[1]={};context_=nullptr;streams_=nullptr;
+     capacity_=lower_count_=upper_count_=objects_=0;
+     memset(alias_class_spans_, 0, sizeof(alias_class_spans_));
++    memset(writable_imports_, 0, sizeof(writable_imports_));
+ }
+ IOReturn ZornGen7DirectVm26::detach()
+ {
+@@ -412,7 +413,9 @@
+         record->surface246=zorn_surface_copy_backing246(backing,&match);
+     }
+     record->handle = next_handle_++;
+-    handle_index_.insert(record->handle, static_cast<uint32_t>(record - mappings_));
++    const size_t slot = record - mappings_;
++    setWritableImport(slot, *record);
++    handle_index_.insert(record->handle, static_cast<uint32_t>(slot));
+     *handle = record->handle;
+     result_.complete = true;
+     return kIOReturnSuccess;
+@@ -479,9 +482,12 @@
+     Mapping &last = mappings_[--objects_];
+     if (record != &last) {
+         *record = last;
+-        handle_index_.insert(record->handle, static_cast<uint32_t>(record - mappings_));
++        const size_t slot = record - mappings_;
++        setWritableImport(slot, *record);
++        handle_index_.insert(record->handle, static_cast<uint32_t>(slot));
+     }
+     last = {};
++    setWritableImport(objects_, last);
+     result_.complete=true;return kIOReturnSuccess;
+ }
+ IOReturn ZornGen7DirectVm26::describe(uint64_t handle,uint64_t *iova,size_t *bytes,
+@@ -521,10 +527,30 @@
+     }
+     return kIOReturnSuccess;
+ }
++void ZornGen7DirectVm26::setWritableImport(size_t slot, const Mapping &mapping)
++{
++    const uint64_t bit = UINT64_C(1) << (slot % 64);
++    auto &word = writable_imports_[slot / 64];
++    const bool writable = mapping.memory && mapping.memory->imported() &&
++                          (mapping.permissions & ZornSmmuSparse4KWrite);
++    word = writable ? word | bit : word & ~bit;
++}
++
++size_t ZornGen7DirectVm26::nextWritableImport(size_t first) const
++{
++    while (first < objects_) {
++        const size_t word = first / 64;
++        const uint64_t bits = writable_imports_[word] & (~UINT64_C(0) << (first % 64));
++        if (bits) return word * 64 + __builtin_ctzll(bits);
++        first = (word + 1) * 64;
++    }
++    return objects_;
++}
++
+ IOReturn ZornGen7DirectVm26::acquireImported()
+ {
+     if(!attached_ || poisoned_)return kIOReturnNotReady;
+-    for(size_t i=0;i<objects_;++i) {
++    for (size_t i = nextWritableImport(0); i < objects_; i = nextWritableImport(i + 1)) {
+         const Mapping &m=mappings_[i];
+         if(!m.memory || !m.memory->imported() || !(m.permissions&ZornSmmuSparse4KWrite))continue;
+         if(coherentMapping(m.writeback,m.shareability)) {zorn_direct_coherent_skips[3]=zorn_direct_coherent_skips[3]+1;continue;}
+@@ -667,7 +693,9 @@
+ // proof the GPU wrote these pixels. Zero fence never creates an observation.
+ void ZornGen7DirectVm26::noteSurfaceCompletion246(uint32_t fence)
+ {
+-    if(!fence || !attached_ || poisoned_)return;
+-    for(size_t i=0;mappings_ && i<objects_;++i){const auto &m=mappings_[i];
+-        if(m.surface246 && m.memory && (m.permissions&ZornSmmuSparse4KWrite))zorn_surface_completed246(m.surface246,fence);}
+-}
++    if(!fence || !attached_ || poisoned_ || !mappings_)return;
++    for (size_t i = nextWritableImport(0); i < objects_; i = nextWritableImport(i + 1)) {
++        const auto &m=mappings_[i];
++        if(m.surface246 && m.memory && (m.permissions&ZornSmmuSparse4KWrite))zorn_surface_completed246(m.surface246,fence);
++    }
++}

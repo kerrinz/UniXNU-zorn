@@ -1,0 +1,132 @@
+--- a/ZornGen7HostRing26.cpp
++++ b/ZornGen7HostRing26.cpp
+@@ -75,6 +75,34 @@
+ void notePresentWait550(PresentWait550 why) {
+     __atomic_fetch_add(&presentWaitCounts550[unsigned(why)], 1u, __ATOMIC_RELAXED);
+ }
++// Registry lock protects the pending sample. Only a retry by the same
++// presenter for the same producer closes it. CDC reads the totals atomically.
++struct PresentationRetry552 {
++    thread_t thread = THREAD_NULL;
++    uint32_t producer = 0;
++    PresentWait550 reason = PresentWait550::Issuer;
++    uint64_t start = 0;
++    uint64_t ticks[unsigned(PresentWait550::CpuWake)]{};
++
++    void refused(PresentWait550 why, uint32_t fence) {
++        notePresentWait550(why);
++        thread = current_thread();
++        producer = fence;
++        reason = why;
++        clock_get_uptime(&start);
++    }
++    void retry(uint32_t fence) {
++        if (thread == THREAD_NULL) return;
++        if (thread == current_thread() && producer == fence) {
++            uint64_t now;
++            clock_get_uptime(&now);
++            if (now >= start)
++                __atomic_fetch_add(&ticks[unsigned(reason)], now - start, __ATOMIC_RELAXED);
++        }
++        thread = THREAD_NULL;
++    }
++};
++PresentationRetry552 presentationRetry552;
+ IOLock *presentationLock(){
+     auto *p=__atomic_load_n(&presentationRegistry,__ATOMIC_ACQUIRE);if(p)return p;
+     auto *fresh=IOLockAlloc();if(!fresh)return nullptr;
+@@ -2341,6 +2369,7 @@
+ {
+     if(!normal())return -1;auto *lock=presentationLock();if(!lock)return -1;
+     IOLockLock(lock);
++    presentationRetry552.retry(producer);
+     auto *bound = __atomic_load_n(&presentationOwner, __ATOMIC_ACQUIRE);
+     if (!bound) {
+         if (producer) { IOLockUnlock(lock); return -1; }
+@@ -2351,7 +2380,7 @@
+     auto &owner = *bound;
+     auto &s = *owner.storage_;
+     if (!s.tryLockPresentationIssuer()) {
+-        notePresentWait550(PresentWait550::Issuer);
++        presentationRetry552.refused(PresentWait550::Issuer, producer);
+         IOLockUnlock(lock);
+         return 0;
+     }
+@@ -2360,7 +2389,7 @@
+     // publication distinguishes an ordinary in-flight construction from failure.
+     const uint32_t runtime=__atomic_load_n(&s.presentationRuntimeState,__ATOMIC_ACQUIRE);
+     if(runtime!=2u) {
+-        if (runtime!=3u) notePresentWait550(PresentWait550::Startup);
++        if (runtime!=3u) presentationRetry552.refused(PresentWait550::Startup, producer);
+         return refuse(runtime==3u?-1:0);
+     }
+     if(!owner.bootstrapHealthy() || s.presentProgress.failed || s.native.poisoned() ||
+@@ -2376,9 +2405,9 @@
+     if (pending) {
+         if (s.cpuBlocksPresentation()) {
+             s.presentationWaitingForApp472 = true;
+-            notePresentWait550(PresentWait550::CpuState);
++            presentationRetry552.refused(PresentWait550::CpuState, producer);
+         } else {
+-            notePresentWait550(PresentWait550::Submission);
++            presentationRetry552.refused(PresentWait550::Submission, producer);
+         }
+         return refuse(0);
+     }
+@@ -2390,7 +2419,7 @@
+     if(s.presentProgress.retiredFence>completed)completed=s.presentProgress.retiredFence;
+     if(!tail || producer>tail || completed>tail)return refuse(-1);
+     if(completed<tail) {
+-        notePresentWait550(PresentWait550::Fence);
++        presentationRetry552.refused(PresentWait550::Fence, producer);
+         return refuse(0);
+     }
+     presentationTail245=tail;presentationCompleted245=completed;
+@@ -2480,6 +2509,15 @@
+     if(target)(void)awaitApplicationFenceIrq299(target,timeoutNs);
+ }
+ 
++extern "C" void zorn26_present_retry_us552(uint32_t (&out)[5])
++{
++    static_assert(sizeof(presentationRetry552.ticks)/sizeof(uint64_t) == 5);
++    for (unsigned i=0; i<5; ++i) {
++        uint64_t ns;
++        absolutetime_to_nanoseconds(__atomic_load_n(&presentationRetry552.ticks[i], __ATOMIC_RELAXED), &ns);
++        out[i] = uint32_t(ns/1000);
++    }
++}
+ extern "C" void zorn26_present_wait_counts550(uint32_t (&out)[6])
+ {
+     static_assert(sizeof(out) == sizeof(presentWaitCounts550));
+--- a/ZornUfsOwner26.cpp
++++ b/ZornUfsOwner26.cpp
+@@ -1181,7 +1181,9 @@
+ // native RGB sampling and send in unused space, including the final row.
+ extern "C" void zorn26_present_wait_counts550(uint32_t (&)[6]);
+ extern "C" uint32_t zorn26_extra_retirements551(void);
++extern "C" void zorn26_present_retry_us552(uint32_t (&)[5]);
+ struct OrdinaryCostWindow549 {
++    uint32_t retryUs[2][5]{};
+     uint32_t extraRetired[2]{};
+     uint32_t waits[2][6]{};
+     uint32_t rows[2][16]{};
+@@ -1194,6 +1196,7 @@
+         if (count && (current[2] < rows[0][2] ||
+             current[2] - rows[0][2] < 8000 || current[1] <= rows[0][1])) return;
+         zorn26_present_wait_counts550(waits[count]);
++        zorn26_present_retry_us552(retryUs[count]);
+         extraRetired[count] = zorn26_extra_retirements551();
+         memcpy(rows[count++], current, sizeof(current));
+     }
+@@ -1650,6 +1653,11 @@
+         zorn26_base64_encode(retired + 7, reinterpret_cast<const uint8_t *>(ordinaryCost549.extraRetired),
+                              sizeof(ordinaryCost549.extraRetired));
+         size = Queue::append(line, cap, size, retired, sizeof(retired)-1);
++        constexpr unsigned encoded = 4*((sizeof(ordinaryCost549.retryUs)+2)/3);
++        char retry[7+encoded+1] = ",rt552=";
++        zorn26_base64_encode(retry+7, reinterpret_cast<const uint8_t *>(ordinaryCost549.retryUs),
++                             sizeof(ordinaryCost549.retryUs));
++        size = Queue::append(line, cap, size, retry, sizeof(retry)-1);
+     }
+     return size;
+ }

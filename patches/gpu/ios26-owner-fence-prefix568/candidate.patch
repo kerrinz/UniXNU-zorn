@@ -1,0 +1,72 @@
+--- a/direct-runtime/ZornGen7DirectSubmit26.cpp
++++ b/direct-runtime/ZornGen7DirectSubmit26.cpp
+@@ -356,6 +356,12 @@
+ IOReturn ZornGen7DirectSubmit26::wait(uint32_t fence,const NativeAdrenoRingClock *clock,
+     uint32_t timeout_us,bool *pendingFence)
+ {
++    return waitForFence(fence, clock, timeout_us, pendingFence, FenceScope::Queue);
++}
++
++IOReturn ZornGen7DirectSubmit26::waitForFence(uint32_t fence, const NativeAdrenoRingClock *clock,
++    uint32_t timeout_us, bool *pendingFence, FenceScope scope)
++{
+     if(pendingFence)*pendingFence=false;
+     if(!attached_ || poisoned_)return kIOReturnNotReady;
+     if(!fence)return zorn_failure_return261(ZornFailureWait261,kIOReturnBadArgument,ZornFailureReject261,ZornFailureFence261,fence,0);
+@@ -395,6 +401,7 @@
+     if(!vm_)return kIOReturnNotReady;
+     DirectSubmitGateScope gate(vm_->streams_);
+     if(gate.status)return gate.status;
++    if (scope == FenceScope::Owner) return retireCompletedPrefix(observed);
+     Job *job=find(fence);
+     if(!job) {
+         // A concurrent retire may have released the job after the GPU
+@@ -434,7 +441,7 @@
+     if(pendingFence)*pendingFence=false;
+     if(!attached_ || poisoned_)return kIOReturnNotReady;
+     // A drain owns one budget across its queues. Once expired, wait still
+-    // observes each real fence once and only releases completed jobs.
++    // observes the real CP timestamp and retires only the completed prefix.
+     const bool timed = timeout_us && clock && clock->now_us;
+     const uint64_t start = timed ? clock->now_us(clock->cookie) : 0;
+     while(outstanding()) {
+@@ -446,7 +453,7 @@
+             const uint64_t elapsed = now >= start ? now - start : timeout_us;
+             remaining = elapsed < timeout_us ? timeout_us - static_cast<uint32_t>(elapsed) : 0;
+         }
+-        const IOReturn status=wait(oldest->fence,clock,remaining,pendingFence);
++        const IOReturn status=waitForFence(oldest->fence, clock, remaining, pendingFence, FenceScope::Owner);
+         if(status)return status;
+     }
+     return kIOReturnSuccess;
+@@ -490,9 +497,16 @@
+     if (state == NativeAdrenoRingFenceTimeout) return kIOReturnSuccess;
+     if (state != NativeAdrenoRingFenceComplete) return poison();
+ 
++    return retireCompletedPrefix(observed);
++}
++
++IOReturn ZornGen7DirectSubmit26::retireCompletedPrefix(uint32_t completedFence)
++{
+     bool importsAcquired = false;
++    // The issuer and submission gate are held. Jobs in this owner share
++    // the same VM and ordered CP timestamp, including across queues.
+     for (auto &job : jobs_) {
+-        if (!job.active || job.fence > observed) continue;
++        if (!job.active || job.fence > completedFence) continue;
+         const IOReturn status=release(job, importsAcquired);
+         if(status)return status;
+         ++stats_.completed;
+--- a/direct-runtime/ZornGen7DirectSubmit26.h
++++ b/direct-runtime/ZornGen7DirectSubmit26.h
+@@ -54,6 +54,10 @@
+     Job *find(uint32_t fence);
+     Job *free();
+     IOReturn release(Job &, bool &importsAcquired);
++    enum class FenceScope { Queue, Owner };
++    IOReturn waitForFence(uint32_t fence, const NativeAdrenoRingClock *clock, uint32_t timeoutUs,
++                          bool *pendingFence, FenceScope scope);
++    IOReturn retireCompletedPrefix(uint32_t completedFence);
+     IOReturn cancelUnpublishedIbHolds(Job &, const uint64_t *, size_t count, uint32_t queue);
+     IOReturn poison();
+ public:

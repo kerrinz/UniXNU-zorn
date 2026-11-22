@@ -1,0 +1,105 @@
+--- a/ZornGen7HostRing26.h
++++ b/ZornGen7HostRing26.h
+@@ -43,7 +43,7 @@
+         ZornGen7AppOperation26);
+     IOReturn closeApplicationExecution(class IOUserClient &,class ZornGen7AppExecution26 *&,bool *pendingFence=nullptr);
+     IOReturn beginApplicationOperation(class IOUserClient &,ZornGen7AppOperation26,class ZornGen7AppExecution26 *&,bool *pendingFence=nullptr,bool selectContext=true);
+-    IOReturn finishApplicationOperation(class ZornGen7AppExecution26 &,IOReturn);
++    IOReturn finishApplicationOperation(class ZornGen7AppExecution26 &,IOReturn,bool closeFencePending=false);
+     bool applicationOperationHeld() const;
+     IOReturn enterApplicationContext(class IOUserClient &,class ZornGen7AppExecution26 &,bool *pendingFence=nullptr);
+     IOReturn leaveApplicationContext(class ZornGen7AppExecution26 &,bool healthyWaitExpired);
+@@ -106,7 +106,7 @@
+     IOReturn openProcessClient(class IOUserClient &,ZornGen7ProcessTables26 &,task_t actualOwningTask);
+     IOReturn dispatchProcessClient(class IOUserClient &,ZornGen7ProcessTables26 &,task_t actualCallingTask,
+         uint32_t,const void *,size_t,void *,size_t);
+-    IOReturn closeProcessClient(class IOUserClient &,ZornGen7ProcessTables26 &);
++    IOReturn closeProcessClient(class IOUserClient &,ZornGen7ProcessTables26 &,bool *pendingFence=nullptr);
+     // Existing kernel execution grant only;not a new userspace operation.
+     IOReturn transitionProcessTables(class IOUserClient &,ZornGen7ProcessTableOperation26,
+         ZornGen7ProcessTables26 *&,unsigned explicitInputBits,size_t explicitSpanBudget);
+--- a/ZornGen7HostRing26.cpp
++++ b/ZornGen7HostRing26.cpp
+@@ -1372,8 +1372,10 @@
+     if(app && waitExpired)s.appFenceWaitExpired=true;
+     if(!raw && outputBytes)memcpy(output,reply,outputBytes);return done(raw);
+ }
+-IOReturn ZornGen7HostRing26::closeProcessClient(IOUserClient &connection,ZornGen7ProcessTables26 &p)
+-{
++IOReturn ZornGen7HostRing26::closeProcessClient(IOUserClient &connection,ZornGen7ProcessTables26 &p,
++    bool *pendingFence)
++{
++    if (pendingFence) *pendingFence = false;
+     if(!storage_ || !normal())return kIOReturnNotReady;auto &s=*storage_;
+     if(IORecursiveLockHaveLock(&s.gate))return kIOReturnNotReady;s.lockIssuer();
+     auto done=[&](IOReturn raw){s.deadline=0;s.unlockIssuer();return raw;};
+@@ -1381,10 +1383,18 @@
+        p.clientOwner_!=&connection || !p.clientOpen_ || p.clientClosed_ ||
+        !p.submitAttached_ || p.state_.poisoned)return done(kIOReturnNotReady);
+     clock_interval_to_deadline(1000,NSEC_PER_MSEC,&s.deadline);
+-    auto raw=quiesceKernelIo();
++    bool nativePending = false;
++    auto raw = quiesceKernelIo(0, &nativePending);
++    zorn26_client_event240(21); // original quiesce returned
++    if (pendingFence && raw == kIOReturnTimeout && nativePending && !s.hfi &&
++        s.appOperationKind == ZornGen7AppOperation26::Close && s.appOperationProcess == &p &&
++        applicationOperationHeld() && bootstrapHealthy() && !guard(this)) {
++        // This close has not touched the BO, client or table cleanup.
++        *pendingFence = true;
++        return done(kIOReturnBusy);
++    }
+     if(raw)zorn_failure_note261(ZornFailureQuiesce261,uint32_t(raw),ZornFailureBackend261,ZornFailureStatus261,0,0);
+     NativeAdrenoRingClock clock{this,nativeNow,nativeIdle};
+-    zorn26_client_event240(21); // original quiesce returned;raw retains its real result
+     if(!raw){
+         IORecursiveLockLock(&s.gate);
+         // Existing diagnostic scalar,scoped immediately before this real call.
+@@ -1981,6 +1991,7 @@
+         if(!p->state_.detached && bootstrapHealthy() && !s.native.poisoned() &&
+            !s.runtimeSubmit.poisoned() && !p->vm_.poisoned() &&
+            (!p->clientState_ || !p->clientState_->submit.poisoned()))return done(kIOReturnSuccess);
++        if (s.appOperationKind == ZornGen7AppOperation26::Close) return done(kIOReturnNotReady);
+     }
+     // Existing transition drains real fences and observes hardware idle,then
+     // writes kernel TTBR,TLBSYNC and reads back. Do not replace it with flags.
+@@ -2039,7 +2050,8 @@
+     __atomic_store_n(&s.appSerialThread,THREAD_NULL,__ATOMIC_RELEASE);IOLockUnlock(s.appSerial);
+     execution->release();return raw;
+ }
+-IOReturn ZornGen7HostRing26::finishApplicationOperation(ZornGen7AppExecution26 &execution,IOReturn raw)
++IOReturn ZornGen7HostRing26::finishApplicationOperation(ZornGen7AppExecution26 &execution,IOReturn raw,
++    bool closeFencePending)
+ {
+     auto &s=*storage_;s.lockIssuer();
+     const bool matches=s.appSerial && __atomic_load_n(&s.appSerialThread,__ATOMIC_ACQUIRE)==current_thread() &&
+@@ -2052,7 +2064,11 @@
+     // the selected owner only while those actual pending predicates hold;
+     // foreign handover,normal release and all failure paths still drain/refuse.
+     bool waitExpired=reportedExpiry && applicationOperationHeld() && bootstrapHealthy();
+-    const bool retainContext303=zorn26_retain_application_context303(
++    const bool closeStillPending = closeFencePending && raw == kIOReturnBusy && !s.hfi &&
++        s.appOperationKind == ZornGen7AppOperation26::Close && s.appOperationProcess &&
++        s.appOperationProcess == s.processSelected && applicationOperationHeld() && bootstrapHealthy();
++    if (closeFencePending && !closeStillPending) raw = kIOReturnNotReady;
++    const bool retainContext303 = closeStillPending || zorn26_retain_application_context303(
+         raw,waitExpired,s.appOperationKind,applicationOperationHeld(),bootstrapHealthy());
+     if((!raw && !bootstrapHealthy()) || (reportedExpiry && !waitExpired))raw=kIOReturnNotReady;
+     const bool fatal=(raw==kIOReturnTimeout && !waitExpired) || raw==kIOReturnIOError ||
+@@ -2126,12 +2142,15 @@
+     ZornGen7AppExecution26 *scope=nullptr;auto raw=beginApplicationOperation(client,ZornGen7AppOperation26::Close,scope,pendingFence);if(raw)return raw;
+     if(scope!=&execution)return finishApplicationOperation(*scope,kIOReturnNotReady);
+     zorn26_client_event240(20); // original Close authorization/scope returned successfully
+-    raw=closeProcessClient(client,*process); // real process fence/BO/client/submit cleanup
++    bool selectedPending = false;
++    raw = closeProcessClient(client, *process, pendingFence ? &selectedPending : nullptr);
+     if(!raw){raw=transitionProcessTables(client,ZornGen7ProcessTableOperation26::RestoreKernel,process,0,0);if(raw)zorn_failure_note261(ZornFailureRestore261,uint32_t(raw),ZornFailureBackend261,ZornFailureContext261,0,0);}
+     if(!raw){raw=transitionProcessTables(client,ZornGen7ProcessTableOperation26::DetachVm,process,0,0);if(raw)zorn_failure_note261(ZornFailureDetach261,uint32_t(raw),ZornFailureBackend261,ZornFailureContext261,0,0);}
+     if(!raw){raw=transitionProcessTables(client,ZornGen7ProcessTableOperation26::RetireDetached,process,0,0);if(raw)zorn_failure_note261(ZornFailureRetire261,uint32_t(raw),ZornFailureBackend261,ZornFailureContext261,0,0);}
+     if(!raw){auto &s=*storage_;s.lockIssuer();s.appOperationProcess=nullptr;s.unlockIssuer();}
+-    return finishApplicationOperation(*scope,raw);
++    const auto finished = finishApplicationOperation(*scope, raw, selectedPending);
++    if (pendingFence && selectedPending && finished == kIOReturnBusy) *pendingFence = true;
++    return finished;
+     // Only complete normal process cleanup permits later actual app OOB
+     // clear and independent authority release. No failure rollback/retry.
+ }

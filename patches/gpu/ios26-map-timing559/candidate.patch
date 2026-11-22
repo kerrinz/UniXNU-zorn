@@ -1,0 +1,76 @@
+--- a/ZornGen7HostRing26.cpp
++++ b/ZornGen7HostRing26.cpp
+@@ -1471,6 +1471,12 @@
+     }
+     return done(kIOReturnSuccess);
+ }
++// One publication per successful application BoMap, serialized by the issuer.
++static uint64_t mapTimes559;
++extern "C" uint64_t zorn26_map_times559()
++{
++    return __atomic_load_n(&mapTimes559, __ATOMIC_RELAXED);
++}
+ IOReturn ZornGen7HostRing26::dispatchProcessClient(IOUserClient &connection,ZornGen7ProcessTables26 &p,task_t callingTask,
+     uint32_t method,const void *input,size_t inputBytes,void *output,size_t outputBytes)
+ {
+@@ -1508,7 +1514,10 @@
+         return raw;
+     }};
+     const bool table=method==NativeAdrenoMethodBoMap || method==NativeAdrenoMethodBoFree;
++    const bool timeMap = app && method == NativeAdrenoMethodBoMap;
++    const uint64_t mapStart = timeMap ? nativeNow(nullptr) : 0;
+     auto raw=table?quiesceKernelIo():kIOReturnSuccess;
++    const uint64_t drained = timeMap ? nativeNow(nullptr) : 0;
+     if(!raw){
+         if(table)IORecursiveLockLock(&s.gate);
+         // The address belongs to the task making this external-method call,
+@@ -1518,6 +1527,12 @@
+             raw=p.clientState_->client.importBo(&request,callingTask,reinterpret_cast<NativeAdrenoAbiBoAllocReply *>(reply));}
+         else raw=p.clientState_->client.dispatch(method,input,inputBytes,reply,outputBytes,fenceWait?&waitClock:&clock);
+         if(table)IORecursiveLockUnlock(&s.gate);
++        if (timeMap && !raw) {
++            const uint64_t prior = zorn26_map_times559();
++            const uint32_t waitUs = uint32_t(prior >> 32) + uint32_t(drained - mapStart);
++            const uint32_t dispatchUs = uint32_t(prior) + uint32_t(nativeNow(nullptr) - drained);
++            __atomic_store_n(&mapTimes559, (uint64_t(waitUs) << 32) | dispatchUs, __ATOMIC_RELAXED);
++        }
+     }
+     const bool waitExpired=fenceWait && raw==kIOReturnTimeout && !wait.idleRefused && !guard(this);
+     if(fenceWait && raw==kIOReturnTimeout && !waitExpired)raw=kIOReturnNotReady;
+--- a/ZornUfsOwner26.cpp
++++ b/ZornUfsOwner26.cpp
+@@ -1185,7 +1185,9 @@
+ extern "C" void zorn26_present_retry_us552(uint32_t (&)[5]);
+ extern "C" void zorn26_pending_observations553(uint32_t (&)[6]);
+ extern "C" void zorn26_producer_observations554(uint32_t (&)[8]);
++extern "C" uint64_t zorn26_map_times559();
+ struct OrdinaryCostWindow549 {
++    uint32_t mapSamples[2][4]{};
+     uint32_t producerObservations[2][8]{};
+     uint32_t observations[2][6]{};
+     uint32_t retryUs[2][5]{};
+@@ -1200,6 +1202,11 @@
+             current[14] || uint64_t(current[2])*1000 < rgbEndUs) return;
+         if (count && (current[2] < rows[0][2] ||
+             current[2] - rows[0][2] < 8000 || current[1] <= rows[0][1])) return;
++        mapSamples[count][0] = uint32_t(zornTsensTimeUS441());
++        const uint64_t mapTimes = zorn26_map_times559();
++        mapSamples[count][1] = uint32_t(zornTsensTimeUS441());
++        mapSamples[count][2] = uint32_t(mapTimes >> 32);
++        mapSamples[count][3] = uint32_t(mapTimes);
+         zorn26_present_wait_counts550(waits[count]);
+         zorn26_producer_observations554(producerObservations[count]);
+         zorn26_pending_observations553(observations[count]);
+@@ -1684,6 +1691,12 @@
+         zorn26_base64_encode(producerSample+7, reinterpret_cast<const uint8_t *>(ordinaryCost549.producerObservations),
+                              sizeof(ordinaryCost549.producerObservations));
+         size = Queue::append(line, cap, size, producerSample, sizeof(producerSample)-1);
++        // Retain both endpoint timestamps, including any preemption around the load.
++        char mapPayload[7 + 44 + 1] = ",mp559=";
++        static_assert(sizeof(ordinaryCost549.mapSamples) == 32);
++        zorn26_base64_encode(mapPayload + 7, reinterpret_cast<const uint8_t *>(ordinaryCost549.mapSamples),
++                             sizeof(ordinaryCost549.mapSamples));
++        size = Queue::append(line, cap, size, mapPayload, sizeof(mapPayload)-1);
+     }
+     return size;
+ }

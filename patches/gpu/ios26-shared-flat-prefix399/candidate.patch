@@ -1,0 +1,84 @@
+--- a/MiniIOMobileFramebuffer.cpp
++++ b/MiniIOMobileFramebuffer.cpp
+@@ -1272,6 +1272,44 @@
+         while (low < high) {
+             const uint32_t mid = low + (high - low) / 2;
+             if (column[mid] + 1 < different) low = mid + 1;
++            else high = mid;
++        }
++        prefix = low;
++    }
++    for (uint32_t i = 0; i < prefix; ++i) out[i] = pixel;
++    return prefix;
++}
++
++// If both contributors are flat over the same prefix, vertical blending
++// cannot change those pixels. Leave the first contributing suffix pixel
++// to the regular two-pass filter so both stages keep their rounding.
++static inline uint32_t
++renderSharedFlatPrefix(const uint32_t *upper, const uint32_t *lower, const uint32_t *column,
++                       const uint16_t *weights, uint32_t *out, uint32_t n)
++{
++    const uint32_t first = column[0], middle = column[n / 2];
++    const uint32_t pixel = upper[first];
++    if (lower[first] != pixel || upper[middle] != pixel || lower[middle] != pixel) return 0;
++    const uint32_t last = column[n - 1] + (weights[n - 1] != 0);
++    const uint64_t pattern = uint64_t(pixel) | (uint64_t(pixel) << 32);
++    uint32_t different = first + 1;
++    while (different <= last && last - different >= 7) {
++        uint64_t a[4], b[4];
++        __builtin_memcpy(a, upper + different, sizeof(a));
++        __builtin_memcpy(b, lower + different, sizeof(b));
++        if (((a[0] ^ pattern) | (a[1] ^ pattern) | (a[2] ^ pattern) | (a[3] ^ pattern) |
++             (b[0] ^ pattern) | (b[1] ^ pattern) | (b[2] ^ pattern) | (b[3] ^ pattern)) != 0)
++            break;
++        different += 8;
++    }
++    while (different <= last && upper[different] == pixel && lower[different] == pixel) ++different;
++    uint32_t prefix = n;
++    if (different <= last) {
++        uint32_t low = 0, high = n;
++        while (low < high) {
++            const uint32_t mid = low + (high - low) / 2;
++            const uint32_t contributor = column[mid] + (weights[mid] != 0);
++            if (contributor < different) low = mid + 1;
+             else high = mid;
+         }
+         prefix = low;
+@@ -1375,6 +1413,9 @@
+ 			memcpy(to + px0, pixels + (size_t) (sy + (y - py0)) * stride + (size_t) sx * 4, (size_t) sw * 4);
+ 			continue;
+ 		}
++#if defined(ZORN_IOS26)
++        uint32_t prefix = 0;
++#endif
+ 		if (filter) {
+ 			int64_t at = rowOffsets ? rowOffsets[y] : sample_at(y - py0, sh, py1 - py0);
+ 			uint32_t row = (uint32_t) (at >> 8), weight = (uint32_t) (at & 255);
+@@ -1396,6 +1437,16 @@
+                 } else
+ #endif
+                 {
++
++#if defined(ZORN_IOS26)
++                    const uint32_t n = uint32_t(cx1 - cx0);
++                    if (!fDiff && n >= 64) {
++                        prefix = renderSharedFlatPrefix(upper, lower, fColumn + cx0,
++                                                        fColumnWeight + cx0, to + cx0, n);
++                        if (prefix == n) continue;
++                        if (prefix) first = fColumn[cx0 + prefix];
++                    }
++#endif
+ 					uint32_t * __restrict mixed = blendRow;
+ 
+ 					for (uint32_t c = first; c <= last; c++) {
+@@ -1432,7 +1483,8 @@
+ #if defined(ZORN_IOS26)
+             const uint32_t n = uint32_t(cx1 - cx0);
+             // Use the same table for the suffix after the checked prefix.
+-            const uint32_t prefix = !fDiff && n >= 64 ? renderFlatPrefix(from, column, weights, out, n) : 0;
++            if (!prefix && !fDiff && n >= 64)
++                prefix = renderFlatPrefix(from, column, weights, out, n);
+             renderFilteredSpan(from, column + prefix, weights + prefix, out + prefix, n - prefix);
+ #else
+ 			for (uint32_t i = 0, n = (uint32_t) (cx1 - cx0); i < n; i++) {

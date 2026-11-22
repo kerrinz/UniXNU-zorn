@@ -1,0 +1,137 @@
+--- a/ZornGen7HostRing26.cpp
++++ b/ZornGen7HostRing26.cpp
+@@ -70,6 +70,11 @@
+ // Admission can sample the already validated tail while the presenter owns issuer.
+ uint32_t presentationCopyFence394=0;
+ ZornPresentWake384::Event presentationWake384;
++enum class PresentWait550 : unsigned { Issuer, Startup, CpuState, Submission, Fence, CpuWake, Count };
++uint32_t presentWaitCounts550[unsigned(PresentWait550::Count)]{};
++void notePresentWait550(PresentWait550 why) {
++    __atomic_fetch_add(&presentWaitCounts550[unsigned(why)], 1u, __ATOMIC_RELAXED);
++}
+ IOLock *presentationLock(){
+     auto *p=__atomic_load_n(&presentationRegistry,__ATOMIC_ACQUIRE);if(p)return p;
+     auto *fresh=IOLockAlloc();if(!fresh)return nullptr;
+@@ -178,6 +183,10 @@
+     ZornGen7DirectSubmit26 runtimeSubmit;
+     uint32_t firstContext[25]{};NativeAdrenoRing native;uint32_t nativeFence=0,nativeObserved=0;NativeAdrenoRingFence nativeWait=NativeAdrenoRingFenceArgument;
+     // Record the actual IOLock owner. This token alone is not a GPU grant.
++    bool cpuBlocksPresentation() const {
++        return appOperationPending || appExecutionPending || appOobTransition ||
++               kernelIoClosing || kernelProcessClosing;
++    }
+     void lockIssuer(){IOLockLock(issuer);__atomic_store_n(&issuerThread,current_thread(),__ATOMIC_RELEASE);}
+     bool tryLockPresentationIssuer()
+     {
+@@ -202,8 +211,11 @@
+         }
+         // A CPU-side operation can block presentation without advancing a
+         // fence. Notify only when a presenter observed that pending state.
+-        const bool appEnded = presentationWaitingForApp472 && !appOperationPending;
+-        if (appEnded) presentationWaitingForApp472 = false;
++        const bool appEnded = presentationWaitingForApp472 && !cpuBlocksPresentation();
++        if (appEnded) {
++            presentationWaitingForApp472 = false;
++            notePresentWait550(PresentWait550::CpuWake);
++        }
+         __atomic_store_n(&issuerThread, THREAD_NULL, __ATOMIC_RELEASE);
+         IOLockUnlock(issuer);
+         const bool contended = __atomic_load_n(&presentationIssuerContended425, __ATOMIC_ACQUIRE) &&
+@@ -2339,6 +2351,7 @@
+     auto &owner = *bound;
+     auto &s = *owner.storage_;
+     if (!s.tryLockPresentationIssuer()) {
++        notePresentWait550(PresentWait550::Issuer);
+         IOLockUnlock(lock);
+         return 0;
+     }
+@@ -2346,12 +2359,14 @@
+     // Do not inspect still-being-constructed VM/submit state. One release/acquire
+     // publication distinguishes an ordinary in-flight construction from failure.
+     const uint32_t runtime=__atomic_load_n(&s.presentationRuntimeState,__ATOMIC_ACQUIRE);
+-    if(runtime!=2u)return refuse(runtime==3u?-1:0);
++    if(runtime!=2u) {
++        if (runtime!=3u) notePresentWait550(PresentWait550::Startup);
++        return refuse(runtime==3u?-1:0);
++    }
+     if(!owner.bootstrapHealthy() || s.presentProgress.failed || s.native.poisoned() ||
+        s.runtimeVm.poisoned() || s.runtimeSubmit.poisoned())return refuse(-1);
+     bool pending=s.runtimeSubmit.outstanding() || s.runtimeVm.hasPendingSubmissionResources() ||
+-        s.appExecutionPending || s.appOperationPending || s.appOobTransition ||
+-        s.kernelIoClosing || s.kernelProcessClosing;
++        s.cpuBlocksPresentation();
+     for(auto *p=s.processClients;p;p=p->ringNext_){
+         if(p->state_.poisoned || p->vm_.poisoned() ||
+            (p->clientState_ && p->clientState_->submit.poisoned()))return refuse(-1);
+@@ -2359,7 +2374,12 @@
+             (p->clientState_ && p->clientState_->submit.outstanding());
+     }
+     if (pending) {
+-        if (s.appOperationPending) s.presentationWaitingForApp472 = true;
++        if (s.cpuBlocksPresentation()) {
++            s.presentationWaitingForApp472 = true;
++            notePresentWait550(PresentWait550::CpuState);
++        } else {
++            notePresentWait550(PresentWait550::Submission);
++        }
+         return refuse(0);
+     }
+     const uint32_t tail=s.native.lastSubmitted();
+@@ -2369,7 +2389,10 @@
+     uint32_t completed=s.native.completedFence();
+     if(s.presentProgress.retiredFence>completed)completed=s.presentProgress.retiredFence;
+     if(!tail || producer>tail || completed>tail)return refuse(-1);
+-    if(completed<tail)return refuse(0);
++    if(completed<tail) {
++        notePresentWait550(PresentWait550::Fence);
++        return refuse(0);
++    }
+     presentationTail245=tail;presentationCompleted245=completed;
+     presentationThread=current_thread();presentationIssuerHeld=true;
+     // The real lease owns issuer and has validated all submitted work. A
+@@ -2457,6 +2480,12 @@
+     if(target)(void)awaitApplicationFenceIrq299(target,timeoutNs);
+ }
+ 
++extern "C" void zorn26_present_wait_counts550(uint32_t (&out)[6])
++{
++    static_assert(sizeof(out) == sizeof(presentWaitCounts550));
++    for (unsigned i=0; i<unsigned(PresentWait550::Count); ++i)
++        out[i]=__atomic_load_n(&presentWaitCounts550[i], __ATOMIC_RELAXED);
++}
+ extern "C" uint64_t zorn_gen7_present_progress_epoch384(void)
+ {
+     return presentationWake384.snapshot();
+--- a/ZornUfsOwner26.cpp
++++ b/ZornUfsOwner26.cpp
+@@ -1179,7 +1179,9 @@
+ extern "C" void zorn26_touch_smmu_report363(uint32_t *);
+ // The sole CDC consumer keeps two real presenter snapshots. Collect after
+ // native RGB sampling and send in unused space, including the final row.
++extern "C" void zorn26_present_wait_counts550(uint32_t (&)[6]);
+ struct OrdinaryCostWindow549 {
++    uint32_t waits[2][6]{};
+     uint32_t rows[2][16]{};
+     unsigned count = 0;
+     void observe(uint32_t rgbEndUs) {
+@@ -1189,6 +1191,7 @@
+             current[14] || uint64_t(current[2])*1000 < rgbEndUs) return;
+         if (count && (current[2] < rows[0][2] ||
+             current[2] - rows[0][2] < 8000 || current[1] <= rows[0][1])) return;
++        zorn26_present_wait_counts550(waits[count]);
+         memcpy(rows[count++], current, sizeof(current));
+     }
+ };
+@@ -1635,6 +1638,12 @@
+             size = Queue::append(line, cap, size, payload, bytes);
+         }
+     }
++    if (ordinaryCost549.count == 2) {
++        char payload[72] = ",wr550=";
++        zorn26_base64_encode(payload+7, reinterpret_cast<const uint8_t *>(ordinaryCost549.waits),
++                             sizeof(ordinaryCost549.waits));
++        size = Queue::append(line, cap, size, payload, 71);
++    }
+     return size;
+ }
+ struct ZornSerialProvider265 {

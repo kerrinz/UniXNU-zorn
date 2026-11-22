@@ -1,0 +1,30 @@
+diff --git a/OpenScreenProbe.mm b/OpenScreenProbe.mm
+--- a/OpenScreenProbe.mm
++++ b/OpenScreenProbe.mm
+@@ -132,7 +132,7 @@
+     {
+         for (;;) {
+             if (microseconds(scale) >= latestOpenUs)
+-                return report("plan_too_late_or_invalid", 3);
++                return report("registry_lookup_overran", 19);
+             NSURL *url = registeredURL(proxyClass);
+             if (isExpectedURL(url)) break;
+             if (url) return report("registry_url_conflict", 12);
+@@ -143,7 +143,7 @@
+             usleep(PollUs);
+         }
+         if (microseconds(scale) >= latestOpenUs)
+-            return report("plan_too_late_or_invalid", 3);
++            return report("registry_lookup_overran", 19);
+         if (![workspace respondsToSelector:@selector(openApplicationWithBundleID:)])
+             return report("foreground_request_unavailable", 9);
+         return [workspace openApplicationWithBundleID:BundleID] ?
+@@ -173,6 +173,8 @@
+                 @try {
+                     Registration registration;
+                     if (const int failure = registration.prepare()) return failure;
++                    if (microseconds(scale) >= latestOpenUs)
++                        return report("registry_prepare_overran", 18);
+                     return registration.open(scale, latestOpenUs);
+                 }
+                 @catch (NSException *) { return report("launch_services_exception", 11); }

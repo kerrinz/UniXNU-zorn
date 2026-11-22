@@ -1,0 +1,83 @@
+--- a/ZornUiSceneService269.cpp
++++ b/ZornUiSceneService269.cpp
+@@ -497,7 +497,7 @@
+ bool compareOrdinaryCadence524(Port &port, uint64_t deadline, Wait wait, Copy copy,
+                                OwnsFront ownsFront, uint32_t (&out)[12], bool freshNative = false,
+                                void (*activated)(uint64_t, unsigned) = nullptr,
+-                               bool (*clientActive)() = nullptr)
++                               bool (*clientActive)() = nullptr, bool admitOnCopy = false)
+ {
+     namespace P = ZornK80AutorefreshPeriod347;
+     namespace S = ZornPostAutoRefresh479;
+@@ -525,13 +525,18 @@
+         }
+     } ordinary{port, wait, ownsFront};
+     uint32_t baseline[S::Words]{}, fast[S::Words]{};
+-    bool lateBaseline = false;
+-    bool sampled = S::sample(ordinary, baseline, copy, P::Inherited, S::SampleMs, &lateBaseline);
+-    while (lateBaseline && freshNative && clientActive && clientActive() && ordinary.valid && ownsFront()) {
+-        const auto stamp = port.nowUs();
+-        // Reserve the full new sample and the unchanged arm/restore budget.
+-        if (stamp >= deadline || deadline - stamp < 5500000) break;
++    // The admitted native client already delivered two ordinary copies.
++    // Its first frame need not wait for a diagnostic inherited-period sample.
++    bool sampled = true;
++    if (!admitOnCopy) {
++        bool lateBaseline = false;
+         sampled = S::sample(ordinary, baseline, copy, P::Inherited, S::SampleMs, &lateBaseline);
++        while (lateBaseline && freshNative && clientActive && clientActive() && ordinary.valid && ownsFront()) {
++            const auto stamp = port.nowUs();
++            // Reserve the full new sample and the unchanged arm/restore budget.
++            if (stamp >= deadline || deadline - stamp < 5500000) break;
++            sampled = S::sample(ordinary, baseline, copy, P::Inherited, S::SampleMs, &lateBaseline);
++        }
+     }
+     if (!ordinary.valid || !ownsFront()) return freshNative; // No period change has been attempted.
+     const auto now = port.nowUs();
+@@ -576,6 +581,10 @@
+             baseline[S::CopiedBefore], baseline[S::CopiedAfter], fast[S::CopiedBefore], fast[S::CopiedAfter]
+         };
+         for (unsigned i = 0; i < 12; ++i) out[i] = pair[i];
++        if (admitOnCopy) {
++            out[1] = uint32_t(now);
++            out[2] = uint32_t(armed);
++        }
+     }
+     return true;
+ }
+@@ -964,7 +973,7 @@
+                         scanoutPlan401.bootTag[i] = kZornPlatformRecordTrial[i];
+                     __atomic_store_n(&scanoutPlanPublished401, 1u, __ATOMIC_RELEASE);
+                     screenDisplayStage449(ZornScreenDisplayPlanPublished449);
+-                }, zorn26_display_client_active533);
++                }, zorn26_display_client_active533, clientMayOwn);
+             zorn26_end_native_scan535();
+             if (!safe) {
+                 out[R::Retain] = 1;
+--- a/ZornUfsOwner26.cpp
++++ b/ZornUfsOwner26.cpp
+@@ -1353,10 +1353,20 @@
+     uint32_t cadence508[12]{};
+     if (zorn26_auto_cadence_snapshot524(cadence508)) {
+         char payload[128];
+-        const int count = snprintf(payload, sizeof(payload), ",ar526=%x/%x/%x/%x/%x/%x/%x/%x,cp524=%x/%x/%x/%x",
+-            cadence508[0], cadence508[1], cadence508[2], cadence508[3],
+-            cadence508[4], cadence508[5], cadence508[6], cadence508[7],
+-            cadence508[8], cadence508[9], cadence508[10], cadence508[11]);
++        // With immediate native admission only the fast interval was sampled.
++        // The independent post-restore observation remains in au521.
++        int count;
++        if (cadence508[0]) {
++            count = snprintf(payload, sizeof(payload), ",ar526=%x/%x/%x/%x/%x/%x/%x/%x,cp524=%x/%x/%x/%x",
++                cadence508[0], cadence508[1], cadence508[2], cadence508[3],
++                cadence508[4], cadence508[5], cadence508[6], cadence508[7],
++                cadence508[8], cadence508[9], cadence508[10], cadence508[11]);
++        } else {
++            count = snprintf(payload, sizeof(payload), ",af543=%x/%x/%x/%x/%x/%x/%x/%x",
++                cadence508[1], cadence508[2],
++                cadence508[4], cadence508[5], cadence508[6], cadence508[7],
++                cadence508[10], cadence508[11]);
++        }
+         if (count > 0 && unsigned(count) < sizeof(payload))
+             size = ZornQueueAdmission397::append(line, cap, size, payload, unsigned(count));
+     }

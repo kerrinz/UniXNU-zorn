@@ -1,0 +1,77 @@
+--- a/ZornUiSceneService269.cpp
++++ b/ZornUiSceneService269.cpp
+@@ -9,4 +9,5 @@
+ #include "ZornVigMediaGeometry.h"
+ #include "ZornQseedRoundTrip.h"
++#include "ZornQseedTrace477.h"
+ #include "ZornScreenProbeState448.inc"
+ #include <sys/proc_private.h>
+@@ -307,5 +308,13 @@
+ uint32_t qseedRoundTrip476[ZornQseedRoundTrip::Words]{};
+ uint32_t qseedRoundTripPublished476 = 0;
++uint32_t qseedTrace477[ZornQseedTrace477::Words]{};
+ constexpr uint32_t QseedDwellMs476 = 750;
++}
++
++extern "C" bool zorn26_qseed_trace477(uint32_t (&out)[ZornQseedTrace477::Words])
++{
++    if (!__atomic_load_n(&qseedRoundTripPublished476, __ATOMIC_ACQUIRE)) return false;
++    memcpy(out, qseedTrace477, sizeof(out));
++    return true;
+ }
+ 
+@@ -510,4 +519,5 @@
+         bool (*programScale)(void *) = nullptr;
+         void *scaleContext = nullptr;
++        ZornQseedTrace477::Trace<Port> *qseedTrace = nullptr;
+         bool writeScale(uint32_t off, uint32_t value) { return lease() && mmio.writeDpuForScale(off, value); }
+         bool writeMdp(uint32_t off, uint32_t value) {
+@@ -515,5 +525,7 @@
+             if (off == ZornDpuCommandTransfer339::Vig0Source && programScale && !programScale(scaleContext))
+                 return false;
+-            return mmio.writeDpuForFlip(off, value);
++            const bool stored = mmio.writeDpuForFlip(off, value);
++            if (qseedTrace) qseedTrace->controller(off, value, stored);
++            return stored;
+         }
+         bool readIntf(uint32_t off, uint32_t &value) {
+@@ -641,6 +653,9 @@
+             absolutetime_to_nanoseconds(c.ownerDeadline, &ownerNs);
+             const auto stop = ownerNs / 1000 - operationUs;
+-            Q::run(p, scaled,
++            ZornQseedTrace477::Trace<Port> trace(p, qseedTrace477);
++            p.qseedTrace = &trace;
++            Q::run(trace, scaled,
+                 [&](uint32_t target, const auto &configure, uint32_t &status, uint32_t &duration) {
++                    trace.begin(target);
+                     struct Bridge { decltype(configure) operation; } bridge{configure};
+                     p.scaleContext = &bridge;
+@@ -656,4 +671,5 @@
+                     return status == C::TransferObserved && !packet[C::Retain] && packet[C::FrameDelta] == 1;
+                 }, [] { IOSleep(QseedDwellMs476); }, qseedRoundTrip476);
++            p.qseedTrace = nullptr;
+             __atomic_store_n(&qseedRoundTripPublished476, 1u, __ATOMIC_RELEASE);
+             if (qseedRoundTrip476[Q::Retain]) {
+--- a/ZornUfsOwner26.cpp
++++ b/ZornUfsOwner26.cpp
+@@ -1151,4 +1151,6 @@
+ #include "ZornVigMediaGeometry.h"
+ #include "ZornQseedRoundTrip.h"
++#include "ZornQseedTrace477.h"
++extern "C" bool zorn26_qseed_trace477(uint32_t (&)[ZornQseedTrace477::Words]);
+ extern "C" bool zorn26_qseed_snapshot476(uint32_t (&)[ZornQseedRoundTrip::Words]);
+ extern "C" bool zorn26_vig_geometry_snapshot475(uint32_t (&)[ZornVigMediaGeometry::Words]);
+@@ -1301,4 +1303,13 @@
+             size = ZornQueueAdmission397::append(line, cap, size, payload, unsigned(count));
+     }
++    uint32_t qseedDetail[ZornQseedTrace477::Words]{};
++    if (qseedAvailable && zorn26_qseed_trace477(qseedDetail)) {
++        char payload[72];
++        const int count = snprintf(payload, sizeof(payload), ",qd477=%x/%x/%x/%x/%x/%x/%x",
++            qseedDetail[0], qseedDetail[1], qseedDetail[2], qseedDetail[3],
++            qseedDetail[4], qseedDetail[5], qseedDetail[6]);
++        if (count > 0 && unsigned(count) < sizeof(payload))
++            size = ZornQueueAdmission397::append(line, cap, size, payload, unsigned(count));
++    }
+     static uint32_t journalCursor248=0;
+     uint32_t touch[7]{};

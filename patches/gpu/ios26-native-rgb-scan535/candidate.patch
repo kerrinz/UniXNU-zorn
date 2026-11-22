@@ -1,0 +1,152 @@
+--- a/MiniIOMobileFramebuffer.cpp
++++ b/MiniIOMobileFramebuffer.cpp
+@@ -879,6 +879,75 @@
+         fb->fRowBytes == ZORN_SCANOUT_STRIDE && fb->fZornCheckedExtent265 == uint64_t(3200)*ZORN_SCANOUT_STRIDE;
+ }
+ 
++// Only accessed with the ordinary writer's fLock. The board's register reader
++// is borrowed for the native callback and withdrawn before that callback exits.
++namespace {
++struct NativeScan535 {
++    void *cookie = nullptr;
++    bool (*read)(void *, uint32_t &) = nullptr;
++    uint32_t row[10]{}; // start, stop, copies, changes, scan-qualified, changes, mismatches, failed reads, time us, pairs
++    bool priorCopy = false, priorQualified = false, pending = false;
++    uint32_t priorRgb = 0, qualifiedRgb = 0, afterScan = 0;
++    void sample(void *fb, const uint8_t *pixels, bool after) {
++        const uint64_t now = micros(mach_absolute_time());
++        if (now < row[0] || now >= row[1] || row[7]) return;
++        if (!after && !pending) return;
++        uint32_t scan = 0;
++        if (!zorn26_native_writer_ready527(fb) || !read(cookie,scan)) {
++            ++row[7];
++            pending = false;
++            return;
++        }
++        const uint32_t rgb = RuntimeFrame341::signature(pixels,ZORN_SCANOUT_STRIDE);
++        if (after) {
++            ++row[2];
++            if (priorCopy && priorRgb != rgb) ++row[3];
++            priorRgb = rgb;
++            priorCopy = pending = true;
++            // Start counting scan boundaries only after reading the RGB grid.
++            if (!read(cookie,afterScan)) { ++row[7]; pending = false; }
++        } else {
++            pending = false;
++            ++row[9];
++            if (rgb != priorRgb) ++row[6];
++            // Two boundaries enclose a scan between CPU writes. Reject resets
++            // and long gaps inconsistent with a five-second 120-Hz panel window.
++            const uint32_t elapsed = scan - afterScan;
++            if (rgb == priorRgb && elapsed >= 2 && elapsed <= 601) {
++                ++row[4];
++                if (priorQualified && qualifiedRgb != rgb) ++row[5];
++                priorQualified = true;
++                qualifiedRgb = rgb;
++            }
++        }
++        row[8] += uint32_t(micros(mach_absolute_time())-now);
++    }
++};
++NativeScan535 nativeScan535;
++uint32_t publishedScan535[10]{};
++uint32_t scanReady535 = 0;
++}
++extern "C" void zorn26_begin_native_scan535(void *cookie, bool (*read)(void *, uint32_t &), uint32_t now)
++{
++    nativeScan535 = {};
++    nativeScan535.cookie = cookie;
++    nativeScan535.read = read;
++    nativeScan535.row[0] = now + 20000000;
++    nativeScan535.row[1] = nativeScan535.row[0] + 5000000;
++}
++extern "C" void zorn26_end_native_scan535()
++{
++    nativeScan535.read = nullptr;
++    nativeScan535.cookie = nullptr;
++    memcpy(publishedScan535,nativeScan535.row,sizeof(publishedScan535));
++    __atomic_store_n(&scanReady535,1u,__ATOMIC_RELEASE);
++}
++extern "C" bool zorn26_snapshot_native_scan535(uint32_t (&out)[10])
++{
++    if (!__atomic_load_n(&scanReady535,__ATOMIC_ACQUIRE)) return false;
++    memcpy(out,publishedScan535,sizeof(out));
++    return true;
++}
+ extern "C" void zorn26_with_native_writer527(uint32_t *phase,
+     bool (*body)(void *, void *), void *context)
+ {
+@@ -2887,6 +2956,7 @@
+ #endif
+     uint8_t *target = fBase;
+ #if defined(ZORN_IOS26)
++    if (!live && nativeScan535.read) nativeScan535.sample(this, fBase, false);
+     const bool logical = live && live->logical;
+     const uint32_t presentWidth = logical ? fWidth : fPanelWidth;
+     const uint32_t presentHeight = logical ? fHeight : fPanelHeight;
+@@ -3186,6 +3256,7 @@
+         retireQueueHead();
+         if (live->sampleAttempt) ++live->out[Trace348::NoPixels];
+     }
++    if (!live && wrotePixels && nativeScan535.read) nativeScan535.sample(this, fBase, true);
+     fZornRuntimeCopied341 = wrotePixels ? drawn : 0;
+ #endif
+ 	if (recorded != NULL) {
+--- a/ZornUiSceneService269.cpp
++++ b/ZornUiSceneService269.cpp
+@@ -37,6 +37,8 @@
+ extern "C" void zorn26_display_live_trace348(uint32_t *);
+ extern "C" void zorn26_scanout_reservation_snapshot345(uint32_t *);
+ extern "C" bool zorn26_display_client_active533();
++extern "C" void zorn26_begin_native_scan535(void *, bool (*)(void *, uint32_t &), uint32_t);
++extern "C" void zorn26_end_native_scan535();
+ extern "C" bool zorn26_native_writer_ready527(void *);
+ extern "C" void zorn26_with_native_writer527(uint32_t *, bool (*)(void *, void *), void *);
+ extern "C" void zorn26_ordinary_writer_delay524(void *, unsigned);
+@@ -909,6 +911,13 @@
+                     __atomic_load_n(&publication, __ATOMIC_ACQUIRE) == 1 &&
+                     readGeometry(current) && !memcmp(current, original, sizeof(current));
+             };
++            auto readScan = [](void *cookie, uint32_t &frames) {
++                auto &p = *static_cast<Port *>(cookie);
++                uint32_t config = 0;
++                return p.lease() && p.readIntf(ZornDpuCommandTransfer339::AutoRefreshConfig, config) &&
++                    config == P::Comparison && p.readIntf(ZornDpuCommandTransfer339::InterfaceFrames, frames);
++            };
++            zorn26_begin_native_scan535(&port, readScan, uint32_t(port.nowUs()));
+             const bool safe = compareOrdinaryCadence524(port, activeDeadlineUs,
+                 [&](unsigned ms){ zorn26_ordinary_writer_delay524(writer, ms); },
+                 ordinaryCopySnapshot474, ownsFront, autoCadence508, true,
+@@ -925,6 +934,7 @@
+                     __atomic_store_n(&scanoutPlanPublished401, 1u, __ATOMIC_RELEASE);
+                     screenDisplayStage449(ZornScreenDisplayPlanPublished449);
+                 }, zorn26_display_client_active533);
++            zorn26_end_native_scan535();
+             if (!safe) {
+                 out[R::Retain] = 1;
+                 port.mmio.retainControllerMappings();
+--- a/ZornUfsOwner26.cpp
++++ b/ZornUfsOwner26.cpp
+@@ -1154,6 +1154,7 @@
+ #include "ZornQseedRoundTrip.h"
+ #include "ZornQseedTrace477.h"
+ #include "ZornPostAutoRefresh479.h"
++extern "C" bool zorn26_snapshot_native_scan535(uint32_t (&)[10]);
+ extern "C" bool zorn26_auto_cadence_snapshot524(uint32_t (&)[12]);
+ extern "C" bool zorn26_two_te_live_snapshot510(uint32_t (&)[8]);
+ extern "C" bool zorn26_two_te_fault_snapshot512(uint32_t (&)[10]);
+@@ -1359,6 +1360,14 @@
+         if (count > 0 && unsigned(count) < sizeof(payload))
+             size = ZornQueueAdmission397::append(line, cap, size, payload, unsigned(count));
+     }
++    uint32_t scan535[10]{};
++    if (zorn26_snapshot_native_scan535(scan535)) {
++        char payload[100];
++        const int count = snprintf(payload, sizeof(payload), ",ns535=%x/%x/%x/%x/%x/%x/%x/%x/%x/%x",
++            scan535[0],scan535[1],scan535[2],scan535[3],scan535[4],scan535[5],scan535[6],scan535[7],scan535[8],scan535[9]);
++        if (count > 0 && unsigned(count) < sizeof(payload))
++            size = ZornQueueAdmission397::append(line, cap, size, payload, unsigned(count));
++    }
+     uint32_t cutover[3]{};
+     if (zorn26_overlay_cutover501(cutover)) {
+         char payload[40];

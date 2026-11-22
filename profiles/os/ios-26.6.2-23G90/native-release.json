@@ -1,5 +1,12 @@
 {
   "base": "out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-zorn-source-kernel26",
+  "component_patches": {
+    "UniXNU-zorn/out/zorn/ios26-feasibility-20261107/source/board/zorn/firmware/gpu-provider-claim-owner-v80-20261113/ZornGen7NativeBoardStage26.cpp": {
+      "patch": "patches/gpu/ios26-guarded-map-provider429/candidate.patch",
+      "patch_sha256": "84f3c80d86037c9e670bea17a30fc24acc2486dff6544f77855f1027c9a46190",
+      "result_sha256": "1493b24ec98ff9af29ea0ecbce601c8536f609c56d68b8be3d15dd788a807980"
+    }
+  },
   "files": {
     "base_objects": "out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-zorn-source-kernel26/exact-native-link-objects.json",
     "build_command": "out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-zorn-source-kernel26/build-command.json",

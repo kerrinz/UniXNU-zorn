@@ -1,0 +1,15 @@
+diff --git a/MiniIOMobileFramebuffer.cpp b/MiniIOMobileFramebuffer.cpp
+index a814071..13ebb1a 100644
+--- a/MiniIOMobileFramebuffer.cpp
++++ b/MiniIOMobileFramebuffer.cpp
+@@ -1455,7 +1455,9 @@ renderFilteredSpan(const uint32_t *from, const uint32_t *__restrict column,
+ {
+     for (uint32_t i = 0; i < n; ++i) {
+         const uint32_t c = column[i], w = weights[i], a = from[c];
+-        out[i] = w == 0 || a == from[c + 1] ? a : blend(a, from[c + 1], w);
++        // Zero weight is also the right-edge clamp. Equal inputs already
++        // produce the same pixel through the fixed-point blend.
++        out[i] = w == 0 ? a : blend(a, from[c + 1], w);
+     }
+ }
+ #endif

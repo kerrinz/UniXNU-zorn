@@ -1,0 +1,35 @@
+diff --git a/ScreenProbe.mm b/ScreenProbe.mm
+--- a/ScreenProbe.mm
++++ b/ScreenProbe.mm
+@@ -230,7 +230,11 @@
+                 ledger->endPresented.store(true);
+         }];
+     }
++    // A discarded command can invoke its completion handler on release.
++    // Keep the slot with this call until the command is going to commit.
++    __block bool completionOwnsSlot = false;
+     [command addCompletedHandler:^(id<MTLCommandBuffer> done) {
++        if (!__atomic_exchange_n(&completionOwnsSlot, false, __ATOMIC_ACQ_REL)) return;
+         if (done.status != MTLCommandBufferStatusCompleted) ++ledger->failed;
+         else if (measured) ++ledger->complete;
+         dispatch_semaphore_signal(ledger->slots);
+@@ -240,6 +244,7 @@
+         return SubmitResult::Deadline;
+     }
+     [command presentDrawable:drawable];
++    __atomic_store_n(&completionOwnsSlot, true, __ATOMIC_RELEASE);
+     [command commit];
+     if (phase == Phase::SubmitEnd) _window.markEndCommitted();
+     return SubmitResult::Submitted;
+diff --git a/build.py b/build.py
+--- a/build.py
++++ b/build.py
+@@ -29,7 +29,7 @@
+         'CFBundleIdentifier': 'org.unixnu.screen-probe',
+         'CFBundlePackageType': 'APPL',
+         'CFBundleShortVersionString': '1.2',
+-        'CFBundleVersion': '5',
++        'CFBundleVersion': '6',
+         'UIRequiredDeviceCapabilities': ['metal'],
+         'UIDeviceFamily': [1, 2],
+         'UILaunchScreen': {},

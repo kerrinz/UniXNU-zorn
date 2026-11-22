@@ -1,0 +1,70 @@
+diff --git a/OpenScreenProbe.mm b/OpenScreenProbe.mm
+--- a/OpenScreenProbe.mm
++++ b/OpenScreenProbe.mm
+@@ -18,7 +18,10 @@
+ + (id)defaultWorkspace;
+ + (id)applicationProxyForIdentifier:(NSString *)identifier;
+ - (NSURL *)bundleURL;
+-- (BOOL)registerApplication:(NSURL *)applicationURL;
++- (BOOL)registerApplicationDictionary:(NSDictionary *)application;
+++ (id)containerWithIdentifier:(NSString *)identifier createIfNecessary:(BOOL)create
++                      existed:(BOOL *)existed error:(NSError **)error;
++- (NSURL *)url;
+ - (BOOL)openApplicationWithBundleID:(NSString *)identifier;
+ @end
+ 
+@@ -94,6 +97,28 @@
+ bool isExpectedURL(NSURL *url)
+ {
+     return [url isKindOfClass:NSURL.class] && url.isFileURL && [url.path isEqualToString:BundlePath];
++}
++
++NSString *ramApplicationContainer()
++{
++    if (!dlopen("/System/Library/PrivateFrameworks/MobileContainerManager.framework/MobileContainerManager",
++                RTLD_NOW | RTLD_LOCAL))
++        return nil;
++    Class containerClass = NSClassFromString(@"MCMAppDataContainer");
++    if (![containerClass respondsToSelector:@selector(containerWithIdentifier:createIfNecessary:existed:error:)])
++        return nil;
++    id container = [containerClass containerWithIdentifier:BundleID createIfNecessary:YES
++                                                   existed:nullptr error:nullptr];
++    NSURL *url = [container respondsToSelector:@selector(url)] ? [container url] : nil;
++    if (![url isKindOfClass:NSURL.class] || !url.isFileURL) return nil;
++    NSString *path = url.path.stringByResolvingSymlinksInPath.stringByStandardizingPath;
++    if (![path hasPrefix:@"/private/var/mobile/Containers/Data/Application/"]) return nil;
++    struct statfs var{}, target{};
++    if (statfs("/private/var", &var) || statfs(path.fileSystemRepresentation, &target) ||
++        std::strcmp(target.f_fstypename, "ramfs") ||
++        std::memcmp(&var.f_fsid, &target.f_fsid, sizeof(var.f_fsid)))
++        return nil;
++    return path;
+ }
+ 
+ struct Registration {
+@@ -117,11 +142,21 @@
+         if (actual) return report("registry_url_conflict", 12);
+         if (!bundleOnReadOnlyRoot()) return report("registry_bundle_unverified", 13);
+         if (!volatileAppRegistry()) return report("registry_mount_unverified", 14);
+-        if (![workspace respondsToSelector:@selector(registerApplication:)])
++        if (![workspace respondsToSelector:@selector(registerApplicationDictionary:)])
+             return report("registry_bundle_request_unavailable", 20);
+-        // Register the one verified filesystem URL through LaunchServices.
+-        NSURL *url = [NSURL fileURLWithPath:BundlePath isDirectory:YES];
+-        if (![workspace registerApplication:url])
++        NSString *container = ramApplicationContainer();
++        if (!container) return report("registry_bundle_container_unavailable", 23);
++        // Identifiers and paths describe the signed test bundle and its actual RAM container.
++        NSDictionary *application = @{
++            @"ApplicationType": @"System",
++            @"CFBundleIdentifier": BundleID,
++            @"CodeInfoIdentifier": BundleID,
++            @"Path": BundlePath,
++            @"IsContainerized": @YES,
++            @"Container": container,
++            @"IsDeletable": @NO,
++        };
++        if (![workspace registerApplicationDictionary:application])
+             return report("registry_bundle_request_refused", 21);
+         registered = true;
+         return 0;

@@ -1,0 +1,32 @@
+--- a/direct-runtime/ZornGen7DirectSubmit26.cpp
++++ b/direct-runtime/ZornGen7DirectSubmit26.cpp
+@@ -438,14 +438,21 @@
+     if(!attached_ || poisoned_ || !vm_)return kIOReturnNotReady;
+     DirectSubmitGateScope gate(vm_->streams_);
+     if(gate.status)return gate.status;
+-    for(auto &job:jobs_) {
+-        if(!job.active)continue;
+-        // This is a serialized retirement sweep, not a read-only waiter.
+-        // Publish the same real CP timestamp to the ring ledger even when
+-        // the job will disappear before a later WaitFence sees it.
+-        const NativeAdrenoRingFence state=ring_->wait(job.fence,nullptr,0,nullptr);
+-        if(state==NativeAdrenoRingFencePoisoned)return poison();
+-        if(state!=NativeAdrenoRingFenceComplete)continue;
++    const Job *oldest = nullptr;
++    for (const auto &job : jobs_)
++        if (job.active && (!oldest || job.fence < oldest->fence)) oldest = &job;
++    if (!oldest) return kIOReturnSuccess;
++
++    // Fences are ordered on one CP ring and the ring refuses sequence wrap.
++    // One cache acquisition accounts for the completed prefix before any
++    // job is retired. A later GPU completion is picked up by the next sweep.
++    uint32_t observed = 0;
++    const auto state = ring_->wait(oldest->fence, nullptr, 0, &observed);
++    if (state == NativeAdrenoRingFenceTimeout) return kIOReturnSuccess;
++    if (state != NativeAdrenoRingFenceComplete) return poison();
++
++    for (auto &job : jobs_) {
++        if (!job.active || job.fence > observed) continue;
+         const IOReturn status=release(job);
+         if(status)return status;
+         ++stats_.completed;

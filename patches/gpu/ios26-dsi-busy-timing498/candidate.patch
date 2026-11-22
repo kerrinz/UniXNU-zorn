@@ -1,0 +1,171 @@
+--- a/ZornDpuCommandTransfer339.h
++++ b/ZornDpuCommandTransfer339.h
+@@ -26,7 +26,7 @@
+     Status, Sequence, Retain, StartMs, LatchUs, CtlUs, DsiUs, Polls, FrameDelta,
+     InitialAutoConfig, InitialAutoStatus, InitialCtlEnable, InitialCtlStatus,
+     InitialDsi, LastDsi, DpuVersion, DsiVersion, PixelClock, ByteClock, ByteIntfClock,
+-    EscapeClock, InitialCtlStart, InitialCtlFlush, DsiControl, DsiClockControl, Words,
++    EscapeClock, InitialCtlStart, InitialCtlFlush, DsiControl, DsiClockControl, BusyUs, BusyReadFailed, Words,
+ };
+ 
+ inline constexpr uint32_t DeadlineUs = 50000;
+@@ -142,6 +142,18 @@
+         if (!flush && !out[LatchUs]) out[LatchUs] = uint32_t(elapsed + 1);
+         if ((ctlStatus & CtlDone) && !out[CtlUs]) out[CtlUs] = uint32_t(elapsed + 1);
+         if ((out[LastDsi] & DsiDone) && !out[DsiUs]) out[DsiUs] = uint32_t(elapsed + 1);
++        // DSI_STATUS bit 2 is the vendor's command-mode MDP busy indication.
++        // A failed diagnostic read neither authorizes nor blocks retirement.
++        if (flip && options.timing && !out[BusyUs] && !out[BusyReadFailed] &&
++            !(out[LastDsi] & DsiDone)) {
++            uint32_t status = 0;
++            if (!port.readDsi(DsiHostStatus, status)) {
++                out[BusyReadFailed] = 1;
++            } else if (status & DsiMdpBusy) {
++                const auto observed = port.nowUs() - startUs;
++                if (observed < DeadlineUs) out[BusyUs] = uint32_t(observed + 1);
++            }
++        }
+         if (!flush && (ctlStatus & CtlDone) && (out[LastDsi] & DsiDone)) {
+             uint32_t config = 0, autoStatus = 0;
+             out[Status] = ObservationLost;
+--- a/ZornUiSceneService269.cpp
++++ b/ZornUiSceneService269.cpp
+@@ -406,6 +406,29 @@
+ uint32_t scanoutLoss431[7]{};
+ uint32_t scanoutLossPublished431 = 0;
+ 
++// The one display worker writes the payload before publishing its restored session.
++struct DsiBusyTiming498 {
++    uint32_t count = 0, observed = 0, readFailures = 0, toBusyUs = 0, busyToDoneUs = 0;
++
++    void note(uint32_t busyPlusOne, uint32_t readFailed, uint32_t donePlusOne)
++    {
++        constexpr auto maxAttempts = ZornSustainedScanout400::MaxAttempts;
++        constexpr auto maxUs = ZornDpuCommandTransfer339::DeadlineUs;
++        static_assert(uint64_t(maxAttempts) * maxUs <= UINT32_MAX);
++        ++count;
++        if (readFailed) {
++            ++readFailures;
++        } else if (busyPlusOne && busyPlusOne <= donePlusOne && donePlusOne <= maxUs) {
++            ++observed;
++            toBusyUs += busyPlusOne - 1;
++            busyToDoneUs += donePlusOne - busyPlusOne;
++        }
++    }
++};
++uint32_t dsiBusyPublished498 = 0;
++uint32_t dsiBusyOutput498[6]{};
++
++
+ // The ordinary compositor publishes this coherent record after drawing and
+ // releasing the source lease. This checks readiness, not panel completion.
+ uint32_t ordinaryCopy474(const uint32_t (&record)[16])
+@@ -512,6 +535,13 @@
+     return true;
+ }
+ 
++extern "C" bool zorn26_dsi_busy_snapshot498(uint32_t (&out)[6])
++{
++    if (!__atomic_load_n(&dsiBusyPublished498, __ATOMIC_ACQUIRE)) return false;
++    memcpy(out, dsiBusyOutput498, sizeof(out));
++    return true;
++}
++
+ extern "C" uint32_t zorn26_live_scanout_period381()
+ {
+     return ZORN_SCANOUT_TEST_TE;
+@@ -691,6 +721,7 @@
+         uint32_t readyCopy;
+         IOMemoryMap *mapping = nullptr;
+         ZornQseedScanout::Configuration original{}, scaled{};
++        DsiBusyTiming498 busy{};
+     } context{port, publication, deadline, reserve, readyCopy};
+ 
+     out[R::Status] = R::WriterUnavailable;
+@@ -767,6 +798,7 @@
+                 const auto &shown = s.buffers.shown();
+                 s.sustained.link.note(shown.programmed, shown.completed, result[C::LatchUs],
+                                       result[C::CtlUs], result[C::DsiUs]);
++                c.busy.note(result[C::BusyUs], result[C::BusyReadFailed], result[C::DsiUs]);
+                 s.sustained.noteCompletion(uint32_t(shown.completed));
+                 if (s.sampleAttempt) Live::record(s.out, s.buffers.shown());
+             } else if (!s.buffers.uncertain()) {
+@@ -819,6 +851,14 @@
+     };
+     session.logical = true;
+     (void)zorn26_with_live_gop348(session);
++    const auto &busy = context.busy;
++    if (out[R::Status] == R::Restored && !out[R::Retain] && busy.count &&
++        busy.count == session.sustained.completed) {
++        const uint32_t report[] = {session.sustained.startUs, busy.count, busy.observed,
++                                   busy.readFailures, busy.toBusyUs, busy.busyToDoneUs};
++        memcpy(dsiBusyOutput498, report, sizeof(report));
++        __atomic_store_n(&dsiBusyPublished498, 1u, __ATOMIC_RELEASE);
++    }
+     using Q = ZornQseedRoundTrip::Field;
+     if (out[R::Retain] && qseedRoundTrip476[Q::Retain])
+         qseedRoundTrip476[Q::Status] = ZornQseedRoundTrip::TransferUncertain;
+--- a/ZornUfsOwner26.cpp
++++ b/ZornUfsOwner26.cpp
+@@ -1160,6 +1160,7 @@
+ extern "C" bool zorn26_vig_geometry_snapshot475(uint32_t (&)[ZornVigMediaGeometry::Words]);
+ extern "C" uint32_t zorn26_root_overlay_stage447();
+ extern "C" bool zorn26_scaled_stage_snapshot408(ZornScaledStageTrace408::Summary &);
++extern "C" bool zorn26_dsi_busy_snapshot498(uint32_t (&)[6]);
+ extern "C" bool zorn26_sustained_scanout_snapshot400(ZornSustainedScanout400::Summary &);
+ extern "C" bool zorn26_sampled_scanout_snapshot453(uint32_t (&)[5]);
+ extern "C" bool zorn26_scanout_seconds482(ZornScanoutSeconds482::Trace &);
+@@ -1357,6 +1358,8 @@
+     unsigned longGapBytes = 0;
+     char linkSummary[64];
+     unsigned linkBytes = 0;
++    char busySummary[64];
++    unsigned busyBytes = 0;
+     ZornSustainedScanout400::Summary sustained{};
+     if (size && zorn26_sustained_scanout_snapshot400(sustained)) {
+         const int n = snprintf(sustainedSummary, sizeof(sustainedSummary), ",ls400=%x/%x/%x/%x/%x/%x/%x/%x/%x/%x",
+@@ -1372,6 +1375,15 @@
+                 sustained.startUs, link.count, link.latchUs, link.ctlUs, link.dsiUs, link.afterDsiUs);
+             if (length > 0 && unsigned(length) < sizeof(linkSummary))
+                 linkBytes = unsigned(length);
++        }
++
++        uint32_t busy[6]{};
++        if (linkBytes && zorn26_dsi_busy_snapshot498(busy) &&
++            busy[0] == sustained.startUs && busy[1] == sustained.completed) {
++            const int length = snprintf(busySummary, sizeof(busySummary), ",db498=%x/%x/%x/%x/%x/%x",
++                busy[0], busy[1], busy[2], busy[3], busy[4], busy[5]);
++            if (length > 0 && unsigned(length) < sizeof(busySummary))
++                busyBytes = unsigned(length);
+         }
+ 
+         uint32_t rgb[5]{};
+@@ -1444,7 +1456,7 @@
+     }
+     // Keep the joint session/timing records even when the optional journal
+     // would have used their space. The fallback retains the original wire.
+-    const unsigned reports = sustainedBytes + stageBytes + lossBytes + rgbBytes + timingBytes + gapBytes + cadenceBytes + longGapBytes + linkBytes;
++    const unsigned reports = sustainedBytes + stageBytes + lossBytes + rgbBytes + timingBytes + gapBytes + cadenceBytes + longGapBytes + linkBytes + busyBytes;
+     const unsigned journalCap = gapBytes && size < cap && reports < cap - size ? cap - reports : cap;
+     const auto appendDisplay = [&](unsigned limit) {
+         return Display::append(line, limit, size, displaySummary, displayBytes, touchSummary, touchBytes,
+@@ -1476,8 +1488,10 @@
+     if (!gapBytes || longGapBytes > remaining) longGapBytes = 0;
+     remaining -= longGapBytes;
+     if (!sustainedBytes || !timingBytes || linkBytes > remaining) linkBytes = 0;
++    remaining -= linkBytes;
++    if (!linkBytes || busyBytes > remaining) busyBytes = 0;
+     const unsigned queueCap = cap - sustainedBytes - lossBytes - stageBytes - rgbBytes - timingBytes -
+-        gapBytes - cadenceBytes - longGapBytes - linkBytes;
++        gapBytes - cadenceBytes - longGapBytes - linkBytes - busyBytes;
+     // The original formatter appends display then touch immediately before
+     // CRLF. Match the exact bytes so the companion cannot outlive its DSI field.
+     if (displayBytes && size >= 2 + displayBytes + touchBytes &&
+@@ -1499,6 +1513,7 @@
+     size = Queue::append(line, cap, size, cadenceSummary, cadenceBytes);
+     size = Queue::append(line, cap, size, longGapSummary, longGapBytes);
+     size = Queue::append(line, cap, size, linkSummary, linkBytes);
++    size = Queue::append(line, cap, size, busySummary, busyBytes);
+     namespace Vig = ZornVigMediaGeometry;
+     static_assert(__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__);
+     constexpr unsigned vigPrefix = sizeof(Vig::Prefix) - 1;

@@ -1,0 +1,163 @@
+--- a/MiniIOMobileFramebuffer.cpp
++++ b/MiniIOMobileFramebuffer.cpp
+@@ -69,6 +69,7 @@
+ #include "ZornPresenterScope298.h"
+ #include "ZornGen7PresentWake384.h"
+ #include "ZornQueueAdmission397.h"
++#include "ZornScaledStageTrace408.h"
+ static ZornSerialMenu297 zornSerialShot265;
+ extern "C" bool zorn26_ui_menu_capture_ready313();
+ extern "C" unsigned zorn26_serial_shot_packet265(char *out,unsigned cap,unsigned offset,const uint8_t (&tag)[16]){return zornSerialShot265.packet(out,cap,offset,tag);}
+@@ -438,7 +439,7 @@
+     bool fZornEpochOpen343 = false; // Actual GOP writer, guarded by fLock.
+     ZornGopLiveSession348::Session *fZornLiveScanout348 = nullptr; // Guarded by fLock.
+     uint8_t *fZornScaledStage407 = nullptr; // Borrowed CPU scratch for the active session.
+-    bool fZornScaledStageReported407 = false;
++    ZornScaledStageTrace408::Summary fZornScaledStageTrace408; // Guarded by fLock.
+     ZornGopWriterReservation350::Reservation fZornWriterRequest350;
+     ZornPresentWake384::Event fZornWriterProgress395;
+     void signalWriterProgress395();
+@@ -750,6 +751,13 @@
+ static uint32_t zornQueueAdmissionPublished397 = 0;
+ static ZornSustainedScanout400::Summary zornSustained400;
+ static uint32_t zornSustainedPublished400 = 0;
++static ZornScaledStageTrace408::Summary zornScaledStage408;
++extern "C" bool zorn26_scaled_stage_snapshot408(ZornScaledStageTrace408::Summary &out)
++{
++    if (!__atomic_load_n(&zornSustainedPublished400, __ATOMIC_ACQUIRE)) return false;
++    out = zornScaledStage408;
++    return true;
++}
+ extern "C" bool zorn26_sustained_scanout_snapshot400(ZornSustainedScanout400::Summary &out)
+ {
+     if (!__atomic_load_n(&zornSustainedPublished400, __ATOMIC_ACQUIRE)) return false;
+@@ -766,14 +774,17 @@
+ // The borrowed session is visible only while the present worker and this
+ // callback share fLock. Sleep releases that lock; teardown reacquires it
+ // before withdrawing the session or touching either backing store.
+-static constexpr size_t ZornScaledStageBytes407 = 12u * 1024 * 1024;
++static constexpr size_t ZornScaledStageBytes407 = ZornScaledStageTrace408::Capacity;
++static TUNABLE(uint32_t, gScaledStage408, "fb_stage_scaled", 1);
+ 
+ extern "C" bool zorn26_with_live_gop348(Live348::Session &session)
+ {
+     struct Input {
+         Live348::Session &session;
+         uint8_t *stage;
+-    } input{session, gFilter ? IONewData(uint8_t, ZornScaledStageBytes407) : nullptr};
++        bool requested;
++    } input{session, nullptr, gFilter && gScaledStage408};
++    if (input.requested) input.stage = IONewData(uint8_t, ZornScaledStageBytes407);
+     const bool retain = zorn26_with_gop_writer350(ZORN_SCANOUT_FRONT, ZORN_SCANOUT_STRIDE, session.phase, [](void *cookie) {
+         auto &input = *static_cast<Input *>(cookie);
+         auto &s = input.session;
+@@ -796,7 +807,10 @@
+         if (!__atomic_load_n(&zornQueueAdmissionPublished397, __ATOMIC_RELAXED))
+             zornQueueAdmission397.startUs = s.out[Trace348::StartUs];
+         fb->fZornScaledStage407 = input.stage;
+-        fb->fZornScaledStageReported407 = false;
++        fb->fZornScaledStageTrace408 = {};
++        fb->fZornScaledStageTrace408.startUs = s.sustained.startUs;
++        fb->fZornScaledStageTrace408.requested = input.requested;
++        fb->fZornScaledStageTrace408.capacity = input.stage ? ZornScaledStageBytes407 : 0;
+         fb->fZornLiveScanout348 = &s;
+         while (s.canDraw(mach_absolute_time())) {
+             IOLockSleepDeadline(fb->fLock, &fb->fZornLiveScanout348, s.deadline, THREAD_UNINT);
+@@ -818,6 +832,7 @@
+         s.sustained.retain = s.out[Trace348::Retain];
+         if (!__atomic_load_n(&zornSustainedPublished400, __ATOMIC_RELAXED)) {
+             zornSustained400 = s.sustained;
++            zornScaledStage408 = fb->fZornScaledStageTrace408;
+             __atomic_store_n(&zornSustainedPublished400, 1u, __ATOMIC_RELEASE);
+         }
+         if (zornQueueAdmission397.count && zornQueueAdmission397.count == s.out[Trace348::Completed])
+@@ -2490,11 +2505,7 @@
+             // Source reads are complete. Helpers receive only the private
+             // snapshot; the writer lock still protects it and the target.
+             gpuReadLease->release();
+-            if (!fZornScaledStageReported407) {
+-                fZornScaledStageReported407 = true;
+-                IOLog("zorn: scaled source staged %zu bytes swap %u in %llu us\n", bytes,
+-                      swapWord(swap, SWAP_ID), zornDisplayUptimeUs348(mach_absolute_time() - began));
+-            }
++            fZornScaledStageTrace408.noteCopy(uint32_t(bytes), zornDisplayUptimeUs348(mach_absolute_time() - began));
+             if (deferLiveSwap(mach_absolute_time())) return retryAfterRestore();
+         }
+     }
+@@ -2650,6 +2661,8 @@
+         wrotePixels = live->transfer(*live, swapId, targetAddress,
+             phase ? zornDisplayUptimeUs348(phase->queued) : 0, zornDisplayUptimeUs348(drawn), guard,
+             [](void *context) { static_cast<IOMobileFramebuffer *>(context)->admitDsiSuccessor396(); }, this);
++        if (wrotePixels)
++            fZornScaledStageTrace408.noteCompletion(stagedSource != nullptr, zornDisplayUptimeUs348(drawn - drawStarted));
+         if (sample) {
+             if (wrotePixels && visibleRgb != readyRgb)
+                 live->phase[ZornScanoutPhase349::SampledRgbChanged] |= 1u << completion;
+--- a/ZornUfsOwner26.cpp
++++ b/ZornUfsOwner26.cpp
+@@ -1019,6 +1019,8 @@
+ #include "ZornEarlyDsiTiming381.h"
+ #include "ZornQueueAdmission397.h"
+ #include "ZornSustainedScanout400.h"
++#include "ZornScaledStageTrace408.h"
++extern "C" bool zorn26_scaled_stage_snapshot408(ZornScaledStageTrace408::Summary &);
+ extern "C" bool zorn26_sustained_scanout_snapshot400(ZornSustainedScanout400::Summary &);
+ extern "C" bool zorn26_queue_admission_snapshot397(ZornQueueAdmission397::Trace &);
+ extern "C" bool zorn26_early_dsi_snapshot381(uint32_t (&)[ZornEarlyDsiTiming381::Words]);
+@@ -1153,8 +1155,18 @@
+             sustained.startUs, sustained.stopUs, sustained.firstDoneUs, sustained.lastDoneUs,
+             sustained.attempts, sustained.completed, sustained.refused, sustained.lastTransfer,
+             sustained.result, sustained.retain);
++        const unsigned prior = size;
+         if (n > 0 && unsigned(n) < sizeof(summary))
+             size = ZornQueueAdmission397::append(line, cap, size, summary, unsigned(n));
++        ZornScaledStageTrace408::Summary stage{};
++        if (size > prior && zorn26_scaled_stage_snapshot408(stage) && stage.startUs == sustained.startUs) {
++            char stageSummary[160];
++            const int count = snprintf(stageSummary, sizeof(stageSummary), ",st408=%x/%x/%x/%x/%x/%llx/%llx/%llx/%llx/%llx",
++                stage.startUs, stage.requested, stage.capacity, stage.copied, stage.stagedCompleted,
++                stage.bytes, stage.copyUs, stage.maxCopyUs, stage.stagedDrawUs, stage.directDrawUs);
++            if (count > 0 && unsigned(count) < sizeof(stageSummary))
++                size = ZornQueueAdmission397::append(line, cap, size, stageSummary, unsigned(count));
++        }
+     }
+     if(size){p->emittedPoint=point;zornCallbackEmitted222=callbackPoint;}
+     return size;
+--- /dev/null
++++ b/ZornScaledStageTrace408.h
+@@ -0,0 +1,35 @@
++// SPDX-License-Identifier: BSD-2-Clause-Patent
++#pragma once
++
++#include <stdint.h>
++
++namespace ZornScaledStageTrace408 {
++constexpr uint32_t Capacity = 12u * 1024 * 1024;
++
++// One writer owns the live counters. They become immutable before CDC
++// acquires the sustained-session publication flag.
++struct Summary {
++    uint32_t startUs = 0, requested = 0, capacity = 0;
++    uint32_t copied = 0, stagedCompleted = 0;
++    uint64_t bytes = 0;
++    uint64_t copyUs = 0, maxCopyUs = 0, stagedDrawUs = 0, directDrawUs = 0;
++
++    void noteCopy(uint32_t size, uint64_t elapsed)
++    {
++        ++copied;
++        bytes += size;
++        copyUs += elapsed;
++        if (elapsed > maxCopyUs) maxCopyUs = elapsed;
++    }
++
++    void noteCompletion(bool staged, uint64_t drawUs)
++    {
++        if (staged) {
++            ++stagedCompleted;
++            stagedDrawUs += drawUs;
++        } else {
++            directDrawUs += drawUs;
++        }
++    }
++};
++}

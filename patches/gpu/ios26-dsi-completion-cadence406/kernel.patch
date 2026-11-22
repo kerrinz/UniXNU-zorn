@@ -1,0 +1,84 @@
+--- a/ZornDpuAutoRefreshTransfer340.h
++++ b/ZornDpuAutoRefreshTransfer340.h
+@@ -64,6 +64,9 @@
+ };
+ inline constexpr uint32_t ObservationGapUs = 50000;
+ using PendingFlushNotice = void (*)(void *);
++using CompletionDelay = void (*)(uint32_t us);
++constexpr uint32_t LiveDeadlineUs = 100000;
++constexpr uint32_t OneTeCompletionIntervalUs = 500;
+ 
+ // Track one same-buffer flush while leaving autorefresh, the panel commands,
+ // the interrupt enables, and the scanout address unchanged. The caller holds
+@@ -71,15 +74,17 @@
+ template <typename Port>
+ void run(Port &port, uint32_t address, uint32_t stride, uint32_t (&out)[Words], uint32_t target = 0,
+          Mode mode = Mode::Inherited, Timing *timing = nullptr, uint64_t deadline = 0,
+-         PendingFlushNotice notice = nullptr, void *noticeContext = nullptr)
++         PendingFlushNotice notice = nullptr, void *noticeContext = nullptr,
++         CompletionDelay completionDelay = nullptr)
+ {
+     if (timing) *timing = {};
+     const uint32_t configExpected = uint32_t(mode);
+     out[Status] = AutoConfigChanged;
+     const bool live = liveMode(mode);
+     if (mode != Mode::Inherited && (!live || !target)) return;
+-    const uint32_t deadlineUs = live ? 100000 : DeadlineUs;
+-    const uint32_t maxPolls = live ? 100 : MaxPolls;
++    const uint32_t deadlineUs = live ? LiveDeadlineUs : DeadlineUs;
++    const bool quickCompletion = mode == Mode::LiveOneTe && completionDelay;
++    uint32_t maxPolls = live ? LiveDeadlineUs / 1000 : MaxPolls;
+     out[Status] = LeaseUnavailable;
+     if (!port.lease()) return;
+     uint32_t ctl = 0, active = 0, fetch = 0, addr0 = 0, addr1 = 0, stride0 = 0, stride1 = 0;
+@@ -310,7 +315,16 @@
+             out[Status] = TransferObserved;
+             return;
+         }
+-        port.delayMs(1);
++        if (quickCompletion && out[LatchUs] && out[KickoffUs]) {
++            // Once the latch and both tear events with a write-line advance
++            // are owned, observe DSI completion more closely. Keep the
++            // existing absolute transfer budget and MMIO/ownership checks.
++            maxPolls = LiveDeadlineUs / OneTeCompletionIntervalUs;
++            const uint32_t remaining = deadlineUs - uint32_t(elapsed);
++            completionDelay(remaining < OneTeCompletionIntervalUs ? remaining : OneTeCompletionIntervalUs);
++        } else {
++            port.delayMs(1);
++        }
+     }
+ }
+ 
+--- a/ZornScanoutLive348.h
++++ b/ZornScanoutLive348.h
+@@ -16,7 +16,7 @@
+              uint32_t target, uint64_t queued, uint64_t ready, uint32_t (&report)[Dpu::Words],
+              uint64_t deadline = 0, uint32_t *guard = nullptr, Dpu::IdleWait *wait = nullptr,
+              Dpu::Mode mode = Dpu::Mode::Live, Dpu::PendingFlushNotice notice = nullptr,
+-             void *noticeContext = nullptr)
++             void *noticeContext = nullptr, Dpu::CompletionDelay completionDelay = nullptr)
+ {
+     if (guard) *guard = 0;
+     if (wait) *wait = {};
+@@ -24,7 +24,8 @@
+     if (!Dpu::liveMode(mode) || !buffers.stage(seq, swap, target, queued, ready)) return false;
+     const uint32_t current = target == ZORN_SCANOUT_BACK ? ZORN_SCANOUT_FRONT : ZORN_SCANOUT_BACK;
+     Dpu::Timing times{};
+-    Dpu::run(port, current, ZORN_SCANOUT_STRIDE, report, target, mode, &times, deadline, notice, noticeContext);
++    Dpu::run(port, current, ZORN_SCANOUT_STRIDE, report, target, mode, &times, deadline,
++             notice, noticeContext, completionDelay);
+     if (guard) *guard = times.guard;
+     if (wait) *wait = times.wait;
+     if (!report[Dpu::Sequence]) {
+--- a/ZornUiSceneService269.cpp
++++ b/ZornUiSceneService269.cpp
+@@ -526,7 +526,8 @@
+             uint32_t result[D::Words]{};
+             D::IdleWait prior;
+             const bool transferred = ZornScanoutLive348::present(p, s.buffers, seq, swap, target, queued, ready,
+-                result, s.deadlineUs, &guard, &prior, liveMode, notice, noticeContext);
++                result, s.deadlineUs, &guard, &prior, liveMode, notice, noticeContext,
++                [](uint32_t us) { IODelay(us); });
+             if (s.sampleAttempt && prior.attempted) {
+                 namespace A = ZornScanoutPhase349;
+                 ++s.phase[A::PriorDsiWaitAttempts];

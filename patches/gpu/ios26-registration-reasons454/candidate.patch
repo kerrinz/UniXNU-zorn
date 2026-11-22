@@ -1,0 +1,39 @@
+diff --git a/ZornScreenProbeLaunch448.h b/ZornScreenProbeLaunch448.h
+--- a/ZornScreenProbeLaunch448.h
++++ b/ZornScreenProbeLaunch448.h
+@@ -38,7 +38,9 @@
+     return 0;
+ }
+ 
+-// Values 1-12 encode the original opener exit statuses 0-11.
++#define ZORN_SCREEN_RESULT_LIMIT454 18
++
++// The wire reserves zero and encodes a reported exit status plus one.
+ static inline unsigned zorn_screen_probe_result448(const char *data, size_t size)
+ {
+     static const char prefix[] = "K80 ScreenProbe opener ";
+@@ -48,6 +50,12 @@
+         "plan_too_late_or_invalid", "plan_read_failed", "plan_timeout",
+         "launch_services_unavailable", "bundle_lookup_unavailable", "bundle_registration_mismatch",
+         "foreground_request_unavailable", "foreground_request_refused", "launch_services_exception",
++        "registry_url_conflict",
++        "registry_bundle_unverified",
++        "registry_mount_unverified",
++        "registry_rebuild_unavailable",
++        "registry_rebuild_refused",
++        "registry_lookup_after_rebuild_failed",
+     };
+     const size_t head = sizeof(prefix) - 1, tail = sizeof(suffix) - 1;
+     if (!data || size <= head || size > 96 || data[size - 1] != '\n' ||
+diff --git a/ZornScreenProbeState448.inc b/ZornScreenProbeState448.inc
+--- a/ZornScreenProbeState448.inc
++++ b/ZornScreenProbeState448.inc
+@@ -67,7 +67,7 @@
+ 
+ extern "C" void zorn26_screen_probe_stderr448(uint64_t unique, unsigned result)
+ {
+-    if (!result || result > 12 || !zorn26_screen_probe_is_opener448(unique)) return;
++    if (!result || result > ZORN_SCREEN_RESULT_LIMIT454 || !zorn26_screen_probe_is_opener448(unique)) return;
+     unsigned empty = 0;
+     __atomic_compare_exchange_n(&zornLaunchResult448, &empty, result, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
+ }

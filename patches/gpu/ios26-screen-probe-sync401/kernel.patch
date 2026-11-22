@@ -1,0 +1,131 @@
+--- a/ZornUiSceneService269.cpp
++++ b/ZornUiSceneService269.cpp
+@@ -5,6 +5,10 @@
+ #include "ZornGopLiveSession348.h"
+ #include "ZornK80AutorefreshPeriod347.h"
+ #include "ZornK80PassiveDsi343.h"
++#include "ZornScreenProbeSync401.h"
++#include "record-identity/ZornPlatformRecordIdentity26.h"
++#include <sys/sysctl.h>
++#include <sys/errno.h>
+ #include <IOKit/IOPlatformExpert.h>
+ #include <IOKit/IODeviceTreeSupport.h>
+ #include <IOKit/IOLib.h>
+@@ -314,7 +318,34 @@
+ #define ZORN_SCANOUT_TEST_TE 2
+ #endif
+ static_assert(ZORN_SCANOUT_TEST_TE == 1 || ZORN_SCANOUT_TEST_TE == 2, "unsupported live TE period");
++
++namespace {
++namespace Sync401 = ZornScreenProbeSync401;
++Sync401::Plan scanoutPlan401{};
++uint32_t scanoutPlanPublished401 = 0;
+ 
++int zornScreenProbeWindow401 SYSCTL_HANDLER_ARGS
++{
++    (void)oidp;
++    (void)arg1;
++    (void)arg2;
++    if (req->newptr) return EPERM;
++    if (!__atomic_load_n(&scanoutPlanPublished401, __ATOMIC_ACQUIRE)) return ENOENT;
++    return SYSCTL_OUT(req, &scanoutPlan401, sizeof(scanoutPlan401));
++}
++
++uint64_t zornScreenProbeUptime401()
++{
++    uint64_t nanos = 0;
++    absolutetime_to_nanoseconds(mach_absolute_time(), &nanos);
++    return nanos / 1000;
++}
++}
++SYSCTL_DECL(_kern);
++SYSCTL_PROC(_kern, OID_AUTO, zorn_screenprobe_window, CTLTYPE_OPAQUE | CTLFLAG_RD | CTLFLAG_LOCKED,
++            0, 0, zornScreenProbeWindow401, "S,ZornScreenProbePlan401",
++            "Planned K80 display measurement on this boot");
++
+ extern "C" uint32_t zorn26_live_scanout_period381()
+ {
+     return ZORN_SCANOUT_TEST_TE;
+@@ -339,9 +370,10 @@
+             route[S::S2cr] != 3 || route[S::Slot] != 3) return;
+     }
+ 
++    constexpr uint64_t operationUs = ZornSustainedScanout400::WatchReserveUs +
++        ZornSustainedScanout400::DurationUs;
+     uint64_t reserve = 0;
+-    nanoseconds_to_absolutetime(uint64_t(ZornSustainedScanout400::WatchReserveUs +
+-        ZornSustainedScanout400::DurationUs) * 1000, &reserve);
++    nanoseconds_to_absolutetime((operationUs + Sync401::LeadUs) * 1000, &reserve);
+     out[R::Status] = R::ProducerDeadline;
+     bool live = false;
+     while (out[R::ReadyChecks] < 350) {
+@@ -424,6 +456,29 @@
+                 route[S::S2cr] != 3 || route[S::Slot] != 3) return;
+         }
+     }
++    // Publish from this owner only. Userspace can learn the time, but cannot
++    // move it, perform a mode change, or create a second measurement.
++    const uint64_t nowUs = zornScreenProbeUptime401();
++    uint64_t deadlineNs = 0;
++    absolutetime_to_nanoseconds(deadline, &deadlineNs);
++    const uint64_t plannedUs = nowUs + Sync401::LeadUs;
++    const uint64_t deadlineUs = deadlineNs / 1000;
++    out[R::Status] = R::ProducerDeadline;
++    if (plannedUs >= Sync401::BootLimitUs || plannedUs >= deadlineUs ||
++        deadlineUs - plannedUs < operationUs ||
++        __atomic_load_n(&scanoutPlanPublished401, __ATOMIC_RELAXED)) return;
++    scanoutPlan401.plannedUs = plannedUs;
++    for (unsigned i = 0; i < sizeof(scanoutPlan401.bootTag); ++i)
++        scanoutPlan401.bootTag[i] = kZornPlatformRecordTrial[i];
++    __atomic_store_n(&scanoutPlanPublished401, 1u, __ATOMIC_RELEASE);
++
++    uint64_t currentUs = zornScreenProbeUptime401();
++    for (unsigned polls = 0; currentUs < plannedUs && polls < 3; ++polls) {
++        IOSleep(unsigned((plannedUs - currentUs + 999) / 1000));
++        currentUs = zornScreenProbeUptime401();
++    }
++    if (!Sync401::boardMayStart(currentUs, plannedUs, deadlineUs, operationUs) ||
++        __atomic_load_n(&publication, __ATOMIC_ACQUIRE) != 1 || !zorn26_ui_desktop_ready272()) return;
+     namespace Live = ZornGopLiveSession348;
+     namespace P = ZornK80AutorefreshPeriod347;
+     namespace D = ZornDpuAutoRefreshTransfer340;
+--- /dev/null
++++ b/ZornScreenProbeSync401.h
+@@ -0,0 +1,37 @@
++// SPDX-License-Identifier: BSD-2-Clause-Patent
++#pragma once
++#include <stdint.h>
++
++namespace ZornScreenProbeSync401 {
++constexpr uint32_t Version = 401;
++constexpr uint64_t LeadUs = 1500000;
++constexpr uint64_t LateUs = 500000;
++constexpr uint64_t MaxFutureUs = 2000000;
++constexpr uint64_t BootLimitUs = 300000000;
++constexpr char Sysctl[] = "kern.zorn_screenprobe_window";
++
++struct Plan {
++    uint32_t version = Version;
++    uint32_t size = 32;
++    uint64_t plannedUs = 0;
++    uint8_t bootTag[16]{};
++};
++static_assert(sizeof(Plan) == 32);
++
++inline bool valid(const Plan &plan, uint64_t now)
++{
++    if (plan.version != Version || plan.size != sizeof(Plan) ||
++        !plan.plannedUs || plan.plannedUs >= BootLimitUs || now >= BootLimitUs)
++        return false;
++    uint8_t nonzero = 0;
++    for (const auto byte : plan.bootTag) nonzero |= byte;
++    if (!nonzero) return false;
++    return now < plan.plannedUs ? plan.plannedUs - now <= MaxFutureUs : now - plan.plannedUs <= LateUs;
++}
++
++inline bool boardMayStart(uint64_t now, uint64_t planned, uint64_t deadline, uint64_t reserve)
++{
++    return planned && now >= planned && now - planned <= LateUs &&
++        now < deadline && deadline - now >= reserve;
++}
++}

@@ -1,0 +1,124 @@
+{
+  "build_pair": {
+    "bytes": 1733,
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/screen-probe-20261120/sync-v401/pair.json",
+    "sha256": "c3b12b0bfd651427299d6cebbe9ffc23ed60c4099c301f24161a15ced1d37b6d"
+  },
+  "candidate": {
+    "bytes": 8546,
+    "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/docs/evidence/k80-gpu-v411-iova-range-search-offline-2026-11-20.json",
+    "sha256": "6901e31f972a0bbac28fc400743ab34dca587feeac10bef14cbda1479460be8a"
+  },
+  "candidate_boot_tag": "b67fd46520574afb87aaefd8b092bdae",
+  "device_stop_reason": "RuntimeError('primary GPT differs')",
+  "historical_source_manifest": {
+    "bytes": 7635,
+    "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/patches/gpu/ios26-screen-probe-sync401/source-manifest.json",
+    "sha256": "a74af802426a9f5a87f8af840b67c6a9f0929176c4d9e6a1018f6ce1db3cdd29"
+  },
+  "host_checks": [
+    {
+      "bytes": 5890,
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v411-iova-range-search-b67fd46520574afb87aaefd8b092bdae/host-tests/optical-cdc-sync/result.json",
+      "sha256": "39a1c9e412a1b09cddba75fa87f2c1d36d795f2802183e53761ac330822aa976"
+    },
+    {
+      "bytes": 3677,
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v411-iova-range-search-b67fd46520574afb87aaefd8b092bdae/host-tests/screen-probe-schedule-repeat/result.json",
+      "sha256": "52dadaa58253b3229e9b66113d05a14ceb6329068ba734cee99cead3c428b127"
+    }
+  ],
+  "implementation": [
+    {
+      "bytes": 2584,
+      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/scripts/inspect-ios26-screen-probe-cdc.py",
+      "sha256": "f8c4a89680bdd507833963f02671d93917830cfd44e70e6f8588965b5a363052"
+    },
+    {
+      "bytes": 5777,
+      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/scripts/check-ios26-screen-probe-cdc.py",
+      "sha256": "e7bc41b7c307374f0ef0d3f22412aa2ab8cee6c0513025ed81c2755e18c6e20a"
+    },
+    {
+      "bytes": 4213,
+      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/scripts/inspect-ios26-stage408.py",
+      "sha256": "8ab928675ccfbda2520a36dee7b04610a098a865a2a2ea7d6ca1d329a7d22a3a"
+    },
+    {
+      "bytes": 9736,
+      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/scripts/compare-ios26-screen-fps.py",
+      "sha256": "6ec5ac8e905c46812b072ec582821f41108aa29e959ce87c6878b7d50bc16fb8"
+    },
+    {
+      "bytes": 3709,
+      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/scripts/inspect-ios26-screen-probe-sync.py",
+      "sha256": "3e1d0e3e8f1fb17994d29303908de480e57c085a25ee3b23b66ec0f3399eb634"
+    }
+  ],
+  "kernel_rebuilt": false,
+  "limits": [
+    "Every artifact in the replay suite is synthetic. The join uses the same K80 application log, role, run identifier and build-pair digest.",
+    "Optical binding records the digest of the supplied comparison output. It does not repeat video decoding or qualify the camera clock, panel coverage, or Recovery.",
+    "Original CDC is retained. Only validated st408 fields are removed from the temporary view supplied to the historical clock checker."
+  ],
+  "mismatches_refused": [
+    "K80 optical replay is from a different app log or build pair",
+    "Early DSI progress identity or frame budget differs",
+    "Staged-source counters and sustained scanout window differ",
+    "K80 optical replay is from a different app log or build pair"
+  ],
+  "optical_input_fixtures": [
+    {
+      "bytes": 221814,
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/screen-probe-20261120/paired-fps-verified/fast.mkv",
+      "sha256": "4cb6f2f7db2a60cf68734ba94da58bdcd26f664549586fd000a12587f988cf18"
+    },
+    {
+      "bytes": 475,
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/screen-probe-20261120/paired-fps-verified/fast.stderr",
+      "sha256": "694ba9168ad9ffb9072aaba03345dfe36acec26a9259ffdf01cc7f6c5b31c4d1"
+    },
+    {
+      "bytes": 222544,
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/screen-probe-20261120/paired-fps-verified/slow.mkv",
+      "sha256": "6e789084168ef463952ab359d542713ac963dc263ac70d652abc941607da4086"
+    },
+    {
+      "bytes": 475,
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/screen-probe-20261120/paired-fps-verified/slow.stderr",
+      "sha256": "b5757e761225611ae41720c4464668dd8c51ff704ca0064932659a8b19c3ad65"
+    }
+  ],
+  "phone_access": false,
+  "physical_acceptance_verified": false,
+  "physical_screen_fps": null,
+  "root_cause": "The historical ls400 reader consumed the appended st408 field as part of the ls400 token.",
+  "stage_fixture": {
+    "bytes": 83853,
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v408-staging-cdc-9d68ba57ba654a21832fd4f515cb56f8/host-tests/staging-cdc/synthetic.raw",
+    "sha256": "b39c0c4128eb8ac06cfb9d50540b08e1c48e86a247f6c9a9fef74001ba95499b"
+  },
+  "synthetic_archives": [
+    {
+      "bytes": 83853,
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v411-iova-range-search-b67fd46520574afb87aaefd8b092bdae/host-tests/optical-cdc-sync/synthetic-candidate.raw",
+      "sha256": "7d63f639e0f10b3c0c9eacde21f05de59ebe254440f058d1982029817aa6393d"
+    },
+    {
+      "bytes": 606,
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v411-iova-range-search-b67fd46520574afb87aaefd8b092bdae/host-tests/optical-cdc-sync/synthetic-k80.stderr",
+      "sha256": "034936bdb44d6c62869cae5e15dd0bdb626b9cd2c0ebf8ae11f022384059cec5"
+    },
+    {
+      "bytes": 475,
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v411-iova-range-search-b67fd46520574afb87aaefd8b092bdae/host-tests/optical-cdc-sync/synthetic-sheng.stderr",
+      "sha256": "f512e4ef56202a58b711d557ed1ae52d6d7ba6347b64bc67765a1abc5879a032"
+    },
+    {
+      "bytes": 3857,
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v411-iova-range-search-b67fd46520574afb87aaefd8b092bdae/host-tests/optical-cdc-sync/synthetic-optical.json",
+      "sha256": "45239dbbd8331a5f391036a0a3d6425dda38f899931a18376f23426a878ab1d9"
+    }
+  ],
+  "synthetic_full_window_us": 10000000
+}

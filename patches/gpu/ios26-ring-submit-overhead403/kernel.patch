@@ -1,0 +1,47 @@
+--- a/direct-ring/NativeAdrenoRing.cpp
++++ b/direct-ring/NativeAdrenoRing.cpp
+@@ -262,7 +262,18 @@
+         const uint32_t total=(end-next_)&mask;
+         volatile uint32_t *record=native_adreno_ring_log[slot];
+         record[0]=seqno_+1;record[1]=next_;record[2]=end;record[3]=total;
+-        for(uint32_t i=0;i<NativeAdrenoRingLogWords;++i)record[4+i]=i<total?ring_[(next_+i)&mask]:0;
++        // Normal framed submits supply a cacheable copy of the IB packets.
++        // Reuse it for the diagnostic snapshot when it cannot alias the ring.
++        const uintptr_t input = reinterpret_cast<uintptr_t>(words);
++        const uintptr_t ring = reinterpret_cast<uintptr_t>(ring_);
++        const bool disjoint = input < ring ? ring - input >= word_count * sizeof(*words)
++                                           : input - ring >= ring_bytes_;
++        const uint32_t prefix = framed && disjoint ? RingPrologueWords + (reset ? RingResetWords : 0) : total;
++        for (uint32_t i = 0; i < NativeAdrenoRingLogWords; ++i) {
++            if (i >= total) record[4+i] = 0;
++            else if (i >= prefix && i - prefix < word_count) record[4+i] = words[i - prefix];
++            else record[4+i] = ring_[(next_+i)&mask];
++        }
+         native_adreno_ring_log_count=native_adreno_ring_log_count+1;
+     }
+     if(cache_.publish(cache_.cookie,ring_,ring_bytes_))return poison();
+--- a/ZornGen7HostRing26.cpp
++++ b/ZornGen7HostRing26.cpp
+@@ -479,14 +479,20 @@
+ }
+ int ZornGen7HostRing26::nativeBarrier(void *p)
+ {
+-    auto &o=*static_cast<ZornGen7HostRing26 *>(p);if(!o.bootstrapHealthy() || guard(p))return 1;__asm__ volatile("dsb sy" ::: "memory");return 0;
++    // NativeRing invokes this after successful cache publication and before
++    // nativeWrite. Drain the WC ring stores even if the guard now refuses WPTR.
++    __asm__ volatile("dsb sy" ::: "memory");
++    auto &o = *static_cast<ZornGen7HostRing26 *>(p);
++    return !o.bootstrapHealthy() || guard(p);
+ }
+ int ZornGen7HostRing26::nativePublish(void *p,const volatile uint32_t *words,size_t bytes)
+ {
+     auto &o=*static_cast<ZornGen7HostRing26 *>(p);if(!o.bootstrapHealthy() || guard(p))return 1;auto &s=*o.storage_;
+     if(words!=static_cast<volatile uint32_t *>(s.ringCpu) || bytes!=HHR_BYTES)return 1;
+     auto &pool=const_cast<NativeAdrenoMemory &>(s.memory.bo(FHG_GPU_POOL_SLOT));s.publishRaw=pool.publishForDevice(s.ringOffset,HHR_BYTES,true);
+-    __asm__ volatile("dsb sy" ::: "memory");return s.publishRaw?1:0;
++    // Failed publication skips nativeBarrier. Preserve its failure-path drain.
++    if (s.publishRaw) __asm__ volatile("dsb sy" ::: "memory");
++    return s.publishRaw ? 1 : 0;
+ }
+ int ZornGen7HostRing26::nativeAcquire(void *p,volatile uint32_t *words,size_t bytes)
+ {

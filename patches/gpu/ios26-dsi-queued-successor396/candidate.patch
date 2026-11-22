@@ -1,0 +1,165 @@
+--- a/ZornDpuAutoRefreshTransfer340.h
++++ b/ZornDpuAutoRefreshTransfer340.h
+@@ -63,13 +63,15 @@
+     IdleWait wait;
+ };
+ inline constexpr uint32_t ObservationGapUs = 50000;
++using PendingFlushNotice = void (*)(void *);
+ 
+ // Track one same-buffer flush while leaving autorefresh, the panel commands,
+ // the interrupt enables, and the scanout address unchanged. The caller holds
+ // the existing display lease and the GOP writer lock.
+ template <typename Port>
+ void run(Port &port, uint32_t address, uint32_t stride, uint32_t (&out)[Words], uint32_t target = 0,
+-         Mode mode = Mode::Inherited, Timing *timing = nullptr, uint64_t deadline = 0)
++         Mode mode = Mode::Inherited, Timing *timing = nullptr, uint64_t deadline = 0,
++         PendingFlushNotice notice = nullptr, void *noticeContext = nullptr)
+ {
+     if (timing) *timing = {};
+     const uint32_t configExpected = uint32_t(mode);
+@@ -256,6 +258,9 @@
+     if (!port.writeMdp(Cmd::CtlFlush, Cmd::VigFlush) || !sample() || flush != Cmd::VigFlush || !clean() ||
+         out[LastWriteLine] != out[InitialWriteLine]) return;
+     out[Evidence] = PendingFlush;
++    // The flush is confirmed and refusal from here retains both buffers.
++    // Admission may queue a successor while we still own the current scanout.
++    if (live && notice) notice(noticeContext);
+ 
+     out[Status] = Timeout;
+     uint64_t previous = began;
+--- a/ZornScanoutLive348.h
++++ b/ZornScanoutLive348.h
+@@ -15,7 +15,8 @@
+ bool present(Port &port, Ownership &buffers, uint64_t seq, uint32_t swap,
+              uint32_t target, uint64_t queued, uint64_t ready, uint32_t (&report)[Dpu::Words],
+              uint64_t deadline = 0, uint32_t *guard = nullptr, Dpu::IdleWait *wait = nullptr,
+-             Dpu::Mode mode = Dpu::Mode::Live)
++             Dpu::Mode mode = Dpu::Mode::Live, Dpu::PendingFlushNotice notice = nullptr,
++             void *noticeContext = nullptr)
+ {
+     if (guard) *guard = 0;
+     if (wait) *wait = {};
+@@ -23,7 +24,7 @@
+     if (!Dpu::liveMode(mode) || !buffers.stage(seq, swap, target, queued, ready)) return false;
+     const uint32_t current = target == ZORN_SCANOUT_BACK ? ZORN_SCANOUT_FRONT : ZORN_SCANOUT_BACK;
+     Dpu::Timing times{};
+-    Dpu::run(port, current, ZORN_SCANOUT_STRIDE, report, target, mode, &times, deadline);
++    Dpu::run(port, current, ZORN_SCANOUT_STRIDE, report, target, mode, &times, deadline, notice, noticeContext);
+     if (guard) *guard = times.guard;
+     if (wait) *wait = times.wait;
+     if (!report[Dpu::Sequence]) {
+--- a/ZornGopLiveSession348.h
++++ b/ZornGopLiveSession348.h
+@@ -48,7 +48,7 @@
+     void *context;
+     bool (*enter)(Session &);
+     bool (*transfer)(Session &, uint32_t swap, uint32_t target, uint64_t queued, uint64_t ready,
+-                     uint32_t &guard);
++                     uint32_t &guard, void (*notice)(void *), void *noticeContext);
+     void (*restore)(Session &, uint8_t *original);
+     uint8_t *back = nullptr;
+     uint64_t deadline = 0, deadlineUs = 0;
+--- a/ZornUiSceneService269.cpp
++++ b/ZornUiSceneService269.cpp
+@@ -462,13 +462,14 @@
+             s.back = reinterpret_cast<uint8_t *>(c.mapping->getVirtualAddress());
+             return true;
+         },
+-        [](Live::Session &s, uint32_t swap, uint32_t target, uint64_t queued, uint64_t ready, uint32_t &guard) {
++        [](Live::Session &s, uint32_t swap, uint32_t target, uint64_t queued, uint64_t ready,
++           uint32_t &guard, D::PendingFlushNotice notice, void *noticeContext) {
+             auto &p = static_cast<Context *>(s.context)->port;
+             const uint32_t seq = ++s.out[R::Attempts];
+             uint32_t result[D::Words]{};
+             D::IdleWait prior;
+             const bool transferred = ZornScanoutLive348::present(p, s.buffers, seq, swap, target, queued, ready,
+-                result, s.deadlineUs, &guard, &prior, liveMode);
++                result, s.deadlineUs, &guard, &prior, liveMode, notice, noticeContext);
+             if (prior.attempted) {
+                 namespace A = ZornScanoutPhase349;
+                 ++s.phase[A::PriorDsiWaitAttempts];
+--- a/MiniIOMobileFramebuffer.cpp
++++ b/MiniIOMobileFramebuffer.cpp
+@@ -472,6 +472,8 @@
+     uint32_t fHoujiFence[SWAP_QUEUE];
+ #if defined(ZORN_IOS26)
+     uint64_t fZornQueuedAt278[SWAP_QUEUE]{};
++    bool fZornDsiPending396 = false; // Protected by fSwapLock, for the current queue head.
++    void admitDsiSuccessor396();
+     bool fZornPresenterStopped=false; // fSwapLock;failed frames remain retained.
+ #endif
+ #endif
+@@ -1781,6 +1783,21 @@
+ 	fFramePauses = fFrameLongest = 0;
+ }
+ 
++#if defined(ZORN_IOS26)
++void IOMobileFramebuffer::admitDsiSuccessor396()
++{
++    // The hardware is waiting for completion of the queue head's flush.
++    // Keep that head pinned and use only the otherwise idle second slot.
++    if (swapQueue() >= SWAP_QUEUE) return;
++    IOLockLock(fSwapLock);
++    if (!fZornPresenterStopped && !fZornDsiPending396) {
++        fZornDsiPending396 = true;
++        IOLockWakeup(fSwapLock, &fSwapsWaiting, true);
++    }
++    IOLockUnlock(fSwapLock);
++}
++#endif
++
+ /* SwapEnd: the swap is handed to the thread that puts frames on the panel, as soon as that has no other waiting. */
+ IOReturn
+ IOMobileFramebuffer::present(const uint8_t * swap)
+@@ -1809,13 +1826,19 @@
+ #endif
+ 	fStatSwapsLate += fSwapTime != 0 && now - fSwapTime > period && now - fSwapTime < pause;
+ 	fSwapTime = now;
+-	fStatHeld += fSwapsWaiting >= swapQueue();
+-	while (fSwapsWaiting >= swapQueue()) {
++    const auto queueLimit = [&] {
++#if defined(ZORN_IOS26)
++        if (fZornDsiPending396) return unsigned(SWAP_QUEUE);
++#endif
++        return swapQueue();
++    };
++	fStatHeld += fSwapsWaiting >= queueLimit();
++	while (fSwapsWaiting >= queueLimit()) {
+ #if defined(ZORN_IOS26)
+         if(fZornPresenterStopped){IOLockUnlock(fSwapLock);return kIOReturnNotReady;}
+ #endif
+ 		if (IOLockSleepDeadline(fSwapLock, &fSwapsWaiting, deadline, THREAD_UNINT) == THREAD_TIMED_OUT &&
+-		    fSwapsWaiting >= swapQueue()) {
++		    fSwapsWaiting >= queueLimit()) {
+ 			fStatLost++;                    /* (the GPU has stopped answering: the frame before is waiting for it) */
+ 			IOLockUnlock(fSwapLock);
+ #if defined(ZORN_IOS26)
+@@ -2216,6 +2239,9 @@
+ 	shown = began;
+     const auto retireQueueHead = [&] {
+         IOLockLock(fSwapLock);
++#if defined(ZORN_IOS26)
++        fZornDsiPending396 = false;
++#endif
+         fSwapFirst = (fSwapFirst + 1) % SWAP_QUEUE;
+         fSwapsWaiting--;
+         IOLockWakeup(fSwapLock, &fSwapsWaiting, true);
+@@ -2407,13 +2433,17 @@
+         if (deferLiveSwap(mach_absolute_time())) return retryAfterRestore();
+         uint32_t guard = 0;
+         wrotePixels = live->transfer(*live, swapId, targetAddress,
+-            phase ? zornDisplayUptimeUs348(phase->queued) : 0, zornDisplayUptimeUs348(drawn), guard);
++            phase ? zornDisplayUptimeUs348(phase->queued) : 0, zornDisplayUptimeUs348(drawn), guard,
++            [](void *context) { static_cast<IOMobileFramebuffer *>(context)->admitDsiSuccessor396(); }, this);
+         if (wrotePixels && visibleRgb != readyRgb && completion < Trace348::MaxFlips)
+             live->phase[ZornScanoutPhase349::SampledRgbChanged] |= 1u << completion;
+         ZornScanoutPhase349::pack(live->phase + index * ZornScanoutPhase349::RecordWords, swapId,
+             phase ? *phase : ZornSwapPhases349{}, drawStarted, drawn,
+             live->out[Trace348::LastTransfer], guard, wrotePixels, zornDisplayUptimeUs348);
+         if (live->buffers.uncertain()) {
++            IOLockLock(fSwapLock);
++            fZornDsiPending396 = false;
++            IOLockUnlock(fSwapLock);
+             __atomic_store_n(&zornGopTransferUncertain339, 1u, __ATOMIC_RELEASE);
+             IOLockWakeup(fLock, &fZornLiveScanout348, false);
+             IOLockUnlock(fLock);

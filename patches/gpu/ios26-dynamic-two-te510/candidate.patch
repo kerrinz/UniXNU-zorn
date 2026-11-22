@@ -1,0 +1,217 @@
+--- a/ZornK80AutorefreshPeriod347.h
++++ b/ZornK80AutorefreshPeriod347.h
+@@ -41,7 +41,8 @@
+     uint32_t config = 0, dsi = 0, te = 0;
+     const bool legal = (from == Inherited && liveConfig(to)) ||
+                        (liveConfig(from) && to == Inherited) || (manual &&
+-                       ((from == Inherited && to == Manual) || (from == Manual && to == Inherited)));
++                       ((from == Manual && (to == Inherited || to == Comparison)) ||
++                        (to == Manual && (from == Inherited || from == Comparison))));
+     if (!legal || !port.lease() || !port.readIntf(TearSyncVsync, out.savedVsync) ||
+         !(out.savedVsync & ExternalTe) || !port.readIntf(Cmd::AutoRefreshConfig, config) ||
+         config != from || !port.readTear(Auto::TearEnable, te) || (te & Auto::TearDoneMask) ||
+--- a/ZornUiSceneService269.cpp
++++ b/ZornUiSceneService269.cpp
+@@ -2,6 +2,7 @@
+ #include "ZornManualWire313.h"
+ #include "ZornScanoutAlias345.h"
+ #include "ZornK80ManualLive445.h"
++#include "ZornScanoutLive348.h"
+ #include "ZornGopLiveSession348.h"
+ #include "ZornK80PassiveDsi343.h"
+ #include "ZornScreenProbeSync401.h"
+@@ -315,6 +316,8 @@
+ uint32_t postRefreshPublished479 = 0;
+ uint32_t autoCadence508[8]{};
+ uint32_t autoCadencePublished508 = 0;
++uint32_t twoTeLive510[8]{};
++uint32_t twoTeLivePublished510 = 0;
+ 
+ }
+ 
+@@ -322,6 +325,13 @@
+ {
+     if (!__atomic_load_n(&autoCadencePublished508, __ATOMIC_ACQUIRE)) return false;
+     memcpy(out, autoCadence508, sizeof(out));
++    return true;
++}
++
++extern "C" bool zorn26_two_te_live_snapshot510(uint32_t (&out)[8])
++{
++    if (!__atomic_load_n(&twoTeLivePublished510, __ATOMIC_ACQUIRE)) return false;
++    memcpy(out, twoTeLive510, sizeof(out));
+     return true;
+ }
+ 
+@@ -492,6 +502,65 @@
+     }
+     return true;
+ }
++
++struct TwoTeLive510 {
++    ZornDpuAutoRefreshTransfer340::TearArmWindow arm{};
++    uint32_t entry = 0, exit = 0, attempts = 0, completed = 0, refused = 0;
++    uint32_t firstUs = 0, lastUs = 0;
++    bool tried = false, active = false;
++
++    // Only the GOP writer can change cadence after a fully retired transfer.
++    template<class Port>
++    bool bothPipesOwned(Port &port, const ZornScanoutFlipOwnership348::Ownership &buffers) const
++    {
++        namespace C = ZornDpuCommandTransfer339;
++        const uint32_t shown = buffers.shown().to;
++        uint32_t first = 0, second = 0;
++        return shown && buffers.writableAddress() && port.lease() &&
++               port.readMdp(C::Vig0Source, first) && port.readMdp(C::Vig1Source, second) &&
++               first == shown && second == shown;
++    }
++
++    template<class Port>
++    bool stop(Port &port, const ZornScanoutFlipOwnership348::Ownership &buffers)
++    {
++        namespace P = ZornK80AutorefreshPeriod347;
++        if (!active) return true;
++        if (!bothPipesOwned(port, buffers)) return false;
++        exit = uint32_t(P::change(port, P::Comparison, P::Manual, true).state);
++        active = exit != uint32_t(P::State::Applied);
++        return !active;
++    }
++
++    template<class Port>
++    bool start(Port &port, const ZornScanoutFlipOwnership348::Ownership &buffers, uint64_t stopUs)
++    {
++        namespace P = ZornK80AutorefreshPeriod347;
++        namespace A = ZornDpuAutoRefreshTransfer340;
++        tried = true;
++        const auto now = port.nowUs();
++        if (now >= stopUs || stopUs - now < 120000) return true;
++        if (!bothPipesOwned(port, buffers)) return false;
++        const auto entered = P::change(port, P::Manual, P::Comparison, true);
++        entry = uint32_t(entered.state);
++        if (entered.state != P::State::Applied) return !entered.keepResources;
++        active = true;
++        arm = A::measureTearArmWindow(port, stopUs);
++        return arm.safeLines || stop(port, buffers);
++    }
++
++    void note(uint32_t completionUs, bool uncertain)
++    {
++        ++attempts;
++        if (completionUs) {
++            if (!completed) firstUs = completionUs;
++            lastUs = completionUs;
++            ++completed;
++        } else if (!uncertain) {
++            ++refused;
++        }
++    }
++};
+ 
+ bool ordinaryWindow474(uint32_t publication, uint64_t now, uint64_t deadline,
+                        uint64_t reserve)
+@@ -777,6 +846,7 @@
+         IOMemoryMap *mapping = nullptr;
+         ZornQseedScanout::Configuration original{}, scaled{};
+         DsiBusyTiming498 busy{};
++        TwoTeLive510 twoTe{};
+     } context{port, publication, deadline, reserve, readyCopy};
+ 
+     out[R::Status] = R::WriterUnavailable;
+@@ -836,16 +906,34 @@
+             uint32_t result[C::Words]{};
+             guard = 0;
+             const bool first = !s.logicalPresented;
+-            const bool transferred = first
+-                ? switchQseed480(p, s, seq, swap, target, queued, ready, s.deadlineUs,
+-                    c.original, c.scaled, result, notice, noticeContext)
+-                : Manual::present(p, s.buffers, seq, swap, target, queued, ready, s.deadlineUs,
++            const bool usingTwoTe = c.twoTe.active;
++            bool transferred = false;
++            if (usingTwoTe) {
++                namespace A = ZornDpuAutoRefreshTransfer340;
++                uint32_t refresh[A::Words]{};
++                transferred = ZornScanoutLive348::present(p, s.buffers, seq, swap, target, queued, ready,
++                    refresh, s.deadlineUs, &guard, nullptr, A::Mode::Live, notice, noticeContext,
++                    nullptr, nullptr, &c.twoTe.arm);
++                result[C::Status] = refresh[A::Status];
++                result[C::LatchUs] = refresh[A::LatchUs];
++                result[C::CtlUs] = refresh[A::KickoffUs];
++                result[C::DsiUs] = refresh[A::DsiUs];
++                c.twoTe.note(transferred ? uint32_t(s.buffers.shown().completed) : 0, s.buffers.uncertain());
++            } else if (first) {
++                transferred = switchQseed480(p, s, seq, swap, target, queued, ready, s.deadlineUs,
++                    c.original, c.scaled, result, notice, noticeContext);
++            } else {
++                transferred = Manual::present(p, s.buffers, seq, swap, target, queued, ready, s.deadlineUs,
+                     result, notice, noticeContext);
++            }
+             if (first) {
+                 qseedRoundTrip476[Q::Forward] = result[C::Status];
+                 if (result[C::Status] == C::TransferObserved)
+                     qseedRoundTrip476[Q::ForwardUs] = result[C::DsiUs];
+-                if (transferred) s.logicalPresented = true;
++                if (transferred) {
++                    s.logicalPresented = true;
++                    if (!c.twoTe.start(p, s.buffers, s.deadlineUs)) s.buffers.markUncertain();
++                }
+             }
+             s.sustained.lastTransfer = result[C::Status];
+             if (s.sampleAttempt) s.out[R::LastTransfer] = result[C::Status];
+@@ -853,7 +941,8 @@
+                 const auto &shown = s.buffers.shown();
+                 s.sustained.link.note(shown.programmed, shown.completed, result[C::LatchUs],
+                                       result[C::CtlUs], result[C::DsiUs]);
+-                c.busy.note(result[C::BusyUs], result[C::BusyReadFailed], result[C::DsiUs], result[C::TearPhase499]);
++                if (!usingTwoTe)
++                    c.busy.note(result[C::BusyUs], result[C::BusyReadFailed], result[C::DsiUs], result[C::TearPhase499]);
+                 s.sustained.noteCompletion(uint32_t(shown.completed));
+                 if (s.sampleAttempt) Live::record(s.out, s.buffers.shown());
+             } else if (!s.buffers.uncertain()) {
+@@ -868,6 +957,7 @@
+             namespace Q = ZornQseedRoundTrip;
+             s.out[R::Status] = R::RestoreUncertain;
+             s.out[R::Retain] = 1;
++            if (!c.twoTe.stop(p, s.buffers)) return;
+             if (s.logicalPresented) {
+                 const uint32_t target = s.buffers.writableAddress();
+                 if (!target) return;
+@@ -920,6 +1010,13 @@
+     };
+     session.logical = true;
+     (void)zorn26_with_live_gop348(session);
++    const auto &twoTe = context.twoTe;
++    if (twoTe.tried) {
++        const uint32_t report[] = {twoTe.entry, twoTe.exit, twoTe.arm.safeLines, twoTe.attempts,
++                                   twoTe.completed, twoTe.refused, twoTe.firstUs, twoTe.lastUs};
++        memcpy(twoTeLive510, report, sizeof(report));
++        __atomic_store_n(&twoTeLivePublished510, 1u, __ATOMIC_RELEASE);
++    }
+     const auto &busy = context.busy;
+     if (out[R::Status] == R::Restored && !out[R::Retain] && busy.count &&
+         busy.count == session.sustained.completed) {
+--- a/ZornUfsOwner26.cpp
++++ b/ZornUfsOwner26.cpp
+@@ -1155,6 +1155,7 @@
+ #include "ZornQseedTrace477.h"
+ #include "ZornPostAutoRefresh479.h"
+ extern "C" bool zorn26_auto_cadence_snapshot508(uint32_t (&)[8]);
++extern "C" bool zorn26_two_te_live_snapshot510(uint32_t (&)[8]);
+ extern "C" bool zorn26_post_refresh_snapshot479(uint32_t (&)[ZornPostAutoRefresh479::Words]);
+ extern "C" bool zorn26_qseed_trace477(uint32_t (&)[ZornQseedTrace477::Words]);
+ extern "C" bool zorn26_qseed_snapshot476(uint32_t (&)[ZornQseedRoundTrip::Words]);
+@@ -1329,6 +1330,15 @@
+         if (count > 0 && unsigned(count) < sizeof(payload))
+             size = ZornQueueAdmission397::append(line, cap, size, payload, unsigned(count));
+     }
++    uint32_t twoTe510[8]{};
++    if (zorn26_two_te_live_snapshot510(twoTe510)) {
++        char payload[88];
++        const int count = snprintf(payload, sizeof(payload), ",tl510=%x/%x/%x/%x/%x/%x/%x/%x",
++            twoTe510[0], twoTe510[1], twoTe510[2], twoTe510[3],
++            twoTe510[4], twoTe510[5], twoTe510[6], twoTe510[7]);
++        if (count > 0 && unsigned(count) < sizeof(payload))
++            size = ZornQueueAdmission397::append(line, cap, size, payload, unsigned(count));
++    }
+     uint32_t cadence508[8]{};
+     if (zorn26_auto_cadence_snapshot508(cadence508)) {
+         char payload[88];

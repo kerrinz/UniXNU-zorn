@@ -1,0 +1,200 @@
+--- /dev/null
++++ b/ZornPanelSampling383.h
+@@ -0,0 +1,74 @@
++// SPDX-License-Identifier: BSD-2-Clause-Patent
++#pragma once
++
++#include <stdint.h>
++
++namespace ZornPanelSampling383 {
++
++struct Axis {
++    int32_t first, end, visibleFirst, visibleEnd, samples, sourceOrigin;
++    bool filtered;
++
++    bool operator==(const Axis &other) const
++    {
++        return first == other.first && end == other.end &&
++               visibleFirst == other.visibleFirst && visibleEnd == other.visibleEnd &&
++               samples == other.samples && sourceOrigin == other.sourceOrigin &&
++               filtered == other.filtered;
++    }
++};
++
++// The arguments come from the accepted layer geometry. The centre formula
++// keeps the established 8-bit fraction and rounding. The quotient/remainder
++// form is needed only when scaling an unusually large source rectangle.
++inline int64_t sampleAt(int64_t position, int64_t samples, int64_t length)
++{
++    const int64_t center = (2 * position + 1) * samples - length;
++    if (center <= 0) return 0;
++    const int64_t at = center <= INT64_MAX / 128 ? center * 128 / length :
++        (center / length) * 128 + ((center % length) * 128) / length;
++    const int64_t last = (samples - 1) * 256;
++    return at > last ? last : at;
++}
++
++// A cache is owned by one framebuffer writer. Helpers only read the finished
++// tables while they own the current row job.
++class Cache {
++public:
++    template<class Store>
++    bool update(const Axis &axis, Store store)
++    {
++        if (axis == previous_) return false;
++        const int64_t length = int64_t(axis.end) - axis.first;
++        for (int32_t p = axis.visibleFirst; p < axis.visibleEnd; ++p) {
++            const int64_t i = int64_t(p) - axis.first;
++            const int64_t at = axis.filtered ? sampleAt(i, axis.samples, length) :
++                axis.sourceOrigin + i * axis.samples / length;
++            store(p, at);
++        }
++        previous_ = axis;
++        return true;
++    }
++
++private:
++    Axis previous_{};
++};
++
++inline bool columns(Cache &cache, const Axis &axis, uint32_t *indices, uint16_t *weights)
++{
++    return cache.update(axis, [&](int32_t col, int64_t at) {
++        if (axis.filtered) {
++            indices[col] = uint32_t(at >> 8);
++            weights[col] = uint16_t(indices[col] + 1 < uint32_t(axis.samples) ? at & 255 : 0);
++        } else {
++            indices[col] = uint32_t(at);
++        }
++    });
++}
++
++inline bool rows(Cache &cache, const Axis &axis, int64_t *offsets)
++{
++    return cache.update(axis, [&](int32_t row, int64_t at) { offsets[row] = at; });
++}
++
++} // namespace ZornPanelSampling383
+--- a/MiniIOMobileFramebuffer.cpp
++++ b/MiniIOMobileFramebuffer.cpp
+@@ -38,6 +38,7 @@
+ #include "ZornRuntimeDisplayFrame341.h"
+ #include "ZornGopWriterEpoch343.h"
+ #include "ZornGopLiveSession348.h"
++#include "ZornPanelSampling383.h"
+ #include "ZornGopWriterReservation350.h"
+ #include "ZornRuntimeDisplayCadence344.h"
+ #include "ZornTouchThread26.h" // Existing genuine Mach-private C thread-exit adapter.
+@@ -528,6 +529,8 @@
+ 	uint32_t *      fHelperBlend[7];
+ #if defined(ZORN_IOS26)
+     ZornGopLiveSession348::RowClaims fZornRowClaims355;
++    ZornPanelSampling383::Cache fZornColumns383, fZornRows383;
++    int64_t *fZornRowOffsets383 = nullptr;
+     unsigned fZornHelperJoins355 = 0;
+     void drawClaimedRows355(const RowJob &job, uint32_t *blendRow);
+ #endif
+@@ -963,8 +966,16 @@
+ 	fColumnWeight = IONewZero(uint16_t, fPanelWidth);
+ #if defined(ZORN_IOS26)
+     if(!fColumn || !fColumnWeight)return false;
++    fZornColumns383 = {};
++    fZornRows383 = {};
++    if (fPanelHeight && fPanelHeight <= ZORN_SCANOUT_HEIGHT)
++        fZornRowOffsets383 = IONew(int64_t, fPanelHeight);
+ 	if (kernel_thread_start(&IOMobileFramebuffer::presenterMain, this, &thread) != KERN_SUCCESS) {
+ 		IOLog("MiniIOMobileFramebuffer: no thread to put frames on the panel with\n");
++        if (fZornRowOffsets383) {
++            IODelete(fZornRowOffsets383, int64_t, fPanelHeight);
++            fZornRowOffsets383 = nullptr;
++        }
+ 		return false;
+ 	}
+ 	thread_set_thread_name(thread, "frames to the panel");
+@@ -1144,9 +1155,13 @@
+ static inline int64_t
+ sample_at(int64_t i, int64_t in, int64_t out)
+ {
++#if defined(ZORN_IOS26)
++    return ZornPanelSampling383::sampleAt(i, in, out);
++#else
+ 	int64_t at = ((2 * i + 1) * in - out) * 128 / out;
+ 
+ 	return at < 0 ? 0 : at > (in - 1) * 256 ? (in - 1) * 256 : at;
++#endif
+ }
+ 
+ #if defined(ZORN_IOS26)
+@@ -1187,6 +1202,7 @@
+ 	bool            filter, unscaled;
+ #if defined(ZORN_IOS26)
+     bool dynamicRows = false;
++    const int64_t *rowOffsets = nullptr;
+ #endif
+ };
+ 
+@@ -1198,6 +1214,10 @@
+ 	int32_t sx = job->sx, sy = job->sy, sw = job->sw, sh = job->sh;
+ 	int32_t px0 = job->px0, py0 = job->py0, px1 = job->px1, py1 = job->py1, cx0 = job->cx0, cx1 = job->cx1;
+ 	bool filter = job->filter;
++    const int64_t *rowOffsets = nullptr;
++#if defined(ZORN_IOS26)
++    rowOffsets = job->rowOffsets;
++#endif
+ 
+ 	for (int32_t y = y0; y < y1; y++) {
+ 		const uint32_t * from;
+@@ -1213,7 +1233,7 @@
+ 			continue;
+ 		}
+ 		if (filter) {
+-			int64_t at = sample_at(y - py0, sh, py1 - py0);
++			int64_t at = rowOffsets ? rowOffsets[y] : sample_at(y - py0, sh, py1 - py0);
+ 			uint32_t row = (uint32_t) (at >> 8), weight = (uint32_t) (at & 255);
+ 			const uint32_t * upper = (const uint32_t *) (pixels + (size_t) (sy + row) * stride) + sx;
+ 
+@@ -1233,7 +1253,8 @@
+ 				from = blendRow;
+ 			}
+ 		} else {
+-			from = (const uint32_t *) (pixels + (size_t) (sy + (int64_t) (y - py0) * sh / (py1 - py0)) * stride);
++			const int64_t row = rowOffsets ? rowOffsets[y] : (int64_t) (y - py0) * sh / (py1 - py0);
++			from = (const uint32_t *) (pixels + (size_t) (sy + row) * stride);
+ 		}
+ 		if (fDiff) {
+ 			for (int32_t x = cx0; x < cx1; x++) {
+@@ -1431,6 +1452,18 @@
+ 		}
+ 	}
+ 	filter = filter && fBlendRow != NULL;
++	job.unscaled = px1 - px0 == sw && py1 - py0 == sh && px0 >= 0 && (uint32_t) px1 <= fPanelWidth;
++#if defined(ZORN_IOS26)
++    if (!job.unscaled) {
++        ZornPanelSampling383::columns(fZornColumns383, {px0, px1, cx0, cx1, sw, filter ? 0 : sx, filter},
++                                      fColumn, fColumnWeight);
++        if (fZornRowOffsets383) {
++            ZornPanelSampling383::rows(fZornRows383, {py0, py1, cy0, cy1, sh, 0, filter},
++                                       fZornRowOffsets383);
++            job.rowOffsets = fZornRowOffsets383;
++        }
++    }
++#else
+ 	/* which pixel of a source row each pixel of a panel row takes: worked out once, not 2.6 million times */
+ 	for (int32_t x = cx0; x < cx1; x++) {
+ 		if (filter) {
+@@ -1442,6 +1475,7 @@
+ 			fColumn[x] = (uint32_t) (sx + (int64_t) (x - px0) * sw / (px1 - px0));
+ 		}
+ 	}
++#endif
+ 	job.pixels = s->pixels();
+ 	job.target = target;
+ 	job.stride = s->info.bytesPerRow;
+@@ -1458,7 +1492,6 @@
+ 	job.visibleRowFirst = cy0;
+ 	job.visibleRowEnd = cy1;
+ 	job.filter = filter;
+-	job.unscaled = px1 - px0 == sw && py1 - py0 == sh && px0 >= 0 && (uint32_t) px1 <= fPanelWidth;
+ #if defined(ZORN_IOS26)
+ 	// All layer geometry has been accepted. Relinquish the console before
+ 	// either the presenter or its helpers write the first compositor pixels.

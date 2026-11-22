@@ -1,0 +1,94 @@
+--- a/ZornGen7SmmuTablePages26.cpp
++++ b/ZornGen7SmmuTablePages26.cpp
+@@ -12,7 +12,9 @@
+ bool supportedWidth(unsigned bits)
+ {return bits==32 || bits==36 || bits==40 || bits==42 || bits==44 || bits==48;}
+ struct Page {
+-    Page *next=nullptr;NativeAdrenoMemory memory;
++    Page *next=nullptr;
++    Page *physicalNext=nullptr, *mappingNext=nullptr;
++    NativeAdrenoMemory memory;
+     uint64_t physical=0;uintptr_t mapping=0;size_t owned_bytes=0;
+     bool published=false,held=false;
+     static void *operator new(size_t,void *p) noexcept{return p;}
+@@ -25,6 +27,34 @@
+     OSObject *creator=nullptr,*neverInstalledCreator=nullptr;
+     Page *pages=nullptr;bool stopped=false,busy=false;size_t count=0;
+     ZornSmmuSparse4KTablePages provider{};IOReturn last_native=kIOReturnNotReady;
++    // Each owned allocation is aligned to its 4 KiB or 16 KiB size.
++    // All its bytes therefore belong to the same 16 KiB bucket key.
++    enum : unsigned { BucketCount = 128 };
++    Page *physicalBuckets[BucketCount]{}, *mappingBuckets[BucketCount]{};
++    static unsigned bucket(uint64_t key) {
++        return unsigned((key ^ (key >> 7) ^ (key >> 14)) & (BucketCount - 1));
++    }
++    void indexPage(Page *page) {
++        auto &physical = physicalBuckets[bucket(page->physical >> 14)];
++        auto &mapping = mappingBuckets[bucket(page->mapping >> 14)];
++        page->physicalNext = physical;
++        page->mappingNext = mapping;
++        physical = mapping = page;
++    }
++    bool overlapsOwned(uint64_t physical, uint64_t bytes) const {
++        // Caller validated the nonempty, nonwrapping half-open range.
++        const uint64_t first = physical >> 14;
++        const uint64_t last = (physical + bytes - 1) >> 14;
++        if (last - first < 4) {
++            for (uint64_t key = first; key <= last; ++key)
++                for (auto *p = physicalBuckets[bucket(key)]; p; p = p->physicalNext)
++                    if (overlap(physical, bytes, p->physical, p->owned_bytes)) return true;
++            return false;
++        }
++        for (auto *p = pages; p; p = p->next)
++            if (p->owned_bytes && overlap(physical, bytes, p->physical, p->owned_bytes)) return true;
++        return false;
++    }
+     Storage(IORecursiveLock &g,unsigned bits):gate(g),output_bits(bits){}
+     static void *operator new(size_t,void *p) noexcept{return p;}
+ };
+@@ -74,6 +104,7 @@
+         if(other->owned_bytes && (overlap(physical,m.ownedBytes(),other->physical,other->owned_bytes) ||
+            overlap(mapping,m.ownedBytes(),other->mapping,other->owned_bytes)))return fail(kIOReturnBadArgument);
+     page->physical=physical;page->mapping=mapping;page->owned_bytes=m.ownedBytes();
++    s.indexPage(page);
+     // NativeAdrenoMemory performs real zeroing and whole-CPU-page publication;
+     // the returned logical table is 4K, the retained backing is the actual ABI.
+     raw=m.publishForDevice(0,4096,false);if(raw!=kIOReturnSuccess)return fail(raw);
+@@ -102,7 +133,7 @@
+ {
+     if(!cookie)return nullptr;auto *owner=static_cast<ZornGen7SmmuTablePages26 *>(cookie);
+     if(!owner->provider())return nullptr;
+-    for(auto *p=owner->storage_->pages;p;p=p->next)
++    for(auto *p=owner->storage_->physicalBuckets[Storage::bucket(physical >> 14)];p;p=p->physicalNext)
+         if(p->held && p->published && p->physical==physical)return reinterpret_cast<volatile uint64_t *>(p->mapping);
+     return nullptr;
+ }
+@@ -111,16 +142,14 @@
+     if(!cookie)return 1;auto *owner=static_cast<ZornGen7SmmuTablePages26 *>(cookie);
+     if(!owner->provider() || physical>UINT64_MAX-bytes)return 1;
+     if(!bytes)return 0;
+-    for(auto *p=owner->storage_->pages;p;p=p->next)
+-        if(p->owned_bytes && overlap(physical,bytes,p->physical,p->owned_bytes))return 1;
+-    return 0;
++    return owner->storage_->overlapsOwned(physical,bytes);
+ }
+ int ZornGen7SmmuTablePages26::publish(void *cookie,volatile uint64_t *mapping,size_t bytes)
+ {
+     if(!cookie || !mapping || bytes!=4096)return 1;
+     auto *owner=static_cast<ZornGen7SmmuTablePages26 *>(cookie);if(!owner->provider())return 1;
+     auto &s=*owner->storage_;
+-    for(auto *p=s.pages;p;p=p->next)if(p->held && p->published && p->mapping==reinterpret_cast<uintptr_t>(mapping)) {
++    for(auto *p=s.mappingBuckets[Storage::bucket(reinterpret_cast<uintptr_t>(mapping) >> 14)];p;p=p->mappingNext)if(p->held && p->published && p->mapping==reinterpret_cast<uintptr_t>(mapping)) {
+         s.busy=true;const auto raw=p->memory.publishForDevice(0,4096,false);
+         s.busy=false;s.last_native=raw;if(raw!=kIOReturnSuccess)s.stopped=true;
+         return raw==kIOReturnSuccess?0:1;
+@@ -139,8 +168,7 @@
+ bool ZornGen7SmmuTablePages26::overlaps(uint64_t physical,size_t bytes) const
+ {
+     if(quarantined() || physical>UINT64_MAX-bytes)return true;if(!bytes)return false;
+-    for(auto *p=storage_->pages;p;p=p->next)if(p->owned_bytes && overlap(physical,bytes,p->physical,p->owned_bytes))return true;
+-    return false;
++    return storage_->overlapsOwned(physical,bytes);
+ }
+ 
+ // Only the private process-table factory calls authorization,before root

@@ -1,0 +1,140 @@
+--- a/ZornGopLiveSession348.h
++++ b/ZornGopLiveSession348.h
+@@ -8,20 +8,38 @@
+ namespace ZornGopLiveSession348 {
+ namespace T = ZornScanoutTrace348;
+ 
+-// Access to the row cursor is serialized by the existing helper lock.
+-// A participant can join only while there are rows it can claim.
+-struct RowClaims {
++// The helper lock publishes the job and keeps its lifetime across every
++// claimed store. The end stays immutable until all participants have joined;
++// the atomic cursor only assigns disjoint row ranges within that lifetime.
++class RowClaims {
++public:
+     static constexpr int32_t RowsPerClaim = 128;
+-    int32_t next = 0, end = 0;
++    static_assert(__atomic_always_lock_free(sizeof(int32_t), nullptr));
+ 
+-    bool available() const { return next < end; }
+-    bool take(int32_t &first, int32_t &last) {
+-        if (!available()) return false;
+-        first = next;
+-        next += end - next < RowsPerClaim ? end - next : RowsPerClaim;
+-        last = next;
+-        return true;
++    void reset(int32_t first, int32_t end)
++    {
++        end_ = end;
++        __atomic_store_n(&next_, first, __ATOMIC_RELAXED);
+     }
++
++    bool take(int32_t &first, int32_t &last)
++    {
++        int32_t current = __atomic_load_n(&next_, __ATOMIC_RELAXED);
++        while (current < end_) {
++            const uint32_t remaining = uint32_t(end_) - uint32_t(current);
++            const int32_t stop = remaining < RowsPerClaim ? end_ : current + RowsPerClaim;
++            if (__atomic_compare_exchange_n(&next_, &current, stop, false,
++                                            __ATOMIC_RELAXED, __ATOMIC_RELAXED)) {
++                first = current;
++                last = stop;
++                return true;
++            }
++        }
++        return false;
++    }
++
++private:
++    int32_t next_ = 0, end_ = 0;
+ };
+ 
+ struct Session {
+--- a/MiniIOMobileFramebuffer.cpp
++++ b/MiniIOMobileFramebuffer.cpp
+@@ -1268,17 +1268,14 @@
+ }
+ 
+ #if defined(ZORN_IOS26)
+-// Enter and return with fHelperLock held. Claim before releasing the lock;
+-// no other CPU can write to the same rows of this layer.
++// A registered participant owns the live job until its final store barrier.
++// The row cursor assigns disjoint spans without taking the helper lock.
+ void
+ IOMobileFramebuffer::drawClaimedRows355(const RowJob &job, uint32_t *blendRow)
+ {
+     int32_t first, last;
+-    while (fZornRowClaims355.take(first, last)) {
+-        IOLockUnlock(fHelperLock);
++    while (fZornRowClaims355.take(first, last))
+         drawRows(&job, first, last, blendRow);
+-        IOLockLock(fHelperLock);
+-    }
+ }
+ #endif
+ 
+@@ -1310,14 +1307,16 @@
+             continue;
+         }
+         if (job->dynamicRows) {
+-            if (!fb->fZornRowClaims355.available()) {
++            int32_t first, last;
++            if (!fb->fZornRowClaims355.take(first, last)) {
+                 IOLockUnlock(fb->fHelperLock);
+                 continue;
+             }
+             ++fb->fHelpersBusy;
+             ++fb->fZornHelperJoins355;
++            IOLockUnlock(fb->fHelperLock);
++            fb->drawRows(job, first, last, fb->fHelperBlend[index]);
+             fb->drawClaimedRows355(*job, fb->fHelperBlend[index]);
+-            IOLockUnlock(fb->fHelperLock);
+             // Publish this CPU's stores before allowing the presenter to reuse
+             // the stack job, scratch rows, or the destination buffer.
+             __asm__ volatile("dsb sy" ::: "memory");
+@@ -1474,28 +1473,36 @@
+         Live348::seed(target, seedFrom);
+         ++fZornLiveScanout348->out[Trace348::SeededCopies];
+     }
+-    if (auto *live = fZornLiveScanout348; live && !fDiff && fThreads > 1) {
++    // Both live and ordinary GOP copies share the same row scheduler.
++    if (!fDiff && fThreads > 1) {
+         job.dynamicRows = true;
+         IOLockLock(fHelperLock);
+-        fZornRowClaims355 = {cy0, cy1};
++        fZornRowClaims355.reset(cy0, cy1);
+         fZornHelperJoins355 = 0;
+         fHelpersBusy = 0;
+         fHelperJob = &job;
+         ++fHelperGeneration;
+         IOLockWakeup(fHelperLock, &fHelperGeneration, false);
++        IOLockUnlock(fHelperLock);
+         drawClaimedRows355(job, fBlendRow);
++
++        // Close admission before waiting for stores from joined helpers.
++        IOLockLock(fHelperLock);
+         fHelperJob = nullptr;
+-        const uint64_t joinStart = mach_absolute_time();
++        const auto *live = fZornLiveScanout348;
++        const uint64_t joinStart = live ? mach_absolute_time() : 0;
+         while (fHelpersBusy)
+             IOLockSleep(fHelperLock, &fHelpersBusy, THREAD_UNINT);
+         const unsigned joins = fZornHelperJoins355;
+         IOLockUnlock(fHelperLock);
+-        namespace Phase = ZornScanoutPhase349;
+-        ++live->phase[Phase::DynamicRowLayers];
+-        live->phase[Phase::DynamicRowHelperJoins] += joins;
+-        const uint64_t elapsed = zornDisplayUptimeUs348(mach_absolute_time() - joinStart);
+-        if (elapsed > live->phase[Phase::DynamicRowMaxJoinUs])
+-            live->phase[Phase::DynamicRowMaxJoinUs] = uint32_t(elapsed);
++        if (live) {
++            namespace Phase = ZornScanoutPhase349;
++            ++live->phase[Phase::DynamicRowLayers];
++            live->phase[Phase::DynamicRowHelperJoins] += joins;
++            const uint64_t elapsed = zornDisplayUptimeUs348(mach_absolute_time() - joinStart);
++            if (elapsed > live->phase[Phase::DynamicRowMaxJoinUs])
++                live->phase[Phase::DynamicRowMaxJoinUs] = uint32_t(elapsed);
++        }
+         return true;
+     }
+ #endif

@@ -1,0 +1,1098 @@
+{
+  "version": 526,
+  "boot_tag": "fda3fc4b4bad437db651bafc6ab857d0",
+  "boot_sha256": "833c284a0fa6972ca309d4fc30fd781a54eaa976b41694a2ede2862d3a99d294",
+  "scope": "single-92988a43-ios26-v526-fda3fc4b4b-ordinary-cadence-owner-5037",
+  "candidate": {
+    "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/docs/evidence/k80-gpu-v526-ordinary-cadence-owner-offline-2026-11-22.json",
+    "bytes": 31631,
+    "sha256": "091cc4f663ab6c6b44a352e265eccf24c0b3d472efe960148f0b1340b05b96e7"
+  },
+  "verified_archive": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v526-ordinary-cadence-owner-fda3fc4b4bad437db651bafc6ab857d0/observation-v526/evidence-verified.json",
+    "bytes": 46403,
+    "sha256": "d9d1b814fdbb47f1288a783244ca455fd598a98f588cad08d304f706a660220a"
+  },
+  "verifier": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v526-ordinary-cadence-owner-fda3fc4b4bad437db651bafc6ab857d0/observation-v526/verify526.py",
+    "bytes": 16967,
+    "sha256": "c2f39b0f470a758a26df809edecd3b632abaee319a048a4e030d0424735d02ee"
+  },
+  "gap_decoder": {
+    "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/patches/gpu/ios26-ordinary-owner-tail523/inspect-present-gaps.py",
+    "bytes": 2185,
+    "sha256": "1d935b2a5f3308bcd8a42abbc7b6a9cbd70519c3c815da0e9b0272d65424260f"
+  },
+  "presenter_gaps": {
+    "boot_tag": "fda3fc4b4bad437db651bafc6ab857d0",
+    "copies": 2,
+    "intervals": [
+      {
+        "previous_done_us": 137701529,
+        "next_draw_us": 140685249,
+        "next_done_us": 140697790,
+        "duration_us": 2996261,
+        "queue_sleep_us": 2969628,
+        "gpu_progress_sleep_us": 13061,
+        "writer_progress_sleep_us": 0,
+        "clear_kept_us": 593,
+        "other_before_draw_us": 438,
+        "draw_to_done_us": 12541,
+        "fully_covered_zero_seconds": [
+          2,
+          3
+        ]
+      },
+      {
+        "previous_done_us": 167707056,
+        "next_draw_us": 170675872,
+        "next_done_us": 170695153,
+        "duration_us": 2988097,
+        "queue_sleep_us": 2954270,
+        "gpu_progress_sleep_us": 13108,
+        "writer_progress_sleep_us": 0,
+        "clear_kept_us": 602,
+        "other_before_draw_us": 836,
+        "draw_to_done_us": 19281,
+        "fully_covered_zero_seconds": [
+          32,
+          33
+        ]
+      }
+    ]
+  },
+  "recovery": {
+    "identities": {
+      "before": {
+        "family": "TWRP",
+        "properties": {
+          "ro.orangefox.boot": "",
+          "ro.twrp.boot": "1",
+          "ro.twrp.version": "3.7.1_16-POCO_F7_Pro-By_Mr3333_droid"
+        },
+        "identity_scope": "property identity only;not hardware or storage authority"
+      },
+      "after": {
+        "family": "TWRP",
+        "properties": {
+          "ro.orangefox.boot": "",
+          "ro.twrp.boot": "1",
+          "ro.twrp.version": "3.7.1_16-POCO_F7_Pro-By_Mr3333_droid"
+        },
+        "identity_scope": "property identity only;not hardware or storage authority"
+      }
+    },
+    "duration_seconds": 334.0330174999999,
+    "protected_pairs": 7,
+    "adb_server_port": 5037,
+    "protected_GPT_and_root_manifest": true,
+    "BCB_before_boot_checked": true
+  },
+  "cdc_raw": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v526-ordinary-cadence-owner-fda3fc4b4bad437db651bafc6ab857d0/observation-v526/trial/cdc.raw",
+    "bytes": 87857,
+    "sha256": "9dcbe161fde6946fc27bbffde18382e39d8a3201b9d999ee0eb0c38b66f175c6"
+  },
+  "serial_receipt": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v526-ordinary-cadence-owner-fda3fc4b4bad437db651bafc6ab857d0/observation-v526/trial/serial-receipt.json",
+    "bytes": 121,
+    "sha256": "983b0f7f3490d938bcb6b46c13efe696119f924fbd06dfa69347fade9e8d4a02"
+  },
+  "long_owner": {
+    "sustained": {
+      "start_us": 136000105,
+      "stop_us": 201008360,
+      "nominal_duration_us": 96000000,
+      "first_DSI_completion_us": 136182244,
+      "last_DSI_completion_us": 201008335,
+      "attempts": 1516,
+      "completed": 1516,
+      "refused": 0,
+      "last_transfer": 12,
+      "result": "restored",
+      "retain": false,
+      "attempt_limit_reached": false,
+      "tail_completed": 0,
+      "tail_changed": 0
+    },
+    "dynamic": null,
+    "fault_words": null,
+    "overlay": {
+      "target_us": 196000105,
+      "first_clean_completion_us": 196028512,
+      "marked_completions": 1455,
+      "clean_completions": 61,
+      "clean_span_us": 4979823,
+      "copies": 2
+    },
+    "restored": {
+      "config": 2147483708,
+      "start_us": 241505138,
+      "stop_us": 242506224,
+      "interface_delta": 2,
+      "mdp_delta": 2,
+      "tear_read_delta": 60944,
+      "copies": 2
+    },
+    "cadence_bins": [
+      [
+        26,
+        16
+      ],
+      [
+        25,
+        0
+      ],
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        0
+      ],
+      [
+        10,
+        2
+      ],
+      [
+        31,
+        26
+      ],
+      [
+        29,
+        24
+      ],
+      [
+        30,
+        21
+      ],
+      [
+        30,
+        2
+      ],
+      [
+        30,
+        26
+      ],
+      [
+        30,
+        24
+      ],
+      [
+        31,
+        22
+      ],
+      [
+        34,
+        2
+      ],
+      [
+        30,
+        25
+      ],
+      [
+        29,
+        23
+      ],
+      [
+        29,
+        21
+      ],
+      [
+        22,
+        0
+      ],
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        0
+      ],
+      [
+        10,
+        2
+      ],
+      [
+        31,
+        27
+      ],
+      [
+        30,
+        26
+      ],
+      [
+        33,
+        24
+      ],
+      [
+        31,
+        2
+      ],
+      [
+        31,
+        27
+      ],
+      [
+        29,
+        24
+      ],
+      [
+        32,
+        23
+      ],
+      [
+        31,
+        1
+      ],
+      [
+        29,
+        24
+      ],
+      [
+        30,
+        24
+      ],
+      [
+        30,
+        21
+      ],
+      [
+        22,
+        0
+      ],
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        0
+      ],
+      [
+        9,
+        2
+      ],
+      [
+        29,
+        24
+      ],
+      [
+        30,
+        25
+      ],
+      [
+        29,
+        20
+      ],
+      [
+        29,
+        1
+      ],
+      [
+        29,
+        24
+      ],
+      [
+        30,
+        24
+      ],
+      [
+        30,
+        22
+      ],
+      [
+        31,
+        2
+      ],
+      [
+        30,
+        26
+      ],
+      [
+        30,
+        25
+      ],
+      [
+        30,
+        22
+      ],
+      [
+        22,
+        0
+      ],
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        0
+      ],
+      [
+        9,
+        1
+      ],
+      [
+        30,
+        26
+      ],
+      [
+        29,
+        23
+      ],
+      [
+        34,
+        25
+      ],
+      [
+        31,
+        2
+      ],
+      [
+        31,
+        27
+      ],
+      [
+        29,
+        23
+      ],
+      [
+        29,
+        21
+      ],
+      [
+        31,
+        2
+      ],
+      [
+        31,
+        26
+      ],
+      [
+        28,
+        23
+      ],
+      [
+        28,
+        20
+      ],
+      [
+        23,
+        0
+      ],
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        0
+      ],
+      [
+        9,
+        1
+      ],
+      [
+        1,
+        1
+      ],
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        0
+      ]
+    ],
+    "report_copies": {
+      "au521": 2,
+      "ov521": 2,
+      "ls521": 2,
+      "rgb453": 2,
+      "pc523": 2
+    }
+  },
+  "post_refresh_copies": {
+    "start_us": 241505138,
+    "stop_us": 242506224,
+    "copied_before": 2921,
+    "copied_after": 2953,
+    "copied_delta": 32,
+    "tear_frame_delta": 1,
+    "copies": 2,
+    "interface_delta": 2,
+    "mdp_delta": 2
+  },
+  "native_cadence_pair": {
+    "copies": 2,
+    "physical_ui_fps_measured": false,
+    "inherited": {
+      "config": 2147483708,
+      "start_us": 201760870,
+      "stop_us": 202767193,
+      "interface_delta": 2,
+      "mdp_delta": 3,
+      "copied_before": 1844,
+      "copied_after": 1877,
+      "copied_delta": 33
+    },
+    "two_te": {
+      "config": 2147483650,
+      "start_us": 202772048,
+      "stop_us": 241500196,
+      "interface_delta": 2332,
+      "mdp_delta": 2332,
+      "copied_before": 1877,
+      "copied_after": 2921,
+      "copied_delta": 1044
+    }
+  },
+  "thermal_peak_deci_c": {
+    "cpu": 699,
+    "gpu": 602
+  },
+  "thermal_stop_confirmed": false,
+  "early_dsi": {
+    "cadence_TE": 0,
+    "result": "restored",
+    "retain": false,
+    "start_us": 136000105,
+    "stop_us": 136500105,
+    "attempts": 11,
+    "completed": 11,
+    "refused": 0,
+    "cap_reached": false,
+    "entry_phase": 6,
+    "restore_phase": 6,
+    "final_config": 2147483708,
+    "sampled_RGB_grid_points": 64,
+    "prior_DSI_idle_wait": {
+      "attempts": 0,
+      "reached_idle": 0,
+      "max_elapsed_us": 0
+    },
+    "frames": [
+      {
+        "completed_us": 136182244,
+        "sampled_RGB_changed": false
+      },
+      {
+        "completed_us": 136223957,
+        "sampled_RGB_changed": true
+      },
+      {
+        "completed_us": 136257875,
+        "sampled_RGB_changed": false
+      },
+      {
+        "completed_us": 136290021,
+        "sampled_RGB_changed": true
+      },
+      {
+        "completed_us": 136315357,
+        "sampled_RGB_changed": true
+      },
+      {
+        "completed_us": 136348943,
+        "sampled_RGB_changed": true
+      },
+      {
+        "completed_us": 136373162,
+        "sampled_RGB_changed": true
+      },
+      {
+        "completed_us": 136406889,
+        "sampled_RGB_changed": true
+      },
+      {
+        "completed_us": 136431671,
+        "sampled_RGB_changed": true
+      },
+      {
+        "completed_us": 136464772,
+        "sampled_RGB_changed": true
+      },
+      {
+        "completed_us": 136489603,
+        "sampled_RGB_changed": true
+      }
+    ]
+  },
+  "known_kernel_task": {
+    "raw": 0,
+    "phase": 6,
+    "flags": 63,
+    "grant_raw": 0,
+    "ring_read": 101,
+    "ring_write": 101,
+    "fence": 2,
+    "completed_fence": 2,
+    "native_outstanding": 0,
+    "submit_outstanding": 0,
+    "VM_poisoned": 0,
+    "submit_poisoned": 0,
+    "device_references": 0,
+    "output_crc": 3896750698,
+    "first_bad": 4294967295,
+    "expected_bad_byte": 0,
+    "actual_bad_byte": 0,
+    "table_acquires": 2,
+    "table_releases": 2,
+    "ring_busy": 1895825408,
+    "ring_status": 1,
+    "io_raw": 0,
+    "task_OOB_flags": 127,
+    "task_OOB_raw": 0,
+    "available": true,
+    "task_complete": true,
+    "checks": {
+      "completed_worker": true,
+      "actual_snapshot": true,
+      "original_task_completed": true,
+      "grant_returned_success": true,
+      "ring_idle_record": true,
+      "real_fence_completed": true,
+      "no_task_outstanding": true,
+      "not_poisoned": true,
+      "unmapped_no_device_references": true,
+      "actual_RGBA_readback": true,
+      "table_lease_balance": true,
+      "native_IO_success": true,
+      "actual_task_OOB_release": true
+    },
+    "scope": "Initial retained native kernel known-image task only;not a Metal frontend/ordinary surface/physical scanout or long-term stability oracle"
+  },
+  "physical_screen_fps_measured": false,
+  "matched_animation_workload": false,
+  "handoff_camera": {
+    "scope": "single-92988a43-ios26-v526-fda3fc4b4b-ordinary-cadence-owner-5037",
+    "boot_sha256": "833c284a0fa6972ca309d4fc30fd781a54eaa976b41694a2ede2862d3a99d294",
+    "start_after_fastboot_s": 125.00064992904663,
+    "duration_s": 149.9681,
+    "video": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v526-ordinary-cadence-owner-fda3fc4b4bad437db651bafc6ab857d0/observation-v526/handoff.mp4",
+    "bytes": 4277827,
+    "sha256": "4a9723f37c050d0672baaebecb1628e622bf274470fe87e0077d23cd17313eed"
+  },
+  "handoff_camera_receipt": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v526-ordinary-cadence-owner-fda3fc4b4bad437db651bafc6ab857d0/observation-v526/handoff-camera.json",
+    "bytes": 548,
+    "sha256": "f9f8b934ab004c580b6c6cdf077a3e89d1911043eb0acccc844710627e9fd58a"
+  },
+  "optical_lock_hint": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v526-ordinary-cadence-owner-fda3fc4b4bad437db651bafc6ab857d0/observation-v526/lock-hint-fades.json",
+    "sha256": "8eac687079a9c68af851887bb9e554e63f1c58e7fc651ce9c66159c292e9700a",
+    "result": {
+      "boot_tag": "fda3fc4b4bad437db651bafc6ab857d0",
+      "video_sha256": "4a9723f37c050d0672baaebecb1628e622bf274470fe87e0077d23cd17313eed",
+      "segments": [
+        [
+          246,
+          571,
+          242,
+          244
+        ],
+        [
+          629,
+          573,
+          619,
+          246
+        ],
+        [
+          981,
+          556,
+          973,
+          262
+        ]
+      ],
+      "marked_id": 1455,
+      "cutover_pts_bracket_s": null,
+      "observed_gaps": [],
+      "last_confirmed_marker": [
+        64.090999,
+        1447
+      ],
+      "whole_screen_fps_measured": false
+    }
+  },
+  "optical_lock_hint_mixed_exposure": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v526-ordinary-cadence-owner-fda3fc4b4bad437db651bafc6ab857d0/observation-v526/lock-hint-fades-mixed.json",
+    "sha256": "1d973ae504533716cb7d958d03523c5a1458f8119be86431cbde22dbc01d5590",
+    "result": {
+      "boot_tag": "fda3fc4b4bad437db651bafc6ab857d0",
+      "video_sha256": "4a9723f37c050d0672baaebecb1628e622bf274470fe87e0077d23cd17313eed",
+      "segments": [
+        [
+          246,
+          571,
+          242,
+          244
+        ],
+        [
+          629,
+          573,
+          619,
+          246
+        ],
+        [
+          981,
+          556,
+          973,
+          262
+        ]
+      ],
+      "marked_id": 1455,
+      "cutover_pts_bracket_s": [
+        64.357999,
+        64.424999
+      ],
+      "observed_gaps": [
+        {
+          "previous_done_us": 137701529,
+          "next_done_us": 140697790,
+          "camera_pts_s": [
+            6.198016000000001,
+            8.927277000000005
+          ],
+          "pts_count": 82,
+          "hint_luma_p90_range": [
+            41,
+            42
+          ],
+          "home_indicator_luma_p90_range": [
+            254,
+            255
+          ]
+        },
+        {
+          "previous_done_us": 167707056,
+          "next_done_us": 170695153,
+          "camera_pts_s": [
+            36.203543,
+            38.924640000000004
+          ],
+          "pts_count": 81,
+          "hint_luma_p90_range": [
+            43,
+            47
+          ],
+          "home_indicator_luma_p90_range": [
+            254,
+            255
+          ]
+        }
+      ],
+      "last_confirmed_marker": [
+        64.090999,
+        1447
+      ],
+      "whole_screen_fps_measured": false,
+      "shared_luma_reference": {
+        "hint_p10": 35,
+        "indicator_median": 255
+      },
+      "lock_hint_fades": {
+        "two_te": {
+          "pts_range": [
+            71.31853500000001,
+            109.67968300000001
+          ],
+          "camera_frames": 1150,
+          "complete_rises": [
+            {
+              "begin_pts_s": 73.433032,
+              "end_pts_s": 73.800032,
+              "consecutive_intermediate_bands": [
+                11,
+                12
+              ],
+              "indicator_range": [
+                253,
+                255
+              ]
+            },
+            {
+              "begin_pts_s": 77.437032,
+              "end_pts_s": 77.837032,
+              "consecutive_intermediate_bands": [
+                11,
+                12
+              ],
+              "indicator_range": [
+                255,
+                255
+              ]
+            },
+            {
+              "begin_pts_s": 84.476032,
+              "end_pts_s": 84.843032,
+              "consecutive_intermediate_bands": [
+                10,
+                11,
+                12
+              ],
+              "indicator_range": [
+                254,
+                255
+              ]
+            },
+            {
+              "begin_pts_s": 88.446032,
+              "end_pts_s": 88.847032,
+              "consecutive_intermediate_bands": [
+                11,
+                12
+              ],
+              "indicator_range": [
+                255,
+                255
+              ]
+            },
+            {
+              "begin_pts_s": 92.450032,
+              "end_pts_s": 92.817032,
+              "consecutive_intermediate_bands": [
+                11,
+                12
+              ],
+              "indicator_range": [
+                254,
+                255
+              ]
+            },
+            {
+              "begin_pts_s": 99.456032,
+              "end_pts_s": 99.823032,
+              "consecutive_intermediate_bands": [
+                12
+              ],
+              "indicator_range": [
+                255,
+                255
+              ]
+            },
+            {
+              "begin_pts_s": 103.460032,
+              "end_pts_s": 103.827032,
+              "consecutive_intermediate_bands": [
+                11,
+                12
+              ],
+              "indicator_range": [
+                255,
+                255
+              ]
+            },
+            {
+              "begin_pts_s": 107.463066,
+              "end_pts_s": 107.830066,
+              "consecutive_intermediate_bands": [
+                11
+              ],
+              "indicator_range": [
+                255,
+                255
+              ]
+            }
+          ]
+        },
+        "after_restore": {
+          "pts_range": [
+            111.052711,
+            149.413859
+          ],
+          "camera_frames": 1150,
+          "complete_rises": [
+            {
+              "begin_pts_s": 114.837066,
+              "end_pts_s": 114.903066,
+              "consecutive_intermediate_bands": [],
+              "indicator_range": [
+                255,
+                255
+              ]
+            },
+            {
+              "begin_pts_s": 118.840066,
+              "end_pts_s": 119.040066,
+              "consecutive_intermediate_bands": [],
+              "indicator_range": [
+                255,
+                255
+              ]
+            },
+            {
+              "begin_pts_s": 122.810066,
+              "end_pts_s": 122.877066,
+              "consecutive_intermediate_bands": [],
+              "indicator_range": [
+                254,
+                255
+              ]
+            },
+            {
+              "begin_pts_s": 129.783066,
+              "end_pts_s": 129.850066,
+              "consecutive_intermediate_bands": [],
+              "indicator_range": [
+                255,
+                255
+              ]
+            },
+            {
+              "begin_pts_s": 133.787099,
+              "end_pts_s": 133.820099,
+              "consecutive_intermediate_bands": [],
+              "indicator_range": [
+                255,
+                255
+              ]
+            },
+            {
+              "begin_pts_s": 137.757099,
+              "end_pts_s": 137.824099,
+              "consecutive_intermediate_bands": [],
+              "indicator_range": [
+                255,
+                255
+              ]
+            },
+            {
+              "begin_pts_s": 144.730099,
+              "end_pts_s": 145.264099,
+              "consecutive_intermediate_bands": [],
+              "indicator_range": [
+                255,
+                255
+              ]
+            },
+            {
+              "begin_pts_s": 148.734099,
+              "end_pts_s": 149.267099,
+              "consecutive_intermediate_bands": [],
+              "indicator_range": [
+                254,
+                255
+              ]
+            }
+          ]
+        }
+      }
+    }
+  }
+}

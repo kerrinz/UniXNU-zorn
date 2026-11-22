@@ -1,0 +1,58 @@
+--- a/MiniIOMobileFramebuffer.cpp
++++ b/MiniIOMobileFramebuffer.cpp
+@@ -1784,6 +1784,34 @@
+         out[i] = w == 0 ? a : blend(a, from[c + 1], w);
+     }
+ }
++// The ordinary full-width K80 filter repeats 32 output weights per 25 input
++// pixels. Keep table sampling for the clipped ends and every other geometry.
++static void
++renderPanelSpan(const uint32_t *from, const uint32_t *column, const uint16_t *weights,
++                uint32_t *out, uint32_t n, int32_t position, int32_t width, int32_t sourceWidth)
++{
++    if (width != 1440 || sourceWidth != 1125 || n < 64) {
++        renderFilteredSpan(from, column, weights, out, n);
++        return;
++    }
++    // For output x >= 1 the unclamped 8-bit coordinate is 200*x - 28.
++    // Start each full block at x == 1 (mod 32) and leave the right clamp to the table.
++    const uint32_t lead = (33u - uint32_t(position % 32)) % 32u;
++    renderFilteredSpan(from, column, weights, out, lead);
++    uint32_t done = lead;
++    while (done + 32 <= n && uint32_t(position) + done + 32 < 1440) {
++        const uint32_t first = (uint32_t(position) + done - 1) / 32 * 25;
++#pragma clang loop unroll(full)
++        for (unsigned i = 0; i < 32; ++i) {
++            const unsigned coordinate = 172 + 200 * i;
++            const unsigned c = first + coordinate / 256;
++            out[done + i] = blend(from[c], from[c + 1], coordinate % 256);
++        }
++        done += 32;
++    }
++    renderFilteredSpan(from, column + done, weights + done, out + done, n - done);
++}
++
+ #endif
+
+ /*
+@@ -1968,8 +1996,8 @@
+                     memcmp(from + first, lastUnmixed + first, (size_t(last) - first + 1) * sizeof(*from)) == 0)) {
+                     if (!repeatReady) {
+                         for (uint32_t x = 0; x < lastPrefix; ++x) repeat[x] = from[first];
+-                        renderFilteredSpan(from, column + lastPrefix, weights + lastPrefix,
+-                                           repeat + lastPrefix, n - lastPrefix);
++                        renderPanelSpan(from, column + lastPrefix, weights + lastPrefix, repeat + lastPrefix, n - lastPrefix,
++                                cx0 - px0 + lastPrefix, px1 - px0, sw);
+                         repeatReady = true;
+                     }
+                     copyFilteredRow(repeat, out, n);
+@@ -1982,7 +2010,8 @@
+             lastUnmixed = canRepeat && prefix != n ? from : nullptr;
+             lastPrefix = prefix;
+             repeatReady = false;
+-            renderFilteredSpan(from, column + prefix, weights + prefix, out + prefix, n - prefix);
++            renderPanelSpan(from, column + prefix, weights + prefix, out + prefix, n - prefix,
++                                cx0 - px0 + prefix, px1 - px0, sw);
+ #else
+ 			for (uint32_t i = 0, n = (uint32_t) (cx1 - cx0); i < n; i++) {
+ 				uint32_t c = column[i], w = weights[i], a = from[c];

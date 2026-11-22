@@ -1,0 +1,65 @@
+--- a/direct-runtime/ZornGen7DirectSubmit26.cpp
++++ b/direct-runtime/ZornGen7DirectSubmit26.cpp
+@@ -75,7 +75,7 @@
+     vm_=vm;ring_=ring;present_=present;attached_=true;stats_={};
+     return kIOReturnSuccess;
+ }
+-IOReturn ZornGen7DirectSubmit26::release(Job &job)
++IOReturn ZornGen7DirectSubmit26::release(Job &job, bool &importsAcquired)
+ {
+     IOReturn status=kIOReturnSuccess;
+     for(size_t i=0;i<job.count;++i) {
+@@ -83,7 +83,12 @@
+         if(retired)status=retired;else ++stats_.references_retired;
+     }
+     if(status)return poison();
+-    if(vm_->acquireImported())return poison();
++    // All jobs in this group were covered by one real CP timestamp.
++    // The VM gate keeps the same imported mappings until the group ends.
++    if (!importsAcquired) {
++        if (vm_->acquireImported()) return poison();
++        importsAcquired = true;
++    }
+     if(vm_->retireSubmissionResourcesAfterCompletion())return poison();
+     vm_->noteSurfaceCompletion246(job.fence);
+     // NativeRing rejects sequence wrap. Publish only this actual retired
+@@ -379,13 +384,14 @@
+     // A real timestamp fence covers earlier packets on this ordered ring.
+     // Turnip signals the last chunk of a batch. Retire its earlier jobs in
+     // this queue too, so their references do not keep presentation waiting.
++    bool importsAcquired = false;
+     for(auto &earlier:jobs_) {
+         if(!earlier.active || earlier.queue!=job->queue || earlier.fence>=fence)continue;
+-        const IOReturn status=release(earlier);
++        const IOReturn status=release(earlier, importsAcquired);
+         if(status)return status;
+         ++stats_.completed;
+     }
+-    IOReturn status=release(*job);
++    IOReturn status=release(*job, importsAcquired);
+     if(status)return status;
+     ++stats_.completed;
+     return kIOReturnSuccess;
+@@ -451,9 +457,10 @@
+     if (state == NativeAdrenoRingFenceTimeout) return kIOReturnSuccess;
+     if (state != NativeAdrenoRingFenceComplete) return poison();
+ 
++    bool importsAcquired = false;
+     for (auto &job : jobs_) {
+         if (!job.active || job.fence > observed) continue;
+-        const IOReturn status=release(job);
++        const IOReturn status=release(job, importsAcquired);
+         if(status)return status;
+         ++stats_.completed;
+     }
+--- a/direct-runtime/ZornGen7DirectSubmit26.h
++++ b/direct-runtime/ZornGen7DirectSubmit26.h
+@@ -53,7 +53,7 @@
+     uint32_t scratch_words_[ZornGen7DirectSubmit26MaxBuffers*4]{};
+     Job *find(uint32_t fence);
+     Job *free();
+-    IOReturn release(Job &);
++    IOReturn release(Job &, bool &importsAcquired);
+     IOReturn cancelUnpublishedIbHolds(Job &, const uint64_t *, size_t count, uint32_t queue);
+     IOReturn poison();
+ public:

@@ -1,0 +1,62 @@
+--- a/ZornLogicalScanout480.h
++++ b/ZornLogicalScanout480.h
+@@ -51,6 +51,42 @@
+     }
+ }
+ 
++struct RestoreRows {
++    uint32_t source[Width];
++    uint32_t expanded[2][ZORN_SCANOUT_WIDTH];
++};
++
++// Cache CPU data only. The original slot stays immutable and the caller
++// exclusively owns the destination and this scratch for the whole restore.
++template<class ReadPixel>
++inline void expandForRestoreCached(uint8_t *target, ReadPixel read, RestoreRows &scratch)
++{
++    const auto loadRow = [&](uint32_t y) {
++        for (uint32_t x = 0; x < Width; ++x)
++            scratch.source[x] = read(y, x);
++        auto &out = scratch.expanded[y & 1];
++        for (uint32_t x = 0; x < ZORN_SCANOUT_WIDTH; ++x) {
++            const uint32_t phase = x * Width * 256u / ZORN_SCANOUT_WIDTH;
++            const uint32_t x0 = phase >> 8;
++            const uint32_t x1 = x0 + 1 < Width ? x0 + 1 : x0;
++            out[x] = interpolate(scratch.source[x0], scratch.source[x1], phase & 255u);
++        }
++    };
++
++    auto *dst = reinterpret_cast<volatile uint32_t *>(target);
++    uint32_t nextSource = 0;
++    for (uint32_t y = 0; y < ZORN_SCANOUT_HEIGHT; ++y) {
++        const uint32_t phase = y * Height * 256u / ZORN_SCANOUT_HEIGHT;
++        const uint32_t y0 = phase >> 8;
++        const uint32_t y1 = y0 + 1 < Height ? y0 + 1 : y0;
++        while (nextSource <= y1) loadRow(nextSource++);
++        const auto &upper = scratch.expanded[y0 & 1];
++        const auto &lower = scratch.expanded[y1 & 1];
++        for (uint32_t x = 0; x < ZORN_SCANOUT_WIDTH; ++x)
++            dst[y * StridePixels + x] = interpolate(upper[x], lower[x], phase & 255u);
++    }
++}
++
+ inline void expandForRestore(uint8_t *target, const uint8_t *previous)
+ {
+     auto *src = reinterpret_cast<const volatile uint32_t *>(previous);
+--- a/MiniIOMobileFramebuffer.cpp
++++ b/MiniIOMobileFramebuffer.cpp
+@@ -786,9 +786,12 @@
+     const auto &pixels = opticalSlot486(address);
+     if (!pixels.valid && zornOverlay501.cleanAddress != address) return false;
+     const auto *source = reinterpret_cast<const volatile uint32_t *>(visible);
+-    ZornLogicalScanout480::expandForRestoreWith(target, [&](unsigned y, unsigned x) {
++    // The callback runs under the sole GOP writer lock, including the
++    // reverse DSI transaction. Scratch is never exposed to either device.
++    static ZornLogicalScanout480::RestoreRows restoreRows505;
++    ZornLogicalScanout480::expandForRestoreCached(target, [&](unsigned y, unsigned x) {
+         return pixels.pristine(source, y, x);
+-    });
++    }, restoreRows505);
+     return true;
+ }
+ 

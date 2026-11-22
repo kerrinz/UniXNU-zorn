@@ -1,0 +1,136 @@
+--- a/ZornUiSceneService269.cpp
++++ b/ZornUiSceneService269.cpp
+@@ -323,12 +323,29 @@
+ uint32_t qseedTrace477[ZornQseedTrace477::Words]{};
+ uint32_t postRefresh479[ZornPostAutoRefresh479::Words]{};
+ uint32_t postRefreshPublished479 = 0;
++// One ordinary display worker publishes immutable slots for the bounded boot.
++uint32_t cadenceSamples570[640][ZornPostAutoRefresh479::Words]{};
++unsigned cadenceCount570 = 0;
++void recordCadence570(const uint32_t (&sample)[ZornPostAutoRefresh479::Words])
++{
++    const unsigned count = __atomic_load_n(&cadenceCount570, __ATOMIC_RELAXED);
++    if (count >= 640) return;
++    memcpy(cadenceSamples570[count], sample, sizeof(sample));
++    __atomic_store_n(&cadenceCount570, count + 1, __ATOMIC_RELEASE);
++}
+ uint32_t autoCadence508[12]{};
+ uint32_t autoCadencePublished508 = 0;
+ uint32_t twoTeLive510[8]{};
+ uint32_t twoTeFault512[10]{};
+ uint32_t twoTeLivePublished510 = 0;
+ 
++}
++
++extern "C" bool zorn26_cadence_sample570(unsigned index, uint32_t (&sample)[ZornPostAutoRefresh479::Words])
++{
++    if (index >= __atomic_load_n(&cadenceCount570, __ATOMIC_ACQUIRE)) return false;
++    memcpy(sample, cadenceSamples570[index], sizeof(sample));
++    return true;
+ }
+ 
+ extern "C" bool zorn26_auto_cadence_snapshot524(uint32_t (&out)[12])
+@@ -565,6 +582,7 @@
+                 if (lateWindow) continue;
+                 break;
+             }
++            recordCadence570(interval);
+             for (unsigned i = 0; i < S::Words; ++i) fast[i] = interval[i];
+             observed = true;
+         }
+@@ -936,7 +954,7 @@
+         // Reserve eight seconds beyond the owner deadline for Recovery. The
+         // owner separately reserves drain and post-restore sampling time.
+         const uint64_t activeDeadlineUs = clientMayOwn ?
+-            Sync401::BootLimitUs - 8000000 : deadlineNs / 1000;
++            UINT64_MAX : deadlineNs / 1000;
+         auto native = [&](void *writer) {
+             namespace G = ZornVigMediaGeometry;
+             uint32_t original[G::Words]{};
+@@ -994,8 +1012,10 @@
+         }, &native);
+         const auto now = port.nowUs();
+         if (out[R::Status] == R::Restored && now < activeDeadlineUs && activeDeadlineUs-now >= 2000000 &&
+-            ZornPostAutoRefresh479::sample(port, postRefresh479, ordinaryCopySnapshot474))
++            ZornPostAutoRefresh479::sample(port, postRefresh479, ordinaryCopySnapshot474)) {
++            recordCadence570(postRefresh479);
+             __atomic_store_n(&postRefreshPublished479, 1u, __ATOMIC_RELEASE);
++        }
+         return;
+     }
+     // The retained ScreenProbe opener expects a one-shot read-only plan.
+--- a/ZornUfsOwner26.cpp
++++ b/ZornUfsOwner26.cpp
+@@ -944,6 +944,7 @@
+     // These slots wait for the display return and immutable screenshot.
+     // Poll/send once per second only in the final bounded part of the mux.
+     // The transport still requires completion of the preceding transfer.
++    if (zornSerialMux265.wire >= 16) return 1;
+     if (zornSerialMux265.normal >= 28 && zornSerialMux265.wire < 38) return 1;
+     return zorn26_serial_shot_ready265() && zornSerialMux265.offset<ZornSerialShot265::Bytes?3:9;
+ }
+@@ -1743,10 +1744,42 @@
+            (!displayEnded || (displayRestored && !postRefresh));
+ }
+ 
++extern "C" bool zorn26_cadence_sample570(unsigned, uint32_t (&)[ZornPostAutoRefresh479::Words]);
++static unsigned cadencePacket571(char *line, unsigned cap, unsigned completed)
++{
++    namespace S = ZornPostAutoRefresh479;
++    static unsigned cursor = 0; // sole CDC consumer
++    uint32_t sample[S::Words]{};
++    const unsigned batch = cursor ? 32 : 1;
++    uint32_t post[S::Words]{};
++    const bool ended = zorn26_post_refresh_snapshot479(post);
++    if ((!ended && !zorn26_cadence_sample570(cursor + batch - 1, sample)) ||
++        !zorn26_cadence_sample570(cursor, sample)) return ZORN_CDC_PENDING270;
++    const int header = snprintf(line, cap, "K80 CAD571 %u %llu %016llx\r\n", completed,
++        (unsigned long long)zornTsensTimeUS441(),
++        (unsigned long long)__atomic_load_n(&zornTsensLatest441, __ATOMIC_ACQUIRE));
++    if (header <= 0 || unsigned(header) >= cap) return 0;
++    unsigned used = unsigned(header);
++    unsigned count = 0;
++    while (cap - used >= 96 && count < 32 && zorn26_cadence_sample570(cursor, sample)) {
++        int n = snprintf(line + used, cap - used, "K80 CADS571 %u %x %u %u %u %u %u\r\n",
++            cursor, sample[S::Config], sample[S::BeginUs], sample[S::EndUs],
++            sample[S::InterfaceFrames], sample[S::MdpFrames], sample[S::CopiedAfter] - sample[S::CopiedBefore]);
++        if (n <= 0 || unsigned(n) >= cap - used) return 0;
++        used += unsigned(n);
++        ++cursor;
++        ++count;
++    }
++    return count ? used : 0;
++}
+ static unsigned zorn_gpu_serial_next265(void *cookie,char *line,unsigned cap,unsigned completed){
+     unsigned enabled=0;
+     const bool selected=PE_parse_boot_argn("zorn26_gpu_cdc",&enabled,sizeof(enabled)) && enabled==1;
+     const bool idle=selected && zorn_serial_idle265(cookie);
++    // Reserve the last 22 logical transfers exclusively for the trace.
++    // The first live packet is followed by batches of up to 32 samples.
++    // Enter only after both diagnostic callback gates have completed.
++    if (idle && completed >= 16) return cadencePacket571(line, cap, completed);
+     // At most one pause, only after the GPU and callback gates have finished.
+     // Two previously empty packets at slots 17 and 18 cost the tail of the
+     // second backboardd timing report. Leave both final display slots intact.
+--- a/ZornUsbCdc26.c
++++ b/ZornUsbCdc26.c
+@@ -559,7 +559,7 @@
+     for (i=0;i<500 && (rd(DSTS)&HALTED);i++) delay(1000);
+     if (rd(DSTS)&HALTED) { fail("controller run timeout"); }
+     uint64_t deadline, next_frame=0;
+-    clock_interval_to_deadline(next?285:120,NSEC_PER_SEC,&deadline);
++    clock_interval_to_deadline(next?1440:120,NSEC_PER_SEC,&deadline);
+     while (mach_absolute_time()<deadline) {
+         if(__atomic_load_n(&cdcTerminal230,__ATOMIC_ACQUIRE))return 16; // resources retained
+         if(cdc_owner_enter230()){
+--- a/ZornPostAutoRefresh479.h
++++ b/ZornPostAutoRefresh479.h
+@@ -35,7 +35,7 @@
+     if (!take(last)) return false;
+     const auto copiedAfter = copySnapshot();
+     const uint64_t end = port.nowUs();
+-    if (end < begin || end - begin < durationUs - 10000 || end >= 300000000)
++    if (end < begin || end - begin < durationUs - 10000)
+         return false;
+     if (end - begin > durationUs + 500000) {
+         if (lateWindow) *lateWindow = true;

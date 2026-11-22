@@ -1,0 +1,142 @@
+diff --git a/ZornScreenProbeLaunch448.h b/ZornScreenProbeLaunch448.h
+index 5b3639c..02511c9 100644
+--- a/ZornScreenProbeLaunch448.h
++++ b/ZornScreenProbeLaunch448.h
+@@ -83,6 +83,44 @@ static inline unsigned zorn_screen_probe_result448(const char *data, size_t size
+     return 0;
+ }
+
++enum { ZornScreenErrorBytes468 = 132 };
++typedef struct {
++    char text[ZornScreenErrorBytes468];
++} ZornScreenError468;
++
++static inline bool zorn_screen_probe_error468(const char *data, size_t size, ZornScreenError468 *out)
++{
++    static const char prefix[] = "K80 ScreenProbe error ";
++    const size_t head = sizeof(prefix) - 1;
++    if (!data || !out || size <= head || size > head + ZornScreenErrorBytes468 ||
++        data[size - 1] != '\n' || __builtin_memcmp(data, prefix, head))
++        return false;
++    size_t width = 0;
++    unsigned field = 0;
++    for (size_t i = head; i + 1 < size; ++i) {
++        const char c = data[i];
++        const bool code = (field & 1) != 0;
++        if (c == '/') {
++            if (field >= 3 || !width || (code && width != 16)) return false;
++            ++field;
++            width = 0;
++            continue;
++        }
++        ++width;
++        if (code) {
++            if (width > 16 || !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) return false;
++        } else if (width > 48 || !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
++                    (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-')) {
++            return false;
++        }
++    }
++    if (field != 3 || width != 16) return false;
++    const size_t bytes = size - head - 1;
++    __builtin_memcpy(out->text, data + head, bytes);
++    out->text[bytes] = 0;
++    return true;
++}
++
+ #ifdef __cplusplus
+ extern "C" {
+ #endif
+@@ -91,6 +129,8 @@ void zorn26_screen_probe_exec_stage449(uint64_t unique, unsigned event);
+ unsigned zorn26_screen_display_stage449(void);
+ void zorn26_screen_probe_stderr448(uint64_t unique, unsigned result);
+ bool zorn26_screen_probe_is_opener448(uint64_t unique);
++void zorn26_screen_probe_set_error468(uint64_t unique, const ZornScreenError468 *error);
++bool zorn26_screen_probe_error_snapshot468(ZornScreenError468 *error);
+ void zorn26_screen_probe_snapshot448(unsigned *opener, unsigned *application, unsigned *result);
+ #ifdef __cplusplus
+ }
+diff --git a/ZornScreenProbeStderr448.inc b/ZornScreenProbeStderr448.inc
+index 844fd15..eaa30c8 100644
+--- a/ZornScreenProbeStderr448.inc
++++ b/ZornScreenProbeStderr448.inc
+@@ -5,7 +5,7 @@ static void
+ zorn_screen_probe_capture448(uint64_t unique, const ZornJournalVector248 *vectors, unsigned count,
+     user_ssize_t written, int error, int flags)
+ {
+-    char text[96];
++    char text[ZornScreenErrorBytes468 + 24];
+     if (error || flags || written <= 0 || (size_t)written > sizeof(text))
+         return;
+     size_t copied = 0;
+@@ -19,7 +19,12 @@ zorn_screen_probe_capture448(uint64_t unique, const ZornJournalVector248 *vector
+     }
+     if (copied == (size_t)written) {
+         const unsigned result = zorn_screen_probe_result448(text, copied);
+-        if (result)
++        if (result) {
+             zorn26_screen_probe_stderr448(unique, result);
++        } else {
++            ZornScreenError468 detail = {{0}};
++            if (zorn_screen_probe_error468(text, copied, &detail))
++                zorn26_screen_probe_set_error468(unique, &detail);
++        }
+     }
+ }
+diff --git a/ZornScreenProbeState448.inc b/ZornScreenProbeState448.inc
+index a2db4b0..92c3d47 100644
+--- a/ZornScreenProbeState448.inc
++++ b/ZornScreenProbeState448.inc
+@@ -8,6 +8,8 @@ struct ZornLaunchSlot448 {
+ };
+ ZornLaunchSlot448 zornLaunchSlots448[2];
+ unsigned zornLaunchResult448;
++unsigned zornErrorState468;
++ZornScreenError468 zornError468;
+ unsigned zornScreenDisplayStage449;
+
+ void screenDisplayStage449(unsigned stage)
+@@ -72,6 +74,23 @@ extern "C" void zorn26_screen_probe_stderr448(uint64_t unique, unsigned result)
+     __atomic_compare_exchange_n(&zornLaunchResult448, &empty, result, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
+ }
+
++extern "C" void zorn26_screen_probe_set_error468(uint64_t unique, const ZornScreenError468 *error)
++{
++    if (!error || !zorn26_screen_probe_is_opener448(unique)) return;
++    unsigned empty = 0;
++    if (__atomic_compare_exchange_n(&zornErrorState468, &empty, 1, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
++        zornError468 = *error;
++        __atomic_store_n(&zornErrorState468, 2, __ATOMIC_RELEASE);
++    }
++}
++
++extern "C" bool zorn26_screen_probe_error_snapshot468(ZornScreenError468 *error)
++{
++    if (__atomic_load_n(&zornErrorState468, __ATOMIC_ACQUIRE) != 2) return false;
++    *error = zornError468;
++    return true;
++}
++
+ extern "C" void zorn26_screen_probe_snapshot448(unsigned *opener, unsigned *application, unsigned *result)
+ {
+     *result = __atomic_load_n(&zornLaunchResult448, __ATOMIC_ACQUIRE);
+diff --git a/ZornUfsOwner26.cpp b/ZornUfsOwner26.cpp
+index bc44841..9ecb515 100644
+--- a/ZornUfsOwner26.cpp
++++ b/ZornUfsOwner26.cpp
+@@ -1268,6 +1268,15 @@ static unsigned zorn_gpu_progress_next201(void *cookie,char *line,unsigned cap,u
+         opener, application, result448, zorn26_screen_display_stage449());
+     if (launcherBytes > 0 && unsigned(launcherBytes) < sizeof(launcher))
+         size = ZornQueueAdmission397::append(line, cap, size, launcher, unsigned(launcherBytes));
++    if (result448 == 36 || result448 == 37) {
++        ZornScreenError468 detail{};
++        if (zorn26_screen_probe_error_snapshot468(&detail)) {
++            char summary[ZornScreenErrorBytes468 + sizeof(",fbr468=")];
++            const int n = snprintf(summary, sizeof(summary), ",fbr468=%s", detail.text);
++            if (n > 0 && unsigned(n) < sizeof(summary))
++                size = ZornQueueAdmission397::append(line, cap, size, summary, unsigned(n));
++        }
++    }
+     if (state == 5) {
+         char summary[112];
+         const auto &board = p->boardStartup;

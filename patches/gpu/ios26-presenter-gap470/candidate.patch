@@ -1,0 +1,218 @@
+--- a/ZornScaledStageTrace408.h
++++ b/ZornScaledStageTrace408.h
+@@ -29,6 +29,48 @@
+     }
+ };
+ 
++enum GapPart : unsigned { QueueSleep, GpuProgressSleep, WriterProgressSleep, ClearKept, GapParts };
++
++struct GapPending {
++    uint64_t previousDoneUs = 0;
++    uint64_t partUs[GapParts]{};
++
++    void measure(GapPart part, uint64_t beganUs, uint64_t endedUs)
++    {
++        if (beganUs >= previousDoneUs && endedUs >= beganUs)
++            partUs[part] += endedUs - beganUs;
++    }
++};
++
++// Measures disjoint work on the presenter thread between confirmed transfers.
++// Excludes time before the first and after the last completed transfer.
++struct GapTiming {
++    uint32_t count = 0, totalUs = 0, maxUs = 0;
++    uint32_t partUs[GapParts]{};
++    bool invalid = false;
++
++    void note(GapPending &pending, bool first, uint64_t drawUs, uint64_t doneUs)
++    {
++        if (!first && !invalid) {
++            uint64_t sum = 0;
++            for (auto part : pending.partUs) sum += part;
++            if (!pending.previousDoneUs || drawUs < pending.previousDoneUs ||
++                drawUs >= doneUs || doneUs >= 300000000 ||
++                sum > drawUs - pending.previousDoneUs) {
++                invalid = true;
++            } else {
++                const auto gap = uint32_t(drawUs - pending.previousDoneUs);
++                ++count;
++                totalUs += gap;
++                if (gap > maxUs) maxUs = gap;
++                for (unsigned i = 0; i < GapParts; ++i)
++                    partUs[i] += uint32_t(pending.partUs[i]);
++            }
++        }
++        pending = {doneUs, {}};
++    }
++};
++
+ // One writer owns the live counters. They become immutable before CDC
+ // acquires the sustained-session publication flag.
+ struct Summary {
+@@ -37,6 +79,7 @@
+     uint64_t bytes = 0;
+     uint64_t copyUs = 0, maxCopyUs = 0, stagedDrawUs = 0, directDrawUs = 0;
+     TransferTiming transferTiming;
++    GapTiming gapTiming;
+ 
+     void noteCopy(uint32_t size, uint64_t elapsed)
+     {
+--- a/MiniIOMobileFramebuffer.cpp
++++ b/MiniIOMobileFramebuffer.cpp
+@@ -441,6 +441,7 @@
+     ZornGopLiveSession348::Session *fZornLiveScanout348 = nullptr; // Guarded by fLock.
+     uint8_t *fZornScaledStage407 = nullptr; // Presenter-owned scratch, published under fLock.
+     ZornScaledStageTrace408::Summary fZornScaledStageTrace408; // Guarded by fLock.
++    ZornScaledStageTrace408::GapPending fZornGap470; // Presenter thread only.
+     ZornGopWriterReservation350::Reservation fZornWriterRequest350;
+     ZornPresentWake384::Event fZornWriterProgress395;
+     void signalWriterProgress395();
+@@ -2375,7 +2376,14 @@
+ 	for (;;) {
+ 		IOLockLock(fSwapLock);
+ 		while (fSwapsWaiting == 0) {
++#if defined(ZORN_IOS26)
++            const auto began = fZornGap470.previousDoneUs ? mach_absolute_time() : 0;
++#endif
+ 			IOLockSleep(fSwapLock, fSwap, THREAD_UNINT);
++#if defined(ZORN_IOS26)
++            if (began) fZornGap470.measure(ZornScaledStageTrace408::QueueSleep,
++                zornDisplayUptimeUs348(began), zornDisplayUptimeUs348(mach_absolute_time()));
++#endif
+ 		}
+ 		memcpy(swap, fSwap[fSwapFirst], SWAP_SIZE);
+ 		memcpy(surfaces, fSwapSurfaces[fSwapFirst], sizeof(surfaces));
+@@ -2521,8 +2529,12 @@
+ #endif
+         if (!completed) {
+ #if defined(ZORN_IOS26)
++            const auto began = fZornGap470.previousDoneUs ? mach_absolute_time() : 0;
+             if (outcome298.waitingOnProducer) zorn_gen7_present_wait_progress384(progressEpoch);
+             else waitForWriterProgress395(writerEpoch);
++            if (began) fZornGap470.measure(outcome298.waitingOnProducer ?
++                ZornScaledStageTrace408::GpuProgressSleep : ZornScaledStageTrace408::WriterProgressSleep,
++                zornDisplayUptimeUs348(began), zornDisplayUptimeUs348(mach_absolute_time()));
+ #else
+             IOSleep(1);
+ #endif
+@@ -2537,7 +2549,14 @@
+ 				MiniIOSurfaceDrop(surfaces[layer]);
+ 			}
+ 		}
++#if defined(ZORN_IOS26)
++        const auto clearBegan = fZornGap470.previousDoneUs ? mach_absolute_time() : 0;
++#endif
+ 		MiniIOSurfaceClearKept();               /* (the next frame is some milliseconds away) */
++#if defined(ZORN_IOS26)
++        if (clearBegan) fZornGap470.measure(ZornScaledStageTrace408::ClearKept,
++            zornDisplayUptimeUs348(clearBegan), zornDisplayUptimeUs348(mach_absolute_time()));
++#endif
+ 	}
+ #if defined(ZORN_IOS26)
+     if (stage) {
+@@ -2680,7 +2699,10 @@
+     auto *live = fZornLiveScanout348;
+     // Ordinary drawing retains the immediate queue handoff. With live
+     // scanout, the queue head stays pinned through the bounded transfer.
+-    if (!live) retireQueueHead();
++    if (!live) {
++        fZornGap470 = {};
++        retireQueueHead();
++    }
+ #else
+     retireQueueHead();
+     IOLockLock(fLock);
+@@ -2880,7 +2902,10 @@
+         if (wrotePixels) {
+             fZornScaledStageTrace408.noteCompletion(stagedFrame, zornDisplayUptimeUs348(drawn - drawStarted));
+             const auto &shown = live->buffers.shown();
+-            fZornScaledStageTrace408.transferTiming.note(shown.queued, zornDisplayUptimeUs348(drawStarted),
++            const auto drawUs = zornDisplayUptimeUs348(drawStarted);
++            fZornScaledStageTrace408.gapTiming.note(fZornGap470, live->sustained.completed == 1,
++                                                  drawUs, shown.completed);
++            fZornScaledStageTrace408.transferTiming.note(shown.queued, drawUs,
+                                                        shown.ready, shown.programmed, shown.completed);
+             auto &rgb = zornRgbActive453;
+             ++rgb.sampled;
+--- a/ZornUfsOwner26.cpp
++++ b/ZornUfsOwner26.cpp
+@@ -1302,16 +1302,9 @@
+                                   touch[0], touch[1], touch[2], touch[3], touch[4], touch[5], touch[6]);
+         if (count > 0 && unsigned(count) < sizeof(touchSummary)) touchBytes = unsigned(count);
+     }
+-    // Preserve the existing journal, including the touch summary, when a
+-    // full display timing fragment cannot fit in this CDC progress frame.
+-    size = Display::append(line, cap, size, displaySummary, displayBytes, touchSummary, touchBytes,
+-        [&](unsigned limit) {
+-            return zorn_journal_append248(line, limit, size, journalCursor248,
+-                                          zorn26_journal_snapshot248, zorn26_base64_encode);
+-        });
+     namespace Queue = ZornQueueAdmission397;
+-    char sustainedSummary[100], stageSummary[160], lossSummary[75], rgbSummary[54], timingSummary[128];
+-    unsigned sustainedBytes = 0, stageBytes = 0, lossBytes = 0, rgbBytes = 0, timingBytes = 0;
++    char sustainedSummary[100], stageSummary[160], lossSummary[75], rgbSummary[54], timingSummary[128], gapSummary[95];
++    unsigned sustainedBytes = 0, stageBytes = 0, lossBytes = 0, rgbBytes = 0, timingBytes = 0, gapBytes = 0;
+     ZornSustainedScanout400::Summary sustained{};
+     if (size && zorn26_sustained_scanout_snapshot400(sustained)) {
+         const int n = snprintf(sustainedSummary, sizeof(sustainedSummary), ",ls400=%x/%x/%x/%x/%x/%x/%x/%x/%x/%x",
+@@ -1337,6 +1330,15 @@
+                 stage.bytes, stage.copyUs, stage.maxCopyUs, stage.stagedDrawUs, stage.directDrawUs);
+             if (count > 0 && unsigned(count) < sizeof(stageSummary))
+                 stageBytes = unsigned(count);
++            const auto &gap = stage.gapTiming;
++            if (!gap.invalid && gap.count && gap.count + 1 == sustained.completed) {
++                const int length = snprintf(gapSummary, sizeof(gapSummary), ",pg470=%x/%x/%x/%x/%x/%x/%x/%x",
++                    stage.startUs, gap.count, gap.totalUs, gap.maxUs,
++                    gap.partUs[ZornScaledStageTrace408::QueueSleep], gap.partUs[ZornScaledStageTrace408::GpuProgressSleep],
++                    gap.partUs[ZornScaledStageTrace408::WriterProgressSleep], gap.partUs[ZornScaledStageTrace408::ClearKept]);
++                if (length > 0 && unsigned(length) < sizeof(gapSummary))
++                    gapBytes = unsigned(length);
++            }
+             const auto &timing = stage.transferTiming;
+             if (timing.count && timing.count == sustained.completed) {
+                 const int length = snprintf(timingSummary, sizeof(timingSummary),
+@@ -1358,10 +1360,24 @@
+                 lossBytes = unsigned(count);
+         }
+     }
++    // Keep the joint session/timing records even when the optional journal
++    // would have used their space. The fallback retains the original wire.
++    const unsigned reports = sustainedBytes + stageBytes + lossBytes + rgbBytes + timingBytes + gapBytes;
++    const unsigned journalCap = gapBytes && size < cap && reports < cap - size ? cap - reports : cap;
++    const auto appendDisplay = [&](unsigned limit) {
++        return Display::append(line, limit, size, displaySummary, displayBytes, touchSummary, touchBytes,
++            [&](unsigned journalLimit) {
++                return zorn_journal_append248(line, journalLimit, size, journalCursor248,
++                                              zorn26_journal_snapshot248, zorn26_base64_encode);
++            });
++    };
++    unsigned reportedSize = appendDisplay(journalCap);
++    if (!reportedSize && journalCap < cap) reportedSize = appendDisplay(cap);
++    size = reportedSize;
+     // Reserve the sustained summary and any loss reason before the optional
+     // stage breakdown and per-frame admission trace. Keep the wire field order.
+     unsigned remaining = size < cap ? cap - size - 1 : 0;
+-    if (sustainedBytes > remaining) sustainedBytes = lossBytes = stageBytes = rgbBytes = timingBytes = 0;
++    if (sustainedBytes > remaining) sustainedBytes = lossBytes = stageBytes = rgbBytes = timingBytes = gapBytes = 0;
+     remaining -= sustainedBytes;
+     if (lossBytes > remaining) lossBytes = 0;
+     remaining -= lossBytes;
+@@ -1370,7 +1386,9 @@
+     if (stageBytes > remaining) stageBytes = 0;
+     remaining -= stageBytes;
+     if (timingBytes > remaining) timingBytes = 0;
+-    const unsigned queueCap = cap - sustainedBytes - lossBytes - stageBytes - rgbBytes - timingBytes;
++    remaining -= timingBytes;
++    if (gapBytes > remaining) gapBytes = 0;
++    const unsigned queueCap = cap - sustainedBytes - lossBytes - stageBytes - rgbBytes - timingBytes - gapBytes;
+     // The original formatter appends display then touch immediately before
+     // CRLF. Match the exact bytes so the companion cannot outlive its DSI field.
+     if (displayBytes && size >= 2 + displayBytes + touchBytes &&
+@@ -1388,6 +1406,7 @@
+     size = Queue::append(line, cap, size, lossSummary, lossBytes);
+     size = Queue::append(line, cap, size, rgbSummary, rgbBytes);
+     size = Queue::append(line, cap, size, timingSummary, timingBytes);
++    size = Queue::append(line, cap, size, gapSummary, gapBytes);
+     if(size){p->emittedPoint=point;zornCallbackEmitted222=callbackPoint;}
+     return size;
+ }

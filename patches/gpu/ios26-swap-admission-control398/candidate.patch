@@ -1,0 +1,19 @@
+--- a/MiniIOMobileFramebuffer.cpp
++++ b/MiniIOMobileFramebuffer.cpp
+@@ -1803,15 +1803,7 @@
+ #if defined(ZORN_IOS26)
+ void IOMobileFramebuffer::admitDsiSuccessor396()
+ {
+-    // The hardware is waiting for completion of the queue head's flush.
+-    // Keep that head pinned and use only the otherwise idle second slot.
+-    if (swapQueue() >= SWAP_QUEUE) return;
+-    IOLockLock(fSwapLock);
+-    if (!fZornPresenterStopped && !fZornDsiPending396) {
+-        fZornDsiPending396 = true;
+-        IOLockWakeup(fSwapLock, &fSwapsWaiting, true);
+-    }
+-    IOLockUnlock(fSwapLock);
++    // Paired control. Keep the same flush callback and queue timing recorder.
+ }
+ #endif
+ 

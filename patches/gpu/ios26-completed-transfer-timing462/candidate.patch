@@ -1,0 +1,120 @@
+diff --git a/MiniIOMobileFramebuffer.cpp b/MiniIOMobileFramebuffer.cpp
+index 13ebb1a..371e835 100644
+--- a/MiniIOMobileFramebuffer.cpp
++++ b/MiniIOMobileFramebuffer.cpp
+@@ -2879,10 +2879,13 @@ IOMobileFramebuffer::show(const uint8_t *swap, MiniIOSurface **surfaces, const Z
+             [](void *context) { static_cast<IOMobileFramebuffer *>(context)->admitDsiSuccessor396(); }, this);
+         if (wrotePixels) {
+             fZornScaledStageTrace408.noteCompletion(stagedFrame, zornDisplayUptimeUs348(drawn - drawStarted));
++            const auto &shown = live->buffers.shown();
++            fZornScaledStageTrace408.transferTiming.note(shown.queued, zornDisplayUptimeUs348(drawStarted),
++                                                       shown.ready, shown.programmed, shown.completed);
+             auto &rgb = zornRgbActive453;
+             ++rgb.sampled;
+             if (visibleRgb != readyRgb) {
+-                const auto done = uint32_t(live->buffers.shown().completed);
++                const auto done = uint32_t(shown.completed);
+                 if (!rgb.changed) rgb.firstChangedUs = done;
+                 rgb.lastChangedUs = done;
+                 ++rgb.changed;
+diff --git a/ZornUfsOwner26.cpp b/ZornUfsOwner26.cpp
+index 50e544e..64a5111 100644
+--- a/ZornUfsOwner26.cpp
++++ b/ZornUfsOwner26.cpp
+@@ -1301,8 +1301,8 @@ static unsigned zorn_gpu_progress_next201(void *cookie,char *line,unsigned cap,u
+                                           zorn26_journal_snapshot248, zorn26_base64_encode);
+         });
+     namespace Queue = ZornQueueAdmission397;
+-    char sustainedSummary[100], stageSummary[160], lossSummary[75], rgbSummary[54];
+-    unsigned sustainedBytes = 0, stageBytes = 0, lossBytes = 0, rgbBytes = 0;
++    char sustainedSummary[100], stageSummary[160], lossSummary[75], rgbSummary[54], timingSummary[128];
++    unsigned sustainedBytes = 0, stageBytes = 0, lossBytes = 0, rgbBytes = 0, timingBytes = 0;
+     ZornSustainedScanout400::Summary sustained{};
+     if (size && zorn26_sustained_scanout_snapshot400(sustained)) {
+         const int n = snprintf(sustainedSummary, sizeof(sustainedSummary), ",ls400=%x/%x/%x/%x/%x/%x/%x/%x/%x/%x",
+@@ -1328,6 +1328,16 @@ static unsigned zorn_gpu_progress_next201(void *cookie,char *line,unsigned cap,u
+                 stage.bytes, stage.copyUs, stage.maxCopyUs, stage.stagedDrawUs, stage.directDrawUs);
+             if (count > 0 && unsigned(count) < sizeof(stageSummary))
+                 stageBytes = unsigned(count);
++            const auto &timing = stage.transferTiming;
++            if (timing.count && timing.count == sustained.completed) {
++                const int length = snprintf(timingSummary, sizeof(timingSummary),
++                    ",tm462=%x/%x/%llx/%llx/%llx/%llx/%llx/%llx",
++                    stage.startUs, timing.count, timing.queueToDrawUs, timing.readyToProgramUs,
++                    timing.programToDoneUs, timing.maxQueueToDrawUs, timing.maxReadyToProgramUs,
++                    timing.maxProgramToDoneUs);
++                if (length > 0 && unsigned(length) < sizeof(timingSummary))
++                    timingBytes = unsigned(length);
++            }
+         }
+
+         uint32_t loss[7]{};
+@@ -1342,14 +1352,16 @@ static unsigned zorn_gpu_progress_next201(void *cookie,char *line,unsigned cap,u
+     // Reserve the sustained summary and any loss reason before the optional
+     // stage breakdown and per-frame admission trace. Keep the wire field order.
+     unsigned remaining = size < cap ? cap - size - 1 : 0;
+-    if (sustainedBytes > remaining) sustainedBytes = lossBytes = stageBytes = rgbBytes = 0;
++    if (sustainedBytes > remaining) sustainedBytes = lossBytes = stageBytes = rgbBytes = timingBytes = 0;
+     remaining -= sustainedBytes;
+     if (lossBytes > remaining) lossBytes = 0;
+     remaining -= lossBytes;
+     if (rgbBytes > remaining) rgbBytes = 0;
+     remaining -= rgbBytes;
+     if (stageBytes > remaining) stageBytes = 0;
+-    const unsigned queueCap = cap - sustainedBytes - lossBytes - stageBytes - rgbBytes;
++    remaining -= stageBytes;
++    if (timingBytes > remaining) timingBytes = 0;
++    const unsigned queueCap = cap - sustainedBytes - lossBytes - stageBytes - rgbBytes - timingBytes;
+     // The original formatter appends display then touch immediately before
+     // CRLF. Match the exact bytes so the companion cannot outlive its DSI field.
+     if (displayBytes && size >= 2 + displayBytes + touchBytes &&
+@@ -1366,6 +1378,7 @@ static unsigned zorn_gpu_progress_next201(void *cookie,char *line,unsigned cap,u
+     size = Queue::append(line, cap, size, stageSummary, stageBytes);
+     size = Queue::append(line, cap, size, lossSummary, lossBytes);
+     size = Queue::append(line, cap, size, rgbSummary, rgbBytes);
++    size = Queue::append(line, cap, size, timingSummary, timingBytes);
+     if(size){p->emittedPoint=point;zornCallbackEmitted222=callbackPoint;}
+     return size;
+ }
+diff --git a/ZornScaledStageTrace408.h b/ZornScaledStageTrace408.h
+index 8811300..22f643f 100644
+--- a/ZornScaledStageTrace408.h
++++ b/ZornScaledStageTrace408.h
+@@ -6,6 +6,29 @@
+ namespace ZornScaledStageTrace408 {
+ constexpr uint32_t Capacity = 12u * 1024 * 1024;
+
++// Completed frames only. All timestamps are in the display uptime domain.
++struct TransferTiming {
++    uint32_t count = 0;
++    uint64_t queueToDrawUs = 0, readyToProgramUs = 0, programToDoneUs = 0;
++    uint64_t maxQueueToDrawUs = 0, maxReadyToProgramUs = 0, maxProgramToDoneUs = 0;
++
++    void note(uint64_t queued, uint64_t draw, uint64_t ready, uint64_t programmed, uint64_t done)
++    {
++        if (!queued || queued > draw || draw > ready || ready > programmed || programmed >= done)
++            return;
++        const auto queueWait = draw - queued;
++        const auto armWait = programmed - ready;
++        const auto scanoutWait = done - programmed;
++        ++count;
++        queueToDrawUs += queueWait;
++        readyToProgramUs += armWait;
++        programToDoneUs += scanoutWait;
++        if (queueWait > maxQueueToDrawUs) maxQueueToDrawUs = queueWait;
++        if (armWait > maxReadyToProgramUs) maxReadyToProgramUs = armWait;
++        if (scanoutWait > maxProgramToDoneUs) maxProgramToDoneUs = scanoutWait;
++    }
++};
++
+ // One writer owns the live counters. They become immutable before CDC
+ // acquires the sustained-session publication flag.
+ struct Summary {
+@@ -13,6 +36,7 @@ struct Summary {
+     uint32_t copied = 0, stagedCompleted = 0;
+     uint64_t bytes = 0;
+     uint64_t copyUs = 0, maxCopyUs = 0, stagedDrawUs = 0, directDrawUs = 0;
++    TransferTiming transferTiming;
+
+     void noteCopy(uint32_t size, uint64_t elapsed)
+     {

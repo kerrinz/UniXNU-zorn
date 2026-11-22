@@ -1,0 +1,56 @@
+--- a/ZornPlatformTrial26.c
++++ b/ZornPlatformTrial26.c
+@@ -8,8 +8,6 @@
+ #include <string.h>
+ extern void IOSleep(unsigned int);
+ static unsigned attempted;
+-static uint64_t finish_counter;
+-static uint64_t pet_interval;
+ struct RawSmc {uint64_t status,flags,elapsed;};
+ // Exact K80 Gunyah watchdog register ABI from retained ZornWatchdog.h and
+ // drivers/virt/gunyah/gh_virt_wdt.c. No guessed watchdog MMIO or fake result.
+@@ -71,35 +69,21 @@
+ static void deadline_worker(void *context,wait_result_t result)
+ {
+     (void)context;(void)result;
+-    uint64_t now=__builtin_arm_rsr64("CNTPCT_EL0");
+-    uint64_t next_pet=pet_interval && now<finish_counter && finish_counter-now>pet_interval?
+-        now+pet_interval:finish_counter;
+-    while(__builtin_arm_rsr64("CNTPCT_EL0")<finish_counter){
+-        now=__builtin_arm_rsr64("CNTPCT_EL0");
+-        if(pet_interval && now>=next_pet){
+-            // Same retained K80 PET ABI as the original bounded17 GUI loop.
+-            // A real error exits immediately; never synthesize status/retry.
+-            if(now>=finish_counter || wdt(0x86000007u,0,0).status)
+-                zorn26_reset_prearmed_recovery();
+-            now=__builtin_arm_rsr64("CNTPCT_EL0");
+-            if(now>=finish_counter)break;
+-            next_pet=finish_counter-now>pet_interval?now+pet_interval:finish_counter;
+-        }
+-        IOSleep(10);
++    // Attended image only. A healthy worker services the hardware watchdog;
++    // a stopped worker, rejected pet, panic, or TSENS fault retains Recovery.
++    for (;;) {
++        IOSleep(10000);
++        if (wdt(0x86000007u,0,0).status) zorn26_reset_prearmed_recovery();
+     }
+-    zorn26_reset_prearmed_recovery();
+ }
+ bool zorn26_platform_trial_start(void)
+ {
+     if(!zorn26_platform_trial_admit())return false;unsigned expected=0;
+     if(!__atomic_compare_exchange_n(&attempted,&expected,1u,false,__ATOMIC_ACQ_REL,__ATOMIC_ACQUIRE))return false;
+-    int seconds=0;PE_parse_boot_argn("zorn26_trial_seconds",&seconds,sizeof(seconds));
+-    int disk=0;PE_parse_boot_argn("zorn26_installed_root_trial",&disk,sizeof(disk));
+-    const uint64_t hz=__builtin_arm_rsr64("CNTFRQ_EL0"),now=__builtin_arm_rsr64("CNTPCT_EL0");
+-    if(hz<1000000 || hz>1000000000 || (uint64_t)seconds>(UINT64_MAX-now)/hz)return false;
+-    finish_counter=now+hz*(unsigned)seconds;
+-    pet_interval=disk?hz*10u:0;
+-    zorn26_platform_terminal_init(finish_counter);
++    int disk = 0;
++    if (!PE_parse_boot_argn("zorn26_installed_root_trial",&disk,sizeof(disk)) || disk != 1)
++        return false;
++    zorn26_platform_terminal_init(0);
+     // Original normal WDT1 initialization sequence,once. Every failure exits
+     // through the already-prearmed Recovery destination;there is no SMC retry
+     // or invented backend ACK. Original45s bark/55s bite remain unchanged.

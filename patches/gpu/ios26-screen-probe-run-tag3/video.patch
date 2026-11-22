@@ -1,0 +1,43 @@
+--- a/inspect-ios26-screen-probe.py
++++ b/inspect-ios26-screen-probe.py
+@@ -55,6 +55,8 @@
+ 
+ 
+ def read_ids(stream, timestamps):
++    # v3 reserves codes 2048..3071 for three 10-bit pieces in one warmup frame.
++    run_tags = Counter()
+     first = last = first_id = previous = None
+     counts = Counter(dict(invalid=0, disagree=0, warmup=0, end=0, repeated=0, order_violations=0))
+     transitions = 0
+@@ -67,12 +69,18 @@
+         markers = [decode_band(gray, y) for y in BAND_CENTERS]
+         if None in markers:
+             counts['invalid'] += 1
++        elif all(2048 <= marker < 3072 for marker in markers):
++            counts['warmup'] += 1
++            if first is not None or end_seen:
++                counts['order_violations'] += 1
++            else:
++                warmup_seen = True
++                tag = sum((marker - 2048) << (band * 10) for band, marker in enumerate(markers))
++                run_tags[f'{tag:08x}'] += 1
+         elif len(set(markers)) != 1:
+             counts['disagree'] += 1
+-        elif markers[0] == WARMUP:
+-            counts['warmup'] += 1
+-            warmup_seen |= first is None
+-            counts['order_violations'] += first is not None or end_seen
++        elif markers[0] == WARMUP or 2048 <= markers[0] < END:
++            counts['invalid'] += 1
+         elif markers[0] == END:
+             counts['end'] += 1
+             end_seen |= first is not None
+@@ -96,7 +104,7 @@
+     elapsed = float(last - first) if first is not None else 0
+     return dict(visible_distinct_matched_ids=len(seen), monotonic_advance_events=transitions,
+                 first_frame_id=first_id, last_frame_id=previous,
+-                warmup_before_measured=warmup_seen, end_after_measured=end_seen,
++                warmup_before_measured=warmup_seen, end_after_measured=end_seen, run_tags=dict(run_tags),
+                 first_measured_video_pts_seconds=float(first) if first is not None else None,
+                 last_measured_video_pts_seconds=float(last) if last is not None else None,
+                 observed_id_transitions_per_second=(transitions / elapsed if elapsed and

@@ -1,0 +1,46 @@
+--- a/MiniIOMobileFramebuffer.cpp
++++ b/MiniIOMobileFramebuffer.cpp
+@@ -1392,17 +1392,6 @@
+ }
+ 
+ static inline void
+-copyLogicalRow481(const uint8_t *src, uint32_t *target, uint32_t count)
+-{
+-    auto *out = static_cast<volatile uint32_t *>(target);
+-    for (uint32_t pixel = 0; pixel < count; ++pixel) {
+-        uint32_t value;
+-        __builtin_memcpy(&value, src + size_t(pixel) * sizeof(value), sizeof(value));
+-        out[pixel] = value;
+-    }
+-}
+-
+-static inline void
+ copyFilteredRow(const uint32_t *from, uint32_t *out, uint32_t n)
+ {
+     // The target may use a Device or write-combining alias. Issue only
+@@ -1418,6 +1407,25 @@
+         *reinterpret_cast<volatile uint64_t *>(out + i) = pair;
+     }
+     if (i < n) static_cast<volatile uint32_t *>(out)[i] = from[i];
++}
++
++static inline void
++copyLogicalRow481(const uint8_t *src, uint32_t *target, uint32_t count)
++{
++    // The shared pair copy peels a 4-byte destination head when needed.
++    // Equal 8-byte phase also aligns each source pair after that head.
++    const auto sourceAddress = reinterpret_cast<uintptr_t>(src);
++    const auto targetAddress = reinterpret_cast<uintptr_t>(target);
++    if ((sourceAddress & 7) == (targetAddress & 7)) {
++        copyFilteredRow(reinterpret_cast<const uint32_t *>(src), target, count);
++        return;
++    }
++    auto *out = static_cast<volatile uint32_t *>(target);
++    for (uint32_t pixel = 0; pixel < count; ++pixel) {
++        uint32_t value;
++        __builtin_memcpy(&value, src + size_t(pixel) * sizeof(value), sizeof(value));
++        out[pixel] = value;
++    }
+ }
+ 
+ static inline void

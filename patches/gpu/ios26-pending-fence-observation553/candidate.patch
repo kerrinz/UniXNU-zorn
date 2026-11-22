@@ -1,0 +1,140 @@
+--- a/ZornGen7HostRing26.cpp
++++ b/ZornGen7HostRing26.cpp
+@@ -77,6 +77,48 @@
+ }
+ // Registry lock protects the pending sample. Only a retry by the same
+ // presenter for the same producer closes it. CDC reads the totals atomically.
++// A pending observation belongs to one serialized presenter attempt. Only
++// the existing app wait reader can acknowledge it, after reading CP memory.
++struct PendingFence553 {
++    enum Group : unsigned { Covered, ObservedBehind, Unsampled, Groups };
++    static constexpr uint64_t Behind = UINT64_C(1) << 63;
++    uint64_t active = 0;
++    uint32_t serial = 0, appCompleted = 0;
++    bool covered = false;
++    uint64_t elapsed[Groups]{};
++    uint32_t counts[Groups]{};
++
++    void arm(uint32_t tail, uint32_t completed) {
++        covered = tail && (completed == tail ||
++            __atomic_load_n(&appCompleted, __ATOMIC_RELAXED) == tail);
++        if (!covered && tail && serial < 0x7fffffffu) {
++            const uint64_t token = (uint64_t(++serial) << 32) | tail;
++            __atomic_store_n(&active, token, __ATOMIC_RELEASE);
++        }
++    }
++    uint64_t beforeRead() const { return __atomic_load_n(&active, __ATOMIC_ACQUIRE); }
++    void afterRead(uint64_t token, uint32_t target, uint32_t value) {
++        if (value == target && target) {
++            auto old = __atomic_load_n(&appCompleted, __ATOMIC_RELAXED);
++            while (old < value && !__atomic_compare_exchange_n(&appCompleted, &old,
++                value, false, __ATOMIC_RELAXED, __ATOMIC_RELAXED)) {}
++        }
++        if (token && !(token & Behind) && value < uint32_t(token)) {
++            const uint64_t marked = token | Behind;
++            __atomic_compare_exchange_n(&active, &token, marked, false, __ATOMIC_ACQ_REL, __ATOMIC_RELAXED);
++        }
++    }
++    void finish(bool matched, uint64_t duration) {
++        const auto token = __atomic_exchange_n(&active, UINT64_C(0), __ATOMIC_ACQ_REL);
++        if (matched) {
++            const Group group = covered ? Covered : (token & Behind) ? ObservedBehind : Unsampled;
++            __atomic_fetch_add(&elapsed[group], duration, __ATOMIC_RELAXED);
++            __atomic_fetch_add(&counts[group], 1u, __ATOMIC_RELAXED);
++        }
++        covered = false;
++    }
++};
++PendingFence553 pendingFence553;
+ struct PresentationRetry552 {
+     thread_t thread = THREAD_NULL;
+     uint32_t producer = 0;
+@@ -93,12 +135,15 @@
+     }
+     void retry(uint32_t fence) {
+         if (thread == THREAD_NULL) return;
+-        if (thread == current_thread() && producer == fence) {
++        const bool matched = thread == current_thread() && producer == fence;
++        uint64_t duration = 0;
++        if (matched) {
+             uint64_t now;
+             clock_get_uptime(&now);
+-            if (now >= start)
+-                __atomic_fetch_add(&ticks[unsigned(reason)], now - start, __ATOMIC_RELAXED);
++            if (now >= start) duration = now - start;
++            __atomic_fetch_add(&ticks[unsigned(reason)], duration, __ATOMIC_RELAXED);
+         }
++        if (reason == PresentWait550::Submission) pendingFence553.finish(matched, duration);
+         thread = THREAD_NULL;
+     }
+ };
+@@ -2407,6 +2452,7 @@
+             s.presentationWaitingForApp472 = true;
+             presentationRetry552.refused(PresentWait550::CpuState, producer);
+         } else {
++            pendingFence553.arm(s.native.lastSubmitted(), s.native.completedFence());
+             presentationRetry552.refused(PresentWait550::Submission, producer);
+         }
+         return refuse(0);
+@@ -2470,9 +2516,12 @@
+         return ZornWaitPreflight299::WaitIrq;
+     };
+     auto readHwFence=[&]()->uint32_t{
++        const uint64_t token = pendingFence553.beforeRead();
+         __asm__ volatile("dc civac, %0\n\tdsb sy" : : "r"(fenceLine) : "memory");
+         const auto *words=static_cast<const uint32_t *>(fenceLine);
+-        return __atomic_load_n(&words[1],__ATOMIC_ACQUIRE);
++        const uint32_t value = __atomic_load_n(&words[1],__ATOMIC_ACQUIRE);
++        pendingFence553.afterRead(token, uint32_t(fence), value);
++        return value;
+     };
+     auto isStopped=[&]()->bool{
+         return __atomic_load_n(&s.stopped,__ATOMIC_ACQUIRE)!=0 || s.irq.halted() || s.gmu.halted() || s.domain.faulted();
+@@ -2518,6 +2567,15 @@
+         out[i] = uint32_t(ns/1000);
+     }
+ }
++extern "C" void zorn26_pending_observations553(uint32_t (&out)[6])
++{
++    for (unsigned i=0; i<PendingFence553::Groups; ++i) {
++        uint64_t ns;
++        absolutetime_to_nanoseconds(__atomic_load_n(&pendingFence553.elapsed[i], __ATOMIC_RELAXED), &ns);
++        out[i] = uint32_t(ns/1000);
++        out[i+3] = __atomic_load_n(&pendingFence553.counts[i], __ATOMIC_RELAXED);
++    }
++}
+ extern "C" void zorn26_present_wait_counts550(uint32_t (&out)[6])
+ {
+     static_assert(sizeof(out) == sizeof(presentWaitCounts550));
+--- a/ZornUfsOwner26.cpp
++++ b/ZornUfsOwner26.cpp
+@@ -1182,7 +1182,9 @@
+ extern "C" void zorn26_present_wait_counts550(uint32_t (&)[6]);
+ extern "C" uint32_t zorn26_extra_retirements551(void);
+ extern "C" void zorn26_present_retry_us552(uint32_t (&)[5]);
++extern "C" void zorn26_pending_observations553(uint32_t (&)[6]);
+ struct OrdinaryCostWindow549 {
++    uint32_t observations[2][6]{};
+     uint32_t retryUs[2][5]{};
+     uint32_t extraRetired[2]{};
+     uint32_t waits[2][6]{};
+@@ -1196,6 +1198,7 @@
+         if (count && (current[2] < rows[0][2] ||
+             current[2] - rows[0][2] < 8000 || current[1] <= rows[0][1])) return;
+         zorn26_present_wait_counts550(waits[count]);
++        zorn26_pending_observations553(observations[count]);
+         zorn26_present_retry_us552(retryUs[count]);
+         extraRetired[count] = zorn26_extra_retirements551();
+         memcpy(rows[count++], current, sizeof(current));
+@@ -1658,6 +1661,11 @@
+         zorn26_base64_encode(retry+7, reinterpret_cast<const uint8_t *>(ordinaryCost549.retryUs),
+                              sizeof(ordinaryCost549.retryUs));
+         size = Queue::append(line, cap, size, retry, sizeof(retry)-1);
++        constexpr unsigned sampleBytes = 4*((sizeof(ordinaryCost549.observations)+2)/3);
++        char sample[7+sampleBytes+1] = ",fo553=";
++        zorn26_base64_encode(sample+7, reinterpret_cast<const uint8_t *>(ordinaryCost549.observations),
++                             sizeof(ordinaryCost549.observations));
++        size = Queue::append(line, cap, size, sample, sizeof(sample)-1);
+     }
+     return size;
+ }

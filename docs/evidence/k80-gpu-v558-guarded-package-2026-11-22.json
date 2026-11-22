@@ -1,0 +1,125 @@
+{
+  "boot_tag": "625f6488903c4f12a869dcad00764221",
+  "boot": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/v558-guarded-vd50ppfp/boot.img",
+    "bytes": 12226560,
+    "sha256": "f093cae0b1ec78c38f35aa45019d5cd4117f19e5b01968f23a2d86c36f590006"
+  },
+  "ordinary_candidate": {
+    "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/docs/evidence/k80-gpu-v558-packed-bilinear-offline-2026-11-22.json",
+    "bytes": 47458,
+    "sha256": "c7f7b65c534abe508b51bd7194533228b30b71cd0305fbfd8c5bc44b282646b2"
+  },
+  "watchdog_candidate": {
+    "path": "/Volumes/macData/projects/ios-zorn/uefi-zorn/docs/evidence/k80-pre-dxe-watchdog-offline-2026-11-22.json",
+    "bytes": 2117,
+    "sha256": "ba317ca336fe5b0bf4d679de4c3015218cbe24eecfb723e87ddbc1784e979e66"
+  },
+  "FD": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/mailbox-fd556-gb0j2ehp/control-3wdzxcye/FV/FVMAIN_COMPACT.Fv",
+    "bytes": 3145728,
+    "sha256": "1bf94507996700b508474956f5d7f96fa7df764201951b0ce8e5ce8b592a11ab"
+  },
+  "BootShim": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/pre-dxe-watchdog-r2dc2xb5/guarded/shim-scratch/shim.bin",
+    "bytes": 4096,
+    "sha256": "8680fa495665f32e8902aabdcf0f01ff50e11666830f756455170976b834da14"
+  },
+  "FAT": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v558-packed-bilinear-625f6488903c4f12a869dcad00764221/release/ios-26.6.2-23G90/zorn_ios26/payload/payload.img",
+    "bytes": 201326592,
+    "sha256": "322247e405be2fb9d38a77a48e8e7aa2c315fdb51052fef658862eef6587f0fd"
+  },
+  "verified_members": {
+    "EFI/BOOT/BOOTAA64.EFI": "ff9c6d7ed60b8d93976a736422cbfd2a4200f44c9cee0e3cd3a211a7cd19ae49",
+    "EFI/UniXNU/Drivers/DarwinBoot26.efi": "eeaa255a3ca0f5ce8cdf9ca0041e9c72fe814222c792d66912a73cd7b06ec7d0",
+    "EFI/UniXNU/Payloads/kernel.macho": "20e22afc2ac05b9e1a2f97f0492652d5e42132af14ad3fb28ddb367a7dbf042a",
+    "EFI/UniXNU/Payloads/kernel.macho.adt": "f74979bdeb629ef874f6fd6b38a1f266d8274d1affa6545dce20070692bc1014",
+    "EFI/UniXNU/unixnu.toml": "2c63141bf85ed9739b8ca830c78fe536157ab149bf7b00287899bf884695816e"
+  },
+  "root_sha256": "951d3de636fb50a26886ac6b07e24db5bf3da6a0b58be2706542f28339fca301",
+  "pack_command": [
+    "python3",
+    "-B",
+    "/Volumes/macData/projects/ios-zorn/uefi-zorn/scripts/package-zorn-boot.py",
+    "--pre-dxe-watchdog",
+    "--ramdisk",
+    "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v558-packed-bilinear-625f6488903c4f12a869dcad00764221/release/ios-26.6.2-23G90/zorn_ios26/payload/payload.img",
+    "--fd",
+    "/Volumes/macData/projects/ios-zorn/out/zorn/mailbox-fd556-gb0j2ehp/control-3wdzxcye/FV/FVMAIN_COMPACT.Fv",
+    "-o",
+    "/Volumes/macData/projects/ios-zorn/out/zorn/v558-guarded-vd50ppfp/boot.img"
+  ],
+  "device_ready": false,
+  "device_boots": 0,
+  "storage_reference": {
+    "boot_review": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v555-ordinary-frame-scan-c4aa2b9b155044619e89b964c2e8d157/observation-v555/boot-review.json",
+    "sha256": "ba41185f9cd4368a9fc450f091dcd42d0cc872e378341c41abde3041106f49b6",
+    "root_layout": {
+      "serial": "92988a43",
+      "product": "zorn",
+      "slot": "a",
+      "partition": {
+        "name": "unixnu",
+        "linux_by_name": "/dev/block/by-name/unixnu",
+        "type_guid": "0fc63daf-8483-4772-8e79-3d69d8477de4",
+        "unique_guid": "b279731f-ccad-4ef5-a8b7-e7440cd08de3",
+        "first_lba": 47271680,
+        "last_lba": 64048895,
+        "lba_bytes": 4096,
+        "bytes": 68719476736
+      },
+      "protected_iPadOS17": {
+        "format": "SHNGROOT",
+        "image_bytes": 9382658048,
+        "image_sha256": "fd43ee7035ce185ce4215ac93fdc006fd784a54b3b7442e21457c226cbe03093",
+        "runtime_readonly": true
+      },
+      "Data": {
+        "relative_start": 17179869184,
+        "relative_end": 25770070016,
+        "read_only": true
+      },
+      "root26": {
+        "relative_lba": 6291712,
+        "bytes": 34359738368,
+        "read_only": true,
+        "relative_end": 60130590720,
+        "reserved_tail": 8588886016
+      },
+      "native_log": {
+        "absolute_lba": 49563392,
+        "blocks": 1
+      },
+      "Android_userdata_excluded": true,
+      "no_layout_change": true
+    },
+    "root_image": {
+      "image": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v297-glass-material-9c37385967304b6fae92874309c81104/root-candidate/ios26-root-glass-material297.UNSELECTED.hfsx",
+      "bytes": 34359738368,
+      "sha256": "951d3de636fb50a26886ac6b07e24db5bf3da6a0b58be2706542f28339fca301"
+    }
+  },
+  "trial_requirements": {
+    "starting_recovery": "verified TWRP or OrangeFox",
+    "adb_port": 5037,
+    "attempts": 1,
+    "retries": 0,
+    "recovery_check_limit_s": 600,
+    "kernel_trial_s": 300,
+    "firmware_bark_ms": 60000,
+    "firmware_bite_ms": 65000,
+    "kernel_thermal_stop_deci_c": 800,
+    "thermal_sample_deadline_ms": 1000,
+    "expected_evidence": [
+      "tagged serial GPU and Metal results",
+      "fs555 swap, fence, copy and scan observations",
+      "Recovery identity and full protected sample comparison"
+    ],
+    "unverified": [
+      "early secure firmware response and watchdog expiry",
+      "automatic Recovery return for this image",
+      "optical frame identity and sustained UI frame rate"
+    ]
+  }
+}

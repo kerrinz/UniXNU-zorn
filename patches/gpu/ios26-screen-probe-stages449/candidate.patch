@@ -1,0 +1,213 @@
+diff --git a/ZornScreenProbeLaunch448.h b/ZornScreenProbeLaunch448.h
+--- a/ZornScreenProbeLaunch448.h
++++ b/ZornScreenProbeLaunch448.h
+@@ -14,6 +14,20 @@
+     ZornScreenPlanWaiting448 = 8,
+     ZornScreenPlanDelivered448 = 16,
+     ZornScreenPlanCopyFailed448 = 32,
++    ZornScreenSignatureChecking449 = 64,
++    ZornScreenSignaturePassed449 = 128,
++    ZornScreenSignatureFailed449 = 256,
++    ZornScreenThreadReleased449 = 512,
++};
++
++enum ZornScreenDisplayStage449 {
++    ZornScreenDisplayWaiting449 = 1,
++    ZornScreenDisplayReady449,
++    ZornScreenDisplayPlanEligible449,
++    ZornScreenDisplayPlanPublished449,
++    ZornScreenDisplayWindowTimely449,
++    ZornScreenDisplayPublicationLive449,
++    ZornScreenDisplayWindowAdmitted449,
+ };
+ 
+ static inline unsigned zorn_screen_probe_role448(const char *path)
+@@ -55,6 +69,8 @@
+ extern "C" {
+ #endif
+ void zorn26_screen_probe_exec448(unsigned role, uint64_t unique, unsigned event);
++void zorn26_screen_probe_exec_stage449(uint64_t unique, unsigned event);
++unsigned zorn26_screen_display_stage449(void);
+ void zorn26_screen_probe_stderr448(uint64_t unique, unsigned result);
+ bool zorn26_screen_probe_is_opener448(uint64_t unique);
+ void zorn26_screen_probe_snapshot448(unsigned *opener, unsigned *application, unsigned *result);
+diff --git a/ZornScreenProbeState448.inc b/ZornScreenProbeState448.inc
+--- a/ZornScreenProbeState448.inc
++++ b/ZornScreenProbeState448.inc
+@@ -8,6 +8,13 @@
+ };
+ ZornLaunchSlot448 zornLaunchSlots448[2];
+ unsigned zornLaunchResult448;
++unsigned zornScreenDisplayStage449;
++
++void screenDisplayStage449(unsigned stage)
++{
++    // This window is owned by the single board measurement worker.
++    __atomic_store_n(&zornScreenDisplayStage449, stage, __ATOMIC_RELEASE);
++}
+ 
+ bool watched448(const ZornLaunchSlot448 &slot, uint64_t unique)
+ {
+@@ -38,6 +45,21 @@
+         __atomic_fetch_or(&slot.bits, event, __ATOMIC_RELEASE);
+ }
+ 
++extern "C" void zorn26_screen_probe_exec_stage449(uint64_t unique, unsigned event)
++{
++    if (event != ZornScreenSignatureChecking449 && event != ZornScreenSignaturePassed449 &&
++        event != ZornScreenSignatureFailed449 && event != ZornScreenThreadReleased449) return;
++    for (auto &slot : zornLaunchSlots448) {
++        if (watched448(slot, unique))
++            __atomic_fetch_or(&slot.bits, event, __ATOMIC_RELEASE);
++    }
++}
++
++extern "C" unsigned zorn26_screen_display_stage449()
++{
++    return __atomic_load_n(&zornScreenDisplayStage449, __ATOMIC_ACQUIRE);
++}
++
+ extern "C" bool zorn26_screen_probe_is_opener448(uint64_t unique)
+ {
+     return watched448(zornLaunchSlots448[0], unique);
+diff --git a/kern_exec.c b/kern_exec.c
+--- a/kern_exec.c
++++ b/kern_exec.c
+@@ -4498,6 +4498,7 @@
+ {
+ #if defined(ARM64_BOARD_CONFIG_ZORN)
+ 	uint64_t zorn_sb_spawn_id=0;
++	uint64_t zorn_id449=0;
+ #endif
+ 	proc_t p = ap;
+ 	int hk_stage = 0;       /* hakios: which step a failed spawn stopped at (see bad:) */
+@@ -5723,7 +5724,15 @@
+ 	 */
+ 	if (error == 0) {
+ 		hk_stage = 12;
++#if defined(ARM64_BOARD_CONFIG_ZORN)
++		zorn_id449 = proc_uniqueid(p);
++		zorn26_screen_probe_exec_stage449(zorn_id449, ZornScreenSignatureChecking449);
++#endif
+ 		error = process_signature(p, imgp);
++#if defined(ARM64_BOARD_CONFIG_ZORN)
++		zorn26_screen_probe_exec_stage449(zorn_id449, error ?
++		    ZornScreenSignatureFailed449 : ZornScreenSignaturePassed449);
++#endif
+ 
+ 		/*
+ 		 * Pay for our earlier safety; deliver the delayed signals from
+@@ -5924,6 +5933,11 @@
+ 		}
+ 		/* wake up the new thread */
+ 		task_clear_return_wait(get_threadtask(imgp->ip_new_thread), clearwait_flags);
++#if defined(ARM64_BOARD_CONFIG_ZORN)
++		if (!error && zorn_id449) {
++			zorn26_screen_probe_exec_stage449(zorn_id449, ZornScreenThreadReleased449);
++		}
++#endif
+ 		thread_deallocate(imgp->ip_new_thread);
+ 		imgp->ip_new_thread = NULL;
+ 	}
+@@ -6237,6 +6251,9 @@
+ int
+ __mac_execve(proc_t p, struct __mac_execve_args *uap, int32_t *retval __unused)
+ {
++#if defined(ARM64_BOARD_CONFIG_ZORN)
++	uint64_t zorn_id449 = 0;
++#endif
+ 	struct image_params *imgp = NULL;
+ 	struct vnode_attr *vap = NULL;
+ 	struct vnode_attr *origvap = NULL;
+@@ -6415,7 +6432,15 @@
+ 		 * Similarly, this must happen after resettextvp.
+ 		 */
+ 		ipc_task_enable(new_task);
++#if defined(ARM64_BOARD_CONFIG_ZORN)
++		zorn_id449 = proc_uniqueid(p);
++		zorn26_screen_probe_exec_stage449(zorn_id449, ZornScreenSignatureChecking449);
++#endif
+ 		error = process_signature(p, imgp);
++#if defined(ARM64_BOARD_CONFIG_ZORN)
++		zorn26_screen_probe_exec_stage449(zorn_id449, error ?
++		    ZornScreenSignatureFailed449 : ZornScreenSignaturePassed449);
++#endif
+ #if UNIXNU_IOS26
+ 		if (houji_exec_pid1) houji26_boot_exec(houji_exec_path, error, 4);
+ #endif
+@@ -6588,6 +6613,11 @@
+ 			}
+ 			/* wake up the new exec thread */
+ 			task_clear_return_wait(get_threadtask(imgp->ip_new_thread), clearwait_flags);
++#if defined(ARM64_BOARD_CONFIG_ZORN)
++			if (!error && zorn_id449) {
++				zorn26_screen_probe_exec_stage449(zorn_id449, ZornScreenThreadReleased449);
++			}
++#endif
+ 			thread_deallocate(imgp->ip_new_thread);
+ 			imgp->ip_new_thread = NULL;
+ 		}
+diff --git a/ZornUiSceneService269.cpp b/ZornUiSceneService269.cpp
+--- a/ZornUiSceneService269.cpp
++++ b/ZornUiSceneService269.cpp
+@@ -395,6 +395,7 @@
+     uint64_t reserve = 0;
+     nanoseconds_to_absolutetime((operationUs + Sync401::LeadUs) * 1000, &reserve);
+     out[R::Status] = R::ProducerDeadline;
++    screenDisplayStage449(ZornScreenDisplayWaiting449);
+     bool live = false;
+     while (out[R::ReadyChecks] < 350) {
+         const auto now = mach_absolute_time();
+@@ -412,6 +413,7 @@
+         IOSleep(250);
+     }
+     if (!live) return;
++    screenDisplayStage449(ZornScreenDisplayReady449);
+ 
+     struct Port {
+         DisplayRead318 mmio{true, true, true};
+@@ -482,6 +484,7 @@
+     namespace P = ZornK80AutorefreshPeriod347;
+     uint32_t vsync = 0;
+     if (!port.lease() || !port.readIntf(P::TearSyncVsync, vsync) || !(vsync & P::ExternalTe)) return;
++    screenDisplayStage449(ZornScreenDisplayPlanEligible449);
+     // Publish from this owner only. Userspace can learn the time, but cannot
+     // move it, perform a mode change, or create a second measurement.
+     const uint64_t nowUs = zornScreenProbeUptime401();
+@@ -495,14 +498,19 @@
+     for (unsigned i = 0; i < sizeof(scanoutPlan401.bootTag); ++i)
+         scanoutPlan401.bootTag[i] = kZornPlatformRecordTrial[i];
+     __atomic_store_n(&scanoutPlanPublished401, 1u, __ATOMIC_RELEASE);
++    screenDisplayStage449(ZornScreenDisplayPlanPublished449);
+ 
+     uint64_t currentUs = zornScreenProbeUptime401();
+     for (unsigned polls = 0; currentUs < plannedUs && polls < 3; ++polls) {
+         IOSleep(unsigned((plannedUs - currentUs + 999) / 1000));
+         currentUs = zornScreenProbeUptime401();
+     }
+-    if (!Sync401::boardMayStart(currentUs, plannedUs, deadlineUs, operationUs) ||
+-        __atomic_load_n(&publication, __ATOMIC_ACQUIRE) != 1 || !zorn26_ui_desktop_ready272()) return;
++    if (!Sync401::boardMayStart(currentUs, plannedUs, deadlineUs, operationUs)) return;
++    screenDisplayStage449(ZornScreenDisplayWindowTimely449);
++    if (__atomic_load_n(&publication, __ATOMIC_ACQUIRE) != 1) return;
++    screenDisplayStage449(ZornScreenDisplayPublicationLive449);
++    if (!zorn26_ui_desktop_ready272()) return;
++    screenDisplayStage449(ZornScreenDisplayWindowAdmitted449);
+     namespace Live = ZornGopLiveSession348;
+     namespace Manual = ZornK80ManualLive445;
+     namespace C = Manual::Cmd;
+diff --git a/ZornUfsOwner26.cpp b/ZornUfsOwner26.cpp
+--- a/ZornUfsOwner26.cpp
++++ b/ZornUfsOwner26.cpp
+@@ -1262,8 +1262,9 @@
+         size = ZornQueueAdmission397::append(line, cap, size, rootOverlay, unsigned(overlayBytes));
+     unsigned opener = 0, application = 0, result448 = 0;
+     zorn26_screen_probe_snapshot448(&opener, &application, &result448);
+-    char launcher[24];
+-    const int launcherBytes = snprintf(launcher, sizeof(launcher), ",sp448=%x/%x/%x", opener, application, result448);
++    char launcher[32];
++    const int launcherBytes = snprintf(launcher, sizeof(launcher), ",sp449=%x/%x/%x/%x",
++        opener, application, result448, zorn26_screen_display_stage449());
+     if (launcherBytes > 0 && unsigned(launcherBytes) < sizeof(launcher))
+         size = ZornQueueAdmission397::append(line, cap, size, launcher, unsigned(launcherBytes));
+     if (state == 5) {

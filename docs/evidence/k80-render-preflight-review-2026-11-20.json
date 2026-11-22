@@ -1,0 +1,144 @@
+{
+  "allow_boot": false,
+  "candidate_version": 384,
+  "claim_created": false,
+  "comparison": {
+    "boot_tag_v383": "ae922b2ef31b43b19de30ea39e35ce9c",
+    "boot_tag_v384": "0fd1d038bd9449e8a38d803065746d85",
+    "matched_live_TEs": 1,
+    "root_fd_loader_adt_menu_match": true,
+    "scene_needs_matching_capture": true
+  },
+  "control_version": 383,
+  "current_mode": "unattended-device-connected",
+  "device_ready": false,
+  "gpt": {
+    "byte_differences": [
+      4112,
+      4113,
+      4114,
+      4115,
+      4184,
+      4185,
+      4186,
+      4187,
+      12086
+    ],
+    "changed_bytes_and_valid_CRC_are_not_admission": true,
+    "entry_change": {
+      "after": {
+        "attributes": "0x00bb000000000000",
+        "first_lba": 214272,
+        "last_lba": 219391,
+        "name": "vm-bootsys_b",
+        "type_guid": "77036cd4-03d5-42bb-8ed1-37e5a88baa34",
+        "unique_guid": "745318b7-819a-b55f-53cf-82da630e733f"
+      },
+      "attributes_only": true,
+      "before": {
+        "attributes": "0x003b000000000000",
+        "first_lba": 214272,
+        "last_lba": 219391,
+        "name": "vm-bootsys_b",
+        "type_guid": "77036cd4-03d5-42bb-8ed1-37e5a88baa34",
+        "unique_guid": "745318b7-819a-b55f-53cf-82da630e733f"
+      },
+      "changed_attribute_bits": [
+        55
+      ],
+      "ordinal": 31
+    },
+    "manual_v366_preboot": {
+      "bytes": 2957,
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v384-present-wake-one-te-0fd1d038bd9449e8a38d803065746d85/host-tests/preflight-review/v366-gpt-delta.json",
+      "sha256": "e9248daf62fc7cbcad87002f6e585ac5b8dbcb43d9f4097336ea60ad001eda76"
+    },
+    "observed_backup_available": false,
+    "original_stop_record": {
+      "bytes": 4955,
+      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/docs/evidence/k80-v366-manual-preboot-stop-2026-11-19.json",
+      "sha256": "b76e8631b86a1487925d1b1afeaf7ad23e12c19b788d73e1db0fa15a82a5a201"
+    },
+    "primary_crc_valid": true,
+    "reference_convention": {
+      "UEFI_type_specific_attribute_reference": "https://uefi.org/specs/UEFI/2.10/05_GUID_Partition_Table_Format.html",
+      "bit": 55,
+      "name": "unbootable",
+      "scope": "Public Qualcomm partition-tool convention; K80-specific implementation and origin of the change remain unverified.",
+      "source": "https://github.com/qualcomm-linux/qcom-ptool/blob/main/qcom_ptool/schema/partitions.schema.json#L102-L105",
+      "vendor_tool": "Qualcomm qcom-ptool"
+    },
+    "retained_pair_and_v370_after_recovery": {
+      "bytes": 2790,
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v384-present-wake-one-te-0fd1d038bd9449e8a38d803065746d85/host-tests/preflight-review/v370-gpt-delta.json",
+      "sha256": "74b905225ea6f43e29e70a88762208acefca9d652700bd6ca62b59c1e7473e7d"
+    },
+    "userdata_and_unixnu_entries_identical": true
+  },
+  "hardware_qualified": false,
+  "next_stage": {
+    "attempt_limit": 1,
+    "expected": [
+      "Same-boot CDC progress and native board log",
+      "Firmware, GMU/HFI and known GPU task evidence",
+      "Bounded 1-TE scanout with fresh DSI completion and protected restore",
+      "Bounded return to Recovery"
+    ],
+    "host_recovery_timeout_seconds": 600,
+    "remaining": [
+      "Fresh Recovery, GPT pair and protected windows independently verified by the fixed runner",
+      "Fresh full BCB page plus preserved tail",
+      "Modern release-specific admission and capture/runner binding before a device request"
+    ],
+    "retries": 0,
+    "watchdog_seconds": 300
+  },
+  "phone_access": false,
+  "ready_created": false,
+  "regression": {
+    "bytes": 222,
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v384-present-wake-one-te-0fd1d038bd9449e8a38d803065746d85/host-tests/preflight-review/review-regression.json",
+    "sha256": "e8848089115f9f17a593e6dd890fed98153563fa534ec72a58c37e97014b0688"
+  },
+  "regression_command_source": {
+    "bytes": 3470,
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v384-present-wake-one-te-0fd1d038bd9449e8a38d803065746d85/host-tests/preflight-review/check-offline-review.py",
+    "sha256": "918dfdae2236a1f9d7cc2d1487c4ae210f5b1f5f10f364ebc01c491f9253517d"
+  },
+  "release_artifact_reviews": {
+    "v383": {
+      "bytes": 18032,
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v384-present-wake-one-te-0fd1d038bd9449e8a38d803065746d85/host-tests/preflight-review/v383-offline-artifacts.json",
+      "sha256": "07c00356911dbc2de6bfd29ddc9e5b8ff66fcac0dee80eca5cec34dd69e9fe57"
+    },
+    "v384": {
+      "bytes": 17996,
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v384-present-wake-one-te-0fd1d038bd9449e8a38d803065746d85/host-tests/preflight-review/v384-offline-artifacts.json",
+      "sha256": "36c93e23af70b8cab2623f06773d25ed0df81461a24f1a0e6b5b4a031c2f3190"
+    }
+  },
+  "root_digest_receipt": {
+    "bytes": 447,
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v384-present-wake-one-te-0fd1d038bd9449e8a38d803065746d85/host-tests/preflight-review/root-rehash.json",
+    "sha256": "e308d8f148aaba48785019d8087c5fa28f21ffda7e7a03454c73fdba5e71f98e"
+  },
+  "status": "artifact-inputs-verified-device-preflight-held",
+  "stop_reason": "RuntimeError('primary GPT differs')",
+  "target": {
+    "product": "zorn",
+    "serial": "92988a43",
+    "slot": "a"
+  },
+  "tools": {
+    "inspect-zorn-gpt-archive.py": {
+      "bytes": 7988,
+      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/scripts/inspect-zorn-gpt-archive.py",
+      "sha256": "688b9890761a3bc0b84990868eb378bf349fffe4e1be63b51ef5363f0d07bbcd"
+    },
+    "review-ios26-render-artifact.py": {
+      "bytes": 12575,
+      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/scripts/review-ios26-render-artifact.py",
+      "sha256": "310c47109e1038c3d7a138f5e7c555f06e4b2cfaf71b4f99a14380d707cea2e5"
+    }
+  }
+}

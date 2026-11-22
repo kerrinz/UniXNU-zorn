@@ -1,0 +1,48 @@
+--- a/direct-runtime/ZornGen7DirectSubmit26.cpp
++++ b/direct-runtime/ZornGen7DirectSubmit26.cpp
+@@ -393,23 +393,43 @@
+ IOReturn ZornGen7DirectSubmit26::waitAll(const NativeAdrenoRingClock *clock,uint32_t timeout_us,bool *pendingFence)
+ {
+     if(pendingFence)*pendingFence=false;
+     if(!attached_ || poisoned_)return kIOReturnNotReady;
++    // A drain owns one budget across its queues. Once expired, wait still
++    // observes each real fence once and only releases completed jobs.
++    const bool timed = timeout_us && clock && clock->now_us;
++    const uint64_t start = timed ? clock->now_us(clock->cookie) : 0;
+     while(outstanding()) {
+         Job *oldest=nullptr;
+         for(auto &job:jobs_)if(job.active && (!oldest || job.fence-oldest->fence>0x80000000u))oldest=&job;
+-        const IOReturn status=wait(oldest->fence,clock,timeout_us,pendingFence);
++        uint32_t remaining = timeout_us;
++        if (timed) {
++            const uint64_t now = clock->now_us(clock->cookie);
++            const uint64_t elapsed = now >= start ? now - start : timeout_us;
++            remaining = elapsed < timeout_us ? timeout_us - static_cast<uint32_t>(elapsed) : 0;
++        }
++        const IOReturn status=wait(oldest->fence,clock,remaining,pendingFence);
+         if(status)return status;
+     }
+     return kIOReturnSuccess;
+ }
+ IOReturn ZornGen7DirectSubmit26::waitRange(uint32_t first,uint32_t count,const NativeAdrenoRingClock *clock,uint32_t timeout_us)
+ {
+     if(!attached_ || poisoned_)return kIOReturnNotReady;
++    // A drain owns one budget across its queues. Once expired, wait still
++    // observes each real fence once and only releases completed jobs.
++    const bool timed = timeout_us && clock && clock->now_us;
++    const uint64_t start = timed ? clock->now_us(clock->cookie) : 0;
+     while(rangeOutstanding(first,count)) {
+         Job *oldest=nullptr;
+         for(auto &job:jobs_)if(job.active && job.queue-first<count && (!oldest || job.fence-oldest->fence>0x80000000u))oldest=&job;
+-        const IOReturn status=wait(oldest->fence,clock,timeout_us);
++        uint32_t remaining = timeout_us;
++        if (timed) {
++            const uint64_t now = clock->now_us(clock->cookie);
++            const uint64_t elapsed = now >= start ? now - start : timeout_us;
++            remaining = elapsed < timeout_us ? timeout_us - static_cast<uint32_t>(elapsed) : 0;
++        }
++        const IOReturn status=wait(oldest->fence,clock,remaining);
+         if(status)return status;
+     }
+     return kIOReturnSuccess;
+ }

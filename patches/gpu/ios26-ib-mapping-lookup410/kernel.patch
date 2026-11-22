@@ -1,0 +1,217 @@
+diff --git a/direct-runtime/ZornGen7DirectVm26.h b/direct-runtime/ZornGen7DirectVm26.h
+--- a/direct-runtime/ZornGen7DirectVm26.h
++++ b/direct-runtime/ZornGen7DirectVm26.h
+@@ -108,6 +108,7 @@
+     IOReturn fail(ZornSmmuSparse4KStatus);
+     void freeMetadata();
+     Mapping *find(uint64_t) const;
++    const Mapping *findAt(uint64_t handle, uint64_t iova) const;
+     void insert(size_t,unsigned);
+     void erase(size_t,size_t,unsigned);
+     IOReturn preflight(const NativeAdrenoMemory *,unsigned,uint64_t,unsigned,unsigned,unsigned) const;
+@@ -164,9 +165,10 @@
+      * is covered. int-071: an imported render target read back 672 of 4096 texels stale. */
+     IOReturn acquireImported();
+     void noteSurfaceCompletion246(uint32_t);
++    /* IB diagnostics use the validated VM handle while the submit owner holds the issuer gate. */
+     /* Diagnostic, never a proof of coherence: the 32-bit word at a mapped GPU address as the kernel's cacheable alias reads it
+      * and, when the board installed zorn_direct_dram_read32, as DRAM reads it through an uncached mapping (else ~0). */
+-    IOReturn sampleWord(uint64_t iova,uint32_t *cached,uint32_t *dram) const;
++    IOReturn sampleWord(uint64_t handle, uint64_t iova,uint32_t *cached,uint32_t *dram) const;
+     /* Every line of [iova, iova+bytes) that lies in a write-combined BO, through zorn_direct_line_audit: *dirty counts lines a CPU
+      * cache held newer than DRAM (a client view that caches after all; each such line is written back by the audit), *stale clean
+      * copies, *lines the lines compared. kIOReturnUnsupported without a board hook. int-099 sampled one word and wrote its line back
+@@ -174,11 +176,11 @@
+     /* Before a submission while write-combined BOs are trusted: every page of every mapped write-combined BO that XNU set back to the
+      * default attribute is write-combined again (and its lines written back); *reset counts the pages. */
+     IOReturn reassertWriteCombined(uint32_t *reset) const;
+-    IOReturn auditRange(uint64_t iova,size_t bytes,uint32_t *lines,uint32_t *dirty,uint32_t *stale) const;
++    IOReturn auditRange(uint64_t handle, uint64_t iova,size_t bytes,uint32_t *lines,uint32_t *dirty,uint32_t *stale) const;
+     /* Read-only description of a live mapping; never pins or extends it. */
+     IOReturn describe(uint64_t handle,uint64_t *iova,size_t *bytes,unsigned *permissions) const;
+     /* Up to `count` dwords of a mapped kernel-owned BO at a GPU address (through the kernel's own mapping), for the board log. */
+-    IOReturn peekWords(uint64_t iova,uint32_t *out,size_t count) const;
++    IOReturn peekWords(uint64_t handle, uint64_t iova,uint32_t *out,size_t count) const;
+     /* Only a scheduler's actual successful GPU completion may call this.
+      * A timeout, interrupt bit alone or CPU-written timestamp is insufficient. */
+     IOReturn retireJobAfterCompletion(uint64_t handle);
+diff --git a/direct-runtime/ZornGen7DirectVm26.cpp b/direct-runtime/ZornGen7DirectVm26.cpp
+--- a/direct-runtime/ZornGen7DirectVm26.cpp
++++ b/direct-runtime/ZornGen7DirectVm26.cpp
+@@ -308,6 +308,14 @@
+     Mapping &mapping = mappings_[slot];
+     return mapping.handle == handle && mapping.memory ? &mapping : nullptr;
+ }
++// A diagnostic must remain inside the same mapping as the validated IB.
++const ZornGen7DirectVm26::Mapping *ZornGen7DirectVm26::findAt(uint64_t handle, uint64_t iova) const
++{
++    const Mapping *mapping = find(handle);
++    if (!mapping || iova < mapping->iova || iova - mapping->iova >= mapping->memory->bytes())
++        return nullptr;
++    return mapping;
++}
+ /* The n ranges just past the table's end (one mapping's spans, consecutive in IOVA and all in one gap) take their sorted place. */
+ void ZornGen7DirectVm26::insert(size_t n,unsigned upper)
+ {
+@@ -496,30 +504,27 @@
+     }
+     return kIOReturnSuccess;
+ }
+-IOReturn ZornGen7DirectVm26::sampleWord(uint64_t iova,uint32_t *cached,uint32_t *dram) const
++IOReturn ZornGen7DirectVm26::sampleWord(uint64_t handle, uint64_t iova,uint32_t *cached,uint32_t *dram) const
+ {
+     if(!cached || !dram)return kIOReturnBadArgument;
+     *cached=*dram=~0u;
+     if(!attached_ || poisoned_)return kIOReturnNotReady;
+     if(iova&3)return kIOReturnBadArgument;
+-    for(size_t i=0;i<objects_;++i) {
+-        const Mapping &m=mappings_[i];
+-        if(!m.memory || iova<m.iova || iova-m.iova>=m.memory->bytes())continue;
+-        const size_t offset=(size_t)(iova-m.iova);
+-        if(m.memory->mapping())*cached=static_cast<const volatile uint32_t *>(m.memory->mapping())[offset/4];
+-        for(size_t j=0;j<m.memory->spanCount();++j) {
+-            const auto &span=m.memory->spans()[j];
+-            if(offset<span.offset || offset-span.offset>=span.bytes)continue;
+-            uint32_t value=0;
+-            /* DRAM first: the cached reader writes its line back, so read after it DRAM would always agree (int-099). */
+-            if(zorn_direct_dram_read32 && !zorn_direct_dram_read32(span.physical+(offset-span.offset),&value))*dram=value;
+-            /* A write-combined BO's own mapping is non-cacheable: read the cacheable alias instead, so a dirty line is still seen. */
+-            if(zorn_direct_cached_read32 && !zorn_direct_cached_read32(span.physical+(offset-span.offset),&value))*cached=value;
+-            break;
+-        }
+-        return kIOReturnSuccess;
+-    }
+-    return kIOReturnBadArgument;
++    const Mapping *mapping = findAt(handle, iova);
++    if (!mapping) return kIOReturnBadArgument;
++    const size_t offset=(size_t)(iova-mapping->iova);
++    if(mapping->memory->mapping())*cached=static_cast<const volatile uint32_t *>(mapping->memory->mapping())[offset/4];
++    for(size_t j=0;j<mapping->memory->spanCount();++j) {
++        const auto &span=mapping->memory->spans()[j];
++        if(offset<span.offset || offset-span.offset>=span.bytes)continue;
++        uint32_t value=0;
++        /* DRAM first: the cached reader writes its line back, so read after it DRAM would always agree (int-099). */
++        if(zorn_direct_dram_read32 && !zorn_direct_dram_read32(span.physical+(offset-span.offset),&value))*dram=value;
++        /* A write-combined BO's own mapping is non-cacheable: read the cacheable alias instead, so a dirty line is still seen. */
++        if(zorn_direct_cached_read32 && !zorn_direct_cached_read32(span.physical+(offset-span.offset),&value))*cached=value;
++        break;
++    }
++    return kIOReturnSuccess;
+ }
+ IOReturn ZornGen7DirectVm26::reassertWriteCombined(uint32_t *reset) const
+ {
+@@ -533,49 +538,45 @@
+     }
+     return kIOReturnSuccess;
+ }
+-IOReturn ZornGen7DirectVm26::auditRange(uint64_t iova,size_t bytes,uint32_t *lines,uint32_t *dirty,uint32_t *stale) const
++IOReturn ZornGen7DirectVm26::auditRange(uint64_t handle, uint64_t iova,size_t bytes,uint32_t *lines,uint32_t *dirty,uint32_t *stale) const
+ {
+     if(!lines || !dirty || !stale)return kIOReturnBadArgument;
+     if(!attached_ || poisoned_)return kIOReturnNotReady;
+     if(!zorn_direct_line_audit)return kIOReturnUnsupported;
+     if(!bytes || iova>UINT64_MAX-bytes)return kIOReturnBadArgument;
+-    for(size_t i=0;i<objects_;++i) {
+-        const Mapping &m=mappings_[i];
+-        if(!m.memory || iova<m.iova || iova-m.iova>=m.memory->bytes())continue;
+-        if(!m.memory->writeCombined())return kIOReturnSuccess;   /* maintained before every submission anyway */
+-        /* Whole lines; the range is clipped to its BO. */
+-        size_t at=(size_t)(iova-m.iova)&~(size_t)63;
+-        const size_t end=(size_t)(iova-m.iova)+bytes>m.memory->bytes()?m.memory->bytes():(size_t)(iova-m.iova)+bytes;
+-        while(at<end) {
+-            const NativeAdrenoPhysicalSpan *span=nullptr;
+-            for(size_t j=0;j<m.memory->spanCount();++j) {
+-                const auto &s=m.memory->spans()[j];
+-                if(at>=s.offset && at-s.offset<s.bytes) {span=&s;break;}
+-            }
+-            if(!span)return kIOReturnBadArgument;
+-            const uint64_t physical=span->physical+(at-span->offset);
+-            size_t chunk=4096-(size_t)(physical&4095);
+-            if(chunk>span->offset+span->bytes-at)chunk=span->offset+span->bytes-at;
+-            if(chunk>end-at)chunk=(end-at+63)&~(size_t)63;
+-            if(zorn_direct_line_audit(physical,chunk,dirty,stale))return kIOReturnIOError;
+-            *lines+=(uint32_t)(chunk/64);at+=chunk;
++    const Mapping *mapping = findAt(handle, iova);
++    if (!mapping) return kIOReturnBadArgument;
++    if(!mapping->memory->writeCombined())return kIOReturnSuccess;   /* maintained before every submission anyway */
++    /* Whole lines; the range is clipped to its BO. */
++    size_t at=(size_t)(iova-mapping->iova)&~(size_t)63;
++    const size_t end=(size_t)(iova-mapping->iova)+bytes>mapping->memory->bytes()?mapping->memory->bytes():(size_t)(iova-mapping->iova)+bytes;
++    while(at<end) {
++        const NativeAdrenoPhysicalSpan *span=nullptr;
++        for(size_t j=0;j<mapping->memory->spanCount();++j) {
++            const auto &s=mapping->memory->spans()[j];
++            if(at>=s.offset && at-s.offset<s.bytes) {span=&s;break;}
+         }
+-        return kIOReturnSuccess;
+-    }
+-    return kIOReturnBadArgument;
+-}
+-IOReturn ZornGen7DirectVm26::peekWords(uint64_t iova,uint32_t *out,size_t count) const
++        if(!span)return kIOReturnBadArgument;
++        const uint64_t physical=span->physical+(at-span->offset);
++        size_t chunk=4096-(size_t)(physical&4095);
++        if(chunk>span->offset+span->bytes-at)chunk=span->offset+span->bytes-at;
++        if(chunk>end-at)chunk=(end-at+63)&~(size_t)63;
++        if(zorn_direct_line_audit(physical,chunk,dirty,stale))return kIOReturnIOError;
++        *lines+=(uint32_t)(chunk/64);at+=chunk;
++    }
++    return kIOReturnSuccess;
++}
++IOReturn ZornGen7DirectVm26::peekWords(uint64_t handle, uint64_t iova,uint32_t *out,size_t count) const
+ {
+     if(!out || !attached_ || poisoned_)return kIOReturnBadArgument;
+     for(size_t k=0;k<count;++k)out[k]=0;
+-    for(size_t i=0;i<objects_;++i) {
+-        const Mapping &m=mappings_[i];
+-        if(!m.memory || !m.memory->mapping() || iova<m.iova || iova-m.iova>=m.memory->bytes())continue;
+-        const size_t offset=(size_t)(iova-m.iova);
+-        for(size_t k=0;k<count && offset+4*k+4<=m.memory->bytes();++k)out[k]=static_cast<const volatile uint32_t *>(m.memory->mapping())[offset/4+k];
+-        return kIOReturnSuccess;
+-    }
+-    return kIOReturnBadArgument;
++    const Mapping *mapping = findAt(handle, iova);
++    if (!mapping || !mapping->memory->mapping()) return kIOReturnBadArgument;
++    const size_t offset=(size_t)(iova-mapping->iova);
++    const size_t available = (mapping->memory->bytes() - offset) / sizeof(uint32_t);
++    const auto *words = static_cast<const volatile uint32_t *>(mapping->memory->mapping());
++    for (size_t k = 0; k < count && k < available; ++k) out[k] = words[offset / sizeof(uint32_t) + k];
++    return kIOReturnSuccess;
+ }
+ // Called only by the serialized submit owner. These count owned submission
+ // references; no count is a fence, quiescence or a hardware permission.
+diff --git a/direct-runtime/ZornGen7DirectSubmit26.cpp b/direct-runtime/ZornGen7DirectSubmit26.cpp
+--- a/direct-runtime/ZornGen7DirectSubmit26.cpp
++++ b/direct-runtime/ZornGen7DirectSubmit26.cpp
+@@ -233,7 +233,7 @@
+         const uint64_t audit_began=audit_now?submitDiagNow():0;
+         for(size_t i=0;i<count && budget && !audited;++i) {
+             const size_t bytes=buffers[i].bytes<budget?(size_t)buffers[i].bytes:budget;
+-            audited=vm_->auditRange(buffers[i].iova,bytes,&lines,&dirty,&stale);budget-=bytes;
++            audited=vm_->auditRange(buffers[i].handle, buffers[i].iova,bytes,&lines,&dirty,&stale);budget-=bytes;
+         }
+         submitDiagRecord(9,audit_began);
+         if(audit_now && audited!=kIOReturnUnsupported) {   /* no board hook (host): nothing to compare */
+@@ -252,11 +252,11 @@
+      * upstream's 1/64 sampling without weakening houji's periodic line audit
+      * or its mandatory per-submit page-attribute/cache maintenance. */
+     const bool sample=(stats_.submissions&63)==0;
+-    if(sample)(void)vm_->sampleWord(buffers[0].iova,&cached,&before);
++    if(sample)(void)vm_->sampleWord(buffers[0].handle, buffers[0].iova,&cached,&before);
+     IOReturn status;
+     {SubmitDiagScope measured(6);status=vm_->publishMapped();}
+     if(!status) {
+-        if(sample)(void)vm_->sampleWord(buffers[0].iova,&ignored,&after);
++        if(sample)(void)vm_->sampleWord(buffers[0].handle, buffers[0].iova,&ignored,&after);
+         zorn_direct_coherence[0]=zorn_direct_coherence[0]+1;
+         if(sample){zorn_direct_coherence[1]=cached;zorn_direct_coherence[2]=before;zorn_direct_coherence[3]=after;}
+         if(sample && (cached!=before || before!=after)) {
+@@ -288,7 +288,7 @@
+     }
+     {
+         const uint32_t slot=zorn_direct_ib_log_count&3;uint32_t head[28];
+-        (void)vm_->peekWords(buffers[0].iova,head,28);
++        (void)vm_->peekWords(buffers[0].handle, buffers[0].iova,head,28);
+         zorn_direct_ib_log[slot][0]=ring_->lastSubmitted()+1;zorn_direct_ib_log[slot][1]=(uint32_t)buffers[0].iova;
+         zorn_direct_ib_log[slot][2]=(uint32_t)(buffers[0].iova>>32);zorn_direct_ib_log[slot][3]=(uint32_t)buffers[0].bytes;
+         for(unsigned i=0;i<28;++i)zorn_direct_ib_log[slot][4+i]=head[i];

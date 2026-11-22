@@ -1,0 +1,74 @@
+--- a/ZornUiSceneService269.cpp
++++ b/ZornUiSceneService269.cpp
+@@ -323,12 +323,29 @@
+ uint32_t qseedTrace477[ZornQseedTrace477::Words]{};
+ uint32_t postRefresh479[ZornPostAutoRefresh479::Words]{};
+ uint32_t postRefreshPublished479 = 0;
++// One ordinary display worker publishes immutable slots for the bounded boot.
++uint32_t cadenceSamples570[300][ZornPostAutoRefresh479::Words]{};
++unsigned cadenceCount570 = 0;
++void recordCadence570(const uint32_t (&sample)[ZornPostAutoRefresh479::Words])
++{
++    const unsigned count = __atomic_load_n(&cadenceCount570, __ATOMIC_RELAXED);
++    if (count >= 300) return;
++    memcpy(cadenceSamples570[count], sample, sizeof(sample));
++    __atomic_store_n(&cadenceCount570, count + 1, __ATOMIC_RELEASE);
++}
+ uint32_t autoCadence508[12]{};
+ uint32_t autoCadencePublished508 = 0;
+ uint32_t twoTeLive510[8]{};
+ uint32_t twoTeFault512[10]{};
+ uint32_t twoTeLivePublished510 = 0;
+ 
++}
++
++extern "C" bool zorn26_cadence_sample570(unsigned index, uint32_t (&sample)[ZornPostAutoRefresh479::Words])
++{
++    if (index >= __atomic_load_n(&cadenceCount570, __ATOMIC_ACQUIRE)) return false;
++    memcpy(sample, cadenceSamples570[index], sizeof(sample));
++    return true;
+ }
+ 
+ extern "C" bool zorn26_auto_cadence_snapshot524(uint32_t (&out)[12])
+@@ -565,6 +582,7 @@
+                 if (lateWindow) continue;
+                 break;
+             }
++            recordCadence570(interval);
+             for (unsigned i = 0; i < S::Words; ++i) fast[i] = interval[i];
+             observed = true;
+         }
+--- a/ZornUfsOwner26.cpp
++++ b/ZornUfsOwner26.cpp
+@@ -1743,6 +1743,7 @@
+            (!displayEnded || (displayRestored && !postRefresh));
+ }
+ 
++extern "C" bool zorn26_cadence_sample570(unsigned, uint32_t (&)[ZornPostAutoRefresh479::Words]);
+ static unsigned zorn_gpu_serial_next265(void *cookie,char *line,unsigned cap,unsigned completed){
+     unsigned enabled=0;
+     const bool selected=PE_parse_boot_argn("zorn26_gpu_cdc",&enabled,sizeof(enabled)) && enabled==1;
+@@ -1780,8 +1781,22 @@
+             return ZORN_CDC_PENDING270;
+     }
+     const ZornSerialProvider265 actual{};
+-    return zornSerialMux265.ZornUiSceneMux269::next(cookie,line,cap,completed,zorn_gpu_progress_next201,
++    unsigned used = zornSerialMux265.ZornUiSceneMux269::next(cookie,line,cap,completed,zorn_gpu_progress_next201,
+         actual,ZornUiSceneProvider269{},kZornPlatformRecordTrial,idle);
++    // Keep the preceding complete CDC record intact. Append only complete lines.
++    static unsigned cursor = 0;
++    namespace S = ZornPostAutoRefresh479;
++    uint32_t sample[S::Words]{};
++    while (used && used < cap && cap - used >= 96 && zorn26_cadence_sample570(cursor, sample)) {
++        int n = snprintf(line + used, cap - used, "K80 CAD570 %u %x %u %u %u %u %u\r\n",
++                         cursor, sample[S::Config], sample[S::BeginUs], sample[S::EndUs],
++                         sample[S::InterfaceFrames], sample[S::MdpFrames],
++                         sample[S::CopiedAfter] - sample[S::CopiedBefore]);
++        if (n <= 0 || unsigned(n) >= cap - used) break;
++        used += unsigned(n);
++        ++cursor;
++    }
++    return used;
+ }
+ static void zorn_gpu_progress_cdc201(ZornUfsOwner26 *owner){
+     unsigned enabled=0;

@@ -1,0 +1,55 @@
+diff --git a/ZornUiSceneService269.cpp b/ZornUiSceneService269.cpp
+--- a/ZornUiSceneService269.cpp
++++ b/ZornUiSceneService269.cpp
+@@ -331,7 +331,15 @@
+ uint32_t scanoutLoss431[7]{};
+ uint32_t scanoutLossPublished431 = 0;
+ 
+-int zornScreenProbeWindow401 SYSCTL_HANDLER_ARGS
++uint64_t zornScreenProbeUptime401()
++{
++    uint64_t nanos = 0;
++    absolutetime_to_nanoseconds(mach_absolute_time(), &nanos);
++    return nanos / 1000;
++}
++}
++
++extern "C" int zorn26_screen_probe_window450 SYSCTL_HANDLER_ARGS
+ {
+     (void)oidp;
+     (void)arg1;
+@@ -346,18 +354,6 @@
+     if (unique) planEvent448(unique, result ? ZornScreenPlanCopyFailed448 : ZornScreenPlanDelivered448);
+     return result;
+ }
+-
+-uint64_t zornScreenProbeUptime401()
+-{
+-    uint64_t nanos = 0;
+-    absolutetime_to_nanoseconds(mach_absolute_time(), &nanos);
+-    return nanos / 1000;
+-}
+-}
+-SYSCTL_DECL(_kern);
+-SYSCTL_PROC(_kern, OID_AUTO, zorn_screenprobe_window, CTLTYPE_OPAQUE | CTLFLAG_RD | CTLFLAG_LOCKED,
+-            0, 0, zornScreenProbeWindow401, "S,ZornScreenProbePlan401",
+-            "Planned K80 display measurement on this boot");
+ 
+ extern "C" bool zorn26_scanout_loss_snapshot431(uint32_t (&out)[7])
+ {
+diff --git a/kern_newsysctl.c b/kern_newsysctl.c
+--- a/kern_newsysctl.c
++++ b/kern_newsysctl.c
+@@ -2563,3 +2563,12 @@
+ 
+ SYSCTL_UINT(_kern, OID_AUTO, static_if_abi, CTLFLAG_RD | CTLFLAG_LOCKED,
+     &static_if_abi, 0, "static_if ABI");
++
++#if defined(ARM64_BOARD_CONFIG_ZORN)
++/* Register during SYSCTL startup before the core tree becomes immutable. */
++extern int zorn26_screen_probe_window450 SYSCTL_HANDLER_ARGS;
++SYSCTL_PROC(_kern, OID_AUTO, zorn_screenprobe_window,
++    CTLTYPE_OPAQUE | CTLFLAG_RD | CTLFLAG_LOCKED, 0, 0,
++    zorn26_screen_probe_window450, "S,ZornScreenProbePlan401",
++    "Planned K80 display measurement on this boot");
++#endif

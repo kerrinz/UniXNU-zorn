@@ -1,0 +1,21 @@
+--- a/MiniIOMobileFramebuffer.cpp
++++ b/MiniIOMobileFramebuffer.cpp
+@@ -1816,6 +1816,9 @@
+     // Start each full block at x == 1 (mod 32) and leave the right clamp to the table.
+     const uint32_t lead = (33u - uint32_t(position % 32)) % 32u;
+     renderFilteredSpan(from, column, weights, out, lead);
++    // The scanout alias only guarantees pixel (4-byte) alignment. Keep each
++    // typed store observable so adjacent outputs cannot become a wider store.
++    volatile uint32_t *scanout = out;
+     uint32_t done = lead;
+     while (done + 32 <= n && uint32_t(position) + done + 32 < 1440) {
+         const uint32_t first = (uint32_t(position) + done - 1) / 32 * 25;
+@@ -1838,7 +1841,7 @@
+                 const unsigned c = at / 256 - base;
+                 const uint64_t l = lanes[c], r = lanes[c+1];
+                 const uint64_t m = (((l << 8) + (r-l)*(at % 256)) >> 8) & mask;
+-                out[done + 4*group + j] = uint32_t(m | (m >> 24));
++                scanout[done + 4*group + j] = uint32_t(m | (m >> 24));
+             }
+         }
+         done += 32;

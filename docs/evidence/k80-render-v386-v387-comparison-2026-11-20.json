@@ -1,0 +1,97 @@
+{
+  "allow_boot": false,
+  "candidate_version": 387,
+  "claim_created": false,
+  "common_metal_scene": {
+    "bytes": 4686,
+    "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/docs/evidence/k80-metal-screen-probe-offline-2026-11-20.json",
+    "sha256": "6e39ab0152bbb691d0dcf719cdcdcf67566901ed2f51ca6147df87247a31a1b1"
+  },
+  "comparison": {
+    "boot_tag_v386": "b0065a3414b643738625b11c5a1cde52",
+    "boot_tag_v387": "684363cd7803449ca452a146231bc7ea",
+    "fixed_window_us": 250000,
+    "hardware_refresh_measured": false,
+    "matched_live_TEs": 1,
+    "matched_menu": {
+      "bytes": 1381,
+      "member": "EFI/UniXNU/unixnu.toml",
+      "sha256": "2c63141bf85ed9739b8ca830c78fe536157ab149bf7b00287899bf884695816e"
+    },
+    "matched_package_ancestor_roles": [
+      "FD",
+      "manager",
+      "loader",
+      "ADT",
+      "retained_package",
+      "storage_descriptor",
+      "cadence_recipe"
+    ],
+    "scene_needs_matching_capture": true,
+    "software_defaults_hz": {
+      "v386": 120,
+      "v387": 120
+    },
+    "writer_refusal_counts_measured": false
+  },
+  "control_version": 386,
+  "device_ready": false,
+  "phone_access": false,
+  "physical_complete_panel_fps": null,
+  "previous_control": {
+    "bytes": 2574,
+    "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/docs/evidence/k80-render-v385-v386-comparison-2026-11-20.json",
+    "sha256": "3bb21975b5b9568a064af6c879a29ae18ac7787cad52b2787b8e771f1fc6c06d"
+  },
+  "release_artifact_reviews": {
+    "v386": {
+      "bytes": 18018,
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v386-software-120hz-one-te-b0065a3414b643738625b11c5a1cde52/host-tests/offline-artifact-review.json",
+      "sha256": "2cae59d9c0c86b29c21f9c697a11594e1ddf8120c5703ab6bc0750804a82ae84"
+    },
+    "v387": {
+      "bytes": 18003,
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v387-writer-before-cache-684363cd7803449ca452a146231bc7ea/host-tests/offline-artifact-review.json",
+      "sha256": "1a9ae543b03e7b89cbb95ebd0649899a7ab295483e86cea1a6ce122b0781368b"
+    }
+  },
+  "replay_regression": {
+    "bytes": 4199,
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v387-writer-before-cache-684363cd7803449ca452a146231bc7ea/host-tests/writer-admission-replay-regression-final.json",
+    "sha256": "52e9a668b4470408ab7208f239df9e67566a3e55a351dfd2d5678511a77e5fa0"
+  },
+  "replay_tools": {
+    "analyzer": {
+      "bytes": 8748,
+      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/scripts/analyze-ios26-render-capture.py",
+      "sha256": "3a9e9f723f11710509c8b90b7d5e93a7d59a144948915cee25e06e9241f43c85"
+    },
+    "regression": {
+      "bytes": 10586,
+      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/scripts/check-ios26-render-capture.py",
+      "sha256": "44077003da8c7062d447a766303e931aa31a252bcce293c3fcb2b0021b6e7ddf"
+    }
+  },
+  "scope_created": false,
+  "sheng_historical_reference": {
+    "accepted_as_physical_panel_baseline": false,
+    "calibrated_optical_video_in_record": false,
+    "capture_method_in_record": "read-sheng-log.py",
+    "common_metal_scene": false,
+    "idle_fps_reported": 130,
+    "image": "boot-i570.img",
+    "path": "porting.toml",
+    "recorded_revision": "1e0bbbd8496c81a89811c482fcbbc8b17abc4b87",
+    "repository": "https://github.com/UniXNU/UniXNU-sheng",
+    "sha256": "abfc72c1df4dde8aeaac8fc7b64ce3e87ab0eecff32c3819234dd8477f2dea5b",
+    "tested_revision": "eb026be0b22dff2a32f9a161a5547657122276c0"
+  },
+  "status": "writer-admission-comparison-inputs-verified-device-held",
+  "stop_reason": "RuntimeError('primary GPT differs')",
+  "trial_limits": {
+    "attempts": 1,
+    "host_recovery_timeout_seconds": 600,
+    "retries": 0,
+    "watchdog_seconds": 300
+  }
+}

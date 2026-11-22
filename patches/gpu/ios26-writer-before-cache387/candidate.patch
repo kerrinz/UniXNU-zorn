@@ -1,0 +1,80 @@
+--- a/ZornPresenterScope298.h
++++ b/ZornPresenterScope298.h
+@@ -16,7 +16,9 @@
+ // presentation lease. The drawing callback may release it after the last
+ // CPU read; the destructor covers early returns. CPU-only frames keep the
+-// registry lease across the callback.
++// registry lease across the callback. A successful GPU writer admission
++// is handed to runShow, which must release the writer on every return.
+ template <unsigned Layers, typename Lease, typename Surface, typename Clock, typename Cost,
+-          typename AcquireFn, typename LedgerFn, typename SurfaceFenceFn,
++          typename TryWriterFn, typename UnlockWriterFn, typename AcquireFn, typename LedgerFn,
++          typename SurfaceFenceFn,
+           typename CounterFn, typename ShowFn>
+ inline ZornPresenterOutcome298 zorn26_present_frame298(
+@@ -29,4 +31,6 @@
+     Clock &clock,
+     Cost &cost,
++    TryWriterFn &&tryWriter,
++    UnlockWriterFn &&unlockWriter,
+     AcquireFn &&acquireSurface,
+     LedgerFn &&readLedger,
+@@ -53,6 +57,9 @@
+         cost.measure(Cost::LeaseWall, leaseObserved, leaseEnded, clock);
+         leaseObserved = leaseEnded;
++        const bool needsWriter = out.readable && leaseGpu;
++        const bool hasWriter = needsWriter && tryWriter();
++        if (needsWriter && !hasWriter) out.readable = false; // Keep this swap queued.
+         const uint64_t acquireBegan = clock.now();
+-        if (out.readable && leaseGpu) {
++        if (hasWriter) {
+             for (unsigned layer = 0; layer < Layers; ++layer) {
+                 if (surfaces[layer] && !acquireSurface(surfaces[layer])) {
+@@ -63,4 +70,5 @@
+             }
+         }
++        if (hasWriter && !out.readable) unlockWriter();
+         const uint64_t acquireEnded = clock.now();
+         cost.measure(Cost::Acquire, acquireBegan, acquireEnded, clock);
+@@ -81,7 +89,6 @@
+             before = readPresentCounter();
+             const uint64_t showBegan = clock.now();
+-            out.completed = runShow(leaseGpu ? &lease : nullptr);
+-            // A writer lock refusal keeps this swap queued for the next attempt.
+-            out.readable = out.completed;
++            runShow(leaseGpu ? &lease : nullptr);
++            out.completed = true; // The writer was handed into the actual show attempt.
+             cost.measure(Cost::Show, showBegan, clock.now(), clock);
+             after = readPresentCounter();
+--- a/MiniIOMobileFramebuffer.cpp
++++ b/MiniIOMobileFramebuffer.cpp
+@@ -1782,4 +1782,13 @@
+             swapWord(swap, SWAP_ID), producerFence, fWidth, fHeight, surfaces,
+             leaseObserved278, clock278, cost278,
++            [&] {
++                // Try once under the issuer. A blocked writer must not run
++                // IOSurface cache operations or consume the queued frame.
++                if (!IOLockTryLock(fLock)) return false;
++                if (!fZornWriterRequest350.writerShouldYield(mach_absolute_time())) return true;
++                IOLockUnlock(fLock);
++                return false;
++            },
++            [&] { IOLockUnlock(fLock); },
+             [](MiniIOSurface *s) { return houji26AcquireSurface(s); },
+             [](uint32_t *t, uint32_t *r) { return zorn_gen7_present_ledger245(t, r) != 0; },
+@@ -1787,15 +1796,5 @@
+             []() { return __atomic_load_n(&houji26Presents, __ATOMIC_ACQUIRE); },
+             [&](ZornGen7PresentLease26 *gpuReadLease) {
+-                if (gpuReadLease) {
+-                    // Do not hold the GPU issuer while waiting for another
+-                    // framebuffer writer or a reserved handoff.
+-                    if (!IOLockTryLock(fLock)) return false;
+-                    if (fZornWriterRequest350.writerShouldYield(mach_absolute_time())) {
+-                        IOLockUnlock(fLock);
+-                        return false;
+-                    }
+-                }
+                 stopped339 = !show(swap, surfaces, &phase349, gpuReadLease);
+-                return true; // show tried the queued frame; do not retry it.
+             }, &phase349);
+         completed = outcome298.completed && !stopped339;

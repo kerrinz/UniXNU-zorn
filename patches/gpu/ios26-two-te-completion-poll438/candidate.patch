@@ -1,0 +1,14 @@
+--- a/ZornDpuAutoRefreshTransfer340.h
++++ b/ZornDpuAutoRefreshTransfer340.h
+@@ -169,7 +169,10 @@
+     const bool live = liveMode(mode);
+     if (mode != Mode::Inherited && (!live || !target)) return;
+     const uint32_t deadlineUs = live ? LiveDeadlineUs : DeadlineUs;
+-    const bool quickCompletion = mode == Mode::LiveOneTe && completionDelay;
++    // Use the same post-kickoff sample cadence for the qualified two-TE
++    // path. Other two-TE and inherited transfer callers keep coarse polling.
++    const bool quickCompletion = completionDelay &&
++        (mode == Mode::LiveOneTe || (mode == Mode::Live && armWindow));
+     uint32_t maxPolls = live ? LiveDeadlineUs / 1000 : MaxPolls;
+     out[Status] = LeaseUnavailable;
+     if (!port.lease()) return;

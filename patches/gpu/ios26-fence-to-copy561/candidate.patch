@@ -1,0 +1,161 @@
+--- a/ZornGen7HostRing26.cpp
++++ b/ZornGen7HostRing26.cpp
+@@ -69,6 +69,10 @@
+ uint32_t presentationTail245=0,presentationCompleted245=0;
+ // Admission can sample the already validated tail while the presenter owns issuer.
+ uint32_t presentationCopyFence394=0;
++// One atomic word binds an exact observed CP fence to its observation time.
++// A stale or missing slot never contributes a sample or authorizes a read.
++uint64_t observedFence561[32]{};
++uint32_t watchFences561 = 0;
+ ZornPresentWake384::Event presentationWake384;
+ enum class PresentWait550 : unsigned { Issuer, Startup, CpuState, Submission, Fence, CpuWake, Count };
+ uint32_t presentWaitCounts550[unsigned(PresentWait550::Count)]{};
+@@ -2564,6 +2568,15 @@
+         __asm__ volatile("dc civac, %0\n\tdsb sy" : : "r"(fenceLine) : "memory");
+         const auto *words=static_cast<const uint32_t *>(fenceLine);
+         const uint32_t value = __atomic_load_n(&words[1],__ATOMIC_ACQUIRE);
++        if (value && value == fence && __atomic_load_n(&watchFences561, __ATOMIC_RELAXED)) {
++            auto *slot = &observedFence561[value % 32];
++            auto prior = __atomic_load_n(slot, __ATOMIC_RELAXED);
++            if (uint32_t(prior >> 32) < value) {
++                const uint64_t observed = (uint64_t(value) << 32) | uint32_t(nativeNow(nullptr));
++                while (uint32_t(prior >> 32) < value && !__atomic_compare_exchange_n(
++                    slot, &prior, observed, false, __ATOMIC_RELAXED, __ATOMIC_RELAXED)) {}
++            }
++        }
+         pendingFence553.afterRead(token, uint32_t(fence), value);
+         return value;
+     };
+@@ -2584,6 +2597,15 @@
+     return zorn26_await_fence_unlocked299(fence,timeoutNs,preflight,readHwFence,isStopped,nowNs,sleepIrqNs);
+ }
+
++extern "C" void zorn26_watch_fences561(bool enabled)
++{
++    __atomic_store_n(&watchFences561, uint32_t(enabled), __ATOMIC_RELAXED);
++}
++extern "C" uint32_t zorn26_observed_fence_us561(uint32_t fence)
++{
++    const uint64_t stamp = __atomic_load_n(&observedFence561[fence % 32], __ATOMIC_RELAXED);
++    return uint32_t(stamp >> 32) == fence ? uint32_t(stamp) : 0;
++}
+ void ZornGen7HostRing26::awaitApplicationLatestFenceIrq303(uint64_t timeoutNs)
+ {
+     if(!storage_ || !normal() || !timeoutNs)return;
+--- a/MiniIOMobileFramebuffer.cpp
++++ b/MiniIOMobileFramebuffer.cpp
+@@ -904,6 +904,8 @@
+
+ // Only accessed with the ordinary writer's fLock. The board's register reader
+ // is borrowed for the native callback and withdrawn before that callback exits.
++extern "C" void zorn26_watch_fences561(bool);
++extern "C" uint32_t zorn26_observed_fence_us561(uint32_t);
+ namespace {
+ struct NativeScan535 {
+     void publish() const;
+@@ -917,6 +919,9 @@
+     struct Frame {
+         uint32_t swap, fence, queuedUs, readableUs, copiedUs, scanAfterCopy;
+     } candidate{};
++    // Among changed and scan-qualified swaps with an exact fence read before
++    // cache acquisition, select the longest observed ready-to-readable delay.
++    uint32_t matched[8]{}; // count, swap, fence, queue, CP observation, readable, copy, scan delta
+     uint32_t frame[10]{}; // count, candidate fields, next scan, observation time, RGB
+     void sample(void *fb, const uint8_t *pixels, bool after,
+                 uint32_t swap = 0, uint32_t fence = 0, const ZornSwapPhases349 *phase = nullptr) {
+@@ -961,6 +966,21 @@
+                 if (priorQualified && qualifiedRgb != rgb) {
+                     ++row[5];
+                     if (candidate.fence && candidate.copiedUs >= candidate.readableUs) {
++                        const uint32_t seen = zorn26_observed_fence_us561(candidate.fence);
++                        if (seen && seen <= candidate.readableUs) {
++                            ++matched[0];
++                            const uint32_t start = seen > candidate.queuedUs ? seen : candidate.queuedUs;
++                            const uint32_t oldStart = matched[4] > matched[3] ? matched[4] : matched[3];
++                            if (matched[0] == 1 || candidate.readableUs - start > matched[5] - oldStart) {
++                                matched[1] = candidate.swap;
++                                matched[2] = candidate.fence;
++                                matched[3] = candidate.queuedUs;
++                                matched[4] = seen;
++                                matched[5] = candidate.readableUs;
++                                matched[6] = candidate.copiedUs;
++                                matched[7] = elapsed;
++                            }
++                        }
+                         ++frame[0];
+                         if (frame[0] == 1 || candidate.copiedUs - candidate.readableUs > frame[5] - frame[4]) {
+                             frame[1] = candidate.swap;
+@@ -984,12 +1004,14 @@
+ };
+ NativeScan535 nativeScan535;
+ uint32_t publishedScan535[10]{}, publishedFrame555[10]{};
+-uint32_t scanReady535 = 0;
++uint32_t publishedMatched561[8]{}, scanReady535 = 0;
+ void NativeScan535::publish() const
+ {
+     // All writer calls are serialized by the native framebuffer grant.
+     // CDC readers can keep copying the first, immutable observation.
+     if (__atomic_load_n(&scanReady535, __ATOMIC_ACQUIRE)) return;
++    zorn26_watch_fences561(false);
++    memcpy(publishedMatched561, matched, sizeof(matched));
+     memcpy(publishedScan535, row, sizeof(publishedScan535));
+     memcpy(publishedFrame555, frame, sizeof(frame));
+     __atomic_store_n(&scanReady535, 1u, __ATOMIC_RELEASE);
+@@ -998,6 +1020,7 @@
+ extern "C" void zorn26_begin_native_scan535(void *cookie, bool (*read)(void *, uint32_t &), uint32_t now)
+ {
+     nativeScan535 = {};
++    zorn26_watch_fences561(true);
+     nativeScan535.cookie = cookie;
+     nativeScan535.read = read;
+     nativeScan535.row[0] = now + 20000000;
+@@ -1008,6 +1031,12 @@
+     nativeScan535.read = nullptr;
+     nativeScan535.cookie = nullptr;
+     nativeScan535.publish();
++}
++extern "C" bool zorn26_snapshot_matched561(uint32_t (&out)[8])
++{
++    if (!__atomic_load_n(&scanReady535,__ATOMIC_ACQUIRE)) return false;
++    memcpy(out, publishedMatched561, sizeof(out));
++    return true;
+ }
+ extern "C" bool zorn26_snapshot_frame555(uint32_t (&out)[10])
+ {
+--- a/ZornUfsOwner26.cpp
++++ b/ZornUfsOwner26.cpp
+@@ -1158,6 +1158,7 @@
+ #include "ZornQseedRoundTrip.h"
+ #include "ZornQseedTrace477.h"
+ #include "ZornPostAutoRefresh479.h"
++extern "C" bool zorn26_snapshot_matched561(uint32_t (&)[8]);
+ extern "C" bool zorn26_snapshot_frame555(uint32_t (&)[10]);
+ extern "C" bool zorn26_snapshot_native_scan535(uint32_t (&)[10]);
+ extern "C" bool zorn26_auto_cadence_snapshot524(uint32_t (&)[12]);
+@@ -1647,14 +1648,23 @@
+         size = Queue::append(line, cap, size, claim, unsigned(claimBytes));
+     if (scan535[1]) {
+         uint32_t frame[10]{};
+-        if (zorn26_snapshot_frame555(frame)) {
++        if (!(completedFrames & 1u) && zorn26_snapshot_frame555(frame)) {
+             constexpr unsigned encoded = 4*((sizeof(frame)+2)/3);
+             char payload[7+encoded+1] = ",fs555=";
+             zorn26_base64_encode(payload+7, reinterpret_cast<const uint8_t *>(frame), sizeof(frame));
+             size = Queue::append(line, cap, size, payload, sizeof(payload)-1);
+         }
+     }
+-    if (scan535[1]) ordinaryCost549.observe(scan535[1]);
++    if (scan535[1]) {
++        uint32_t matched[8]{};
++        if ((completedFrames & 1u) && zorn26_snapshot_matched561(matched)) {
++            constexpr unsigned encoded = 4*((sizeof(matched)+2)/3);
++            char payload[7+encoded+1] = ",fm561=";
++            zorn26_base64_encode(payload+7, reinterpret_cast<const uint8_t *>(matched), sizeof(matched));
++            size = Queue::append(line, cap, size, payload, sizeof(payload)-1);
++        }
++        ordinaryCost549.observe(scan535[1]);
++    }
+     if (ordinaryCost549.count == 2) {
+         constexpr char prefix[] = ",cw549=";
+         constexpr unsigned encoded = 4 * ((sizeof(ordinaryCost549.rows) + 2) / 3);

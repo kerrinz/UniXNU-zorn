@@ -1,0 +1,204 @@
+--- /dev/null
++++ b/ZornEarlyDsiTiming381.h
+@@ -0,0 +1,93 @@
++// SPDX-License-Identifier: BSD-2-Clause-Patent
++#pragma once
++
++#include <string.h>
++#include "ZornScanoutPhase349.h"
++
++namespace ZornEarlyDsiTiming381 {
++namespace Trace = ZornScanoutTrace348;
++namespace Phase = ZornScanoutPhase349;
++
++enum Field : unsigned {
++    CadenceTE, Status, Retain, StartUs, StopUs, Attempts, Completed, Refused,
++    CapReached, ChangedMask, EntryPhase, RestorePhase, FinalConfig,
++    PriorWaits, PriorIdle, PriorMaxUs, CompletionOffsets,
++    Words = CompletionOffsets + Trace::MaxFlips,
++};
++constexpr unsigned PrefixBytes = sizeof(",ds381=") - 1;
++constexpr unsigned MaxBytes = PrefixBytes + 4 * ((Words * sizeof(uint32_t) + 2) / 3);
++
++inline bool snapshot(uint32_t (&out)[Words], uint32_t cadence,
++                     const uint32_t (&trace)[Trace::Words], const uint32_t (&phase)[Phase::Words])
++{
++    const auto status = trace[Trace::Status];
++    const auto completed = trace[Trace::Completed];
++    if (!status || status == Trace::Active || completed > Trace::MaxFlips) return false;
++
++    out[CadenceTE] = cadence;
++    out[Status] = status;
++    out[Retain] = trace[Trace::Retain];
++    out[StartUs] = trace[Trace::StartUs];
++    out[StopUs] = trace[Trace::StopUs];
++    out[Attempts] = trace[Trace::Attempts];
++    out[Completed] = completed;
++    out[Refused] = trace[Trace::Refused];
++    out[CapReached] = trace[Trace::CapReached];
++    out[ChangedMask] = phase[Phase::SampledRgbChanged];
++    out[EntryPhase] = trace[Trace::EntryPhase];
++    out[RestorePhase] = trace[Trace::RestorePhase];
++    out[FinalConfig] = trace[Trace::FinalConfig];
++    out[PriorWaits] = phase[Phase::PriorDsiWaitAttempts];
++    out[PriorIdle] = phase[Phase::PriorDsiWaitIdle];
++    out[PriorMaxUs] = phase[Phase::PriorDsiWaitMaxUs];
++
++    uint32_t previous = out[StartUs];
++    for (unsigned i = 0; i < completed; ++i) {
++        const auto done = trace[Trace::Frames + i * Trace::FrameWords + 2];
++        if (done <= previous) return false;
++        out[CompletionOffsets + i] = done - out[StartUs];
++        previous = done;
++    }
++    return true;
++}
++
++template<class Encode>
++unsigned format(char (&output)[MaxBytes + 1], const uint32_t (&row)[Words], Encode encode)
++{
++    if (row[Completed] > Trace::MaxFlips) return 0;
++    const unsigned count = CompletionOffsets + row[Completed];
++    uint8_t bytes[Words * sizeof(uint32_t)];
++    for (unsigned i = 0; i < count; ++i) {
++        for (unsigned j = 0; j < sizeof(uint32_t); ++j)
++            bytes[i * sizeof(uint32_t) + j] = uint8_t(row[i] >> (j * 8));
++    }
++    constexpr char prefix[] = ",ds381=";
++    for (unsigned i = 0; i < PrefixBytes; ++i) output[i] = prefix[i];
++    const unsigned size = count * sizeof(uint32_t);
++    encode(output + PrefixBytes, bytes, size);
++    return PrefixBytes + 4 * ((size + 2) / 3);
++}
++
++template<class Journal>
++unsigned append(char *line, unsigned cap, unsigned size,
++                const char *display, unsigned displayBytes, const char *touch, unsigned touchBytes,
++                Journal journal)
++{
++    auto bounded = [&](unsigned dsiBytes) {
++        const unsigned total = dsiBytes + touchBytes;
++        if (size >= cap || total >= cap - size) return 0u;
++        unsigned formatted = journal(cap - total);
++        if (!formatted || !total) return formatted;
++        if (dsiBytes) memcpy(line + formatted - 2, display, dsiBytes);
++        if (touchBytes) memcpy(line + formatted - 2 + dsiBytes, touch, touchBytes);
++        formatted += total;
++        memcpy(line + formatted - 2, "\r\n", 3);
++        return formatted;
++    };
++    if (displayBytes) {
++        if (const auto formatted = bounded(displayBytes)) return formatted;
++    }
++    if (const auto formatted = bounded(0)) return formatted;
++    return touchBytes ? journal(cap) : 0;
++}
++}
+--- a/ZornGen7DarwinBoardOwner.cpp
++++ b/ZornGen7DarwinBoardOwner.cpp
+@@ -56,6 +56,7 @@
+ #include "ZornScanoutHandoff345.h"
+ #include "ZornScanoutTrace348.h"
+ #include "ZornScanoutPhase349.h"
++#include "ZornEarlyDsiTiming381.h"
+ #include "touch-source313/ZornTouchThread26.h"
+ #include "ZornGen7OwnedArcVoltage.h"
+ 
+@@ -101,6 +102,14 @@
+     if (__atomic_load_n(&displayLeasePhase325, __ATOMIC_ACQUIRE) != 2) return;
+     for (unsigned i = 0; i < ZornScanoutTrace348::Words; ++i) out[i] = displayLiveTrace348[i];
+ }
++extern "C" uint32_t zorn26_live_scanout_period381();
++extern "C" bool zorn26_early_dsi_snapshot381(uint32_t (&out)[ZornEarlyDsiTiming381::Words])
++{
++    if (__atomic_load_n(&displayLeasePhase325, __ATOMIC_ACQUIRE) != 2) return false;
++    return ZornEarlyDsiTiming381::snapshot(out, zorn26_live_scanout_period381(),
++                                          displayLiveTrace348, displayLivePhase349);
++}
++
+ extern "C" void zorn26_display_live_phase349(uint32_t *out)
+ {
+     if (__atomic_load_n(&displayLeasePhase325, __ATOMIC_ACQUIRE) != 2) return;
+--- a/ZornUiSceneService269.cpp
++++ b/ZornUiSceneService269.cpp
+@@ -310,6 +310,16 @@
+     ZornScanoutAlias345::observe(out);
+ }
+ 
++#ifndef ZORN_SCANOUT_TEST_TE
++#define ZORN_SCANOUT_TEST_TE 2
++#endif
++static_assert(ZORN_SCANOUT_TEST_TE == 1 || ZORN_SCANOUT_TEST_TE == 2, "unsupported live TE period");
++
++extern "C" uint32_t zorn26_live_scanout_period381()
++{
++    return ZORN_SCANOUT_TEST_TE;
++}
++
+ extern "C" void zorn26_run_live_scanout348(
+     IOService *platform, const uint32_t (&held)[ZornDisplayHeldTiming335::Words],
+     uint32_t (&out)[ZornScanoutTrace348::Words], uint64_t deadline, const uint32_t &publication, uint32_t (&phase)[ZornScanoutPhase349::Words])
+@@ -416,10 +426,6 @@
+     namespace Live = ZornGopLiveSession348;
+     namespace P = ZornK80AutorefreshPeriod347;
+     namespace D = ZornDpuAutoRefreshTransfer340;
+-#ifndef ZORN_SCANOUT_TEST_TE
+-#define ZORN_SCANOUT_TEST_TE 2
+-#endif
+-    static_assert(ZORN_SCANOUT_TEST_TE == 1 || ZORN_SCANOUT_TEST_TE == 2, "unsupported live TE period");
+     static constexpr auto liveMode = ZORN_SCANOUT_TEST_TE == 1 ? D::Mode::LiveOneTe : D::Mode::Live;
+     static constexpr uint32_t liveConfig = uint32_t(liveMode);
+     struct Context {
+--- a/ZornUfsOwner26.cpp
++++ b/ZornUfsOwner26.cpp
+@@ -1016,6 +1016,8 @@
+ }
+ extern "C" void zorn26_vm_completed_totals264(uint64_t *);
+ #include "ZornKnownTask266.h"
++#include "ZornEarlyDsiTiming381.h"
++extern "C" bool zorn26_early_dsi_snapshot381(uint32_t (&)[ZornEarlyDsiTiming381::Words]);
+ extern "C" void zorn26_touch_smmu_report363(uint32_t *);
+ static unsigned zorn_gpu_progress_next201(void *cookie,char *line,unsigned cap,unsigned completedFrames){
+     auto *p=static_cast<ZornGpuProgress201 *>(cookie);
+@@ -1109,25 +1111,25 @@
+     static uint32_t journalCursor248=0;
+     uint32_t touch[7]{};
+     zorn26_touch_smmu_report363(touch);
+-    char summary[72]{};
+-    unsigned summaryBytes = 0;
++    namespace Display = ZornEarlyDsiTiming381;
++    uint32_t display[Display::Words]{};
++    char displaySummary[Display::MaxBytes + 1];
++    const unsigned displayBytes = zorn26_early_dsi_snapshot381(display) ?
++        Display::format(displaySummary, display, zorn26_base64_encode) : 0;
++    char touchSummary[72];
++    unsigned touchBytes = 0;
+     if (touch[0]) {
+-        const int count = snprintf(summary, sizeof(summary), ",ts371=%08x/%08x/%08x/%08x/%08x/%08x/%08x",
++        const int count = snprintf(touchSummary, sizeof(touchSummary), ",ts371=%08x/%08x/%08x/%08x/%08x/%08x/%08x",
+                                   touch[0], touch[1], touch[2], touch[3], touch[4], touch[5], touch[6]);
+-        if (count > 0 && unsigned(count) < sizeof(summary)) summaryBytes = unsigned(count);
+-    }
+-    unsigned formatted = 0;
+-    if (summaryBytes && size + summaryBytes < cap) {
+-        formatted = zorn_journal_append248(line, cap - summaryBytes, size, journalCursor248,
++        if (count > 0 && unsigned(count) < sizeof(touchSummary)) touchBytes = unsigned(count);
++    }
++    // Preserve the existing journal, including the touch summary, when a
++    // full display timing fragment cannot fit in this CDC progress frame.
++    size = Display::append(line, cap, size, displaySummary, displayBytes, touchSummary, touchBytes,
++        [&](unsigned limit) {
++            return zorn_journal_append248(line, limit, size, journalCursor248,
+                                           zorn26_journal_snapshot248, zorn26_base64_encode);
+-        if (formatted) {
+-            memcpy(line + formatted - 2, summary, summaryBytes);
+-            formatted += summaryBytes;
+-            memcpy(line + formatted - 2, "\r\n", 3);
+-        }
+-    }
+-    size = formatted ? formatted : zorn_journal_append248(line, cap, size, journalCursor248,
+-                                                           zorn26_journal_snapshot248, zorn26_base64_encode);
++        });
+     if(size){p->emittedPoint=point;zornCallbackEmitted222=callbackPoint;}
+     return size;
+ }

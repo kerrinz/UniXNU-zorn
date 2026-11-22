@@ -1,0 +1,176 @@
+diff --git a/OpenScreenProbe.mm b/OpenScreenProbe.mm
+--- a/OpenScreenProbe.mm
++++ b/OpenScreenProbe.mm
+@@ -2,8 +2,12 @@
+ #import <Foundation/Foundation.h>
+ #include <cerrno>
+ #include <cstdio>
++#include <cstring>
++#include <initializer_list>
+ #include <dlfcn.h>
+ #include <mach/mach_time.h>
++#include <sys/mount.h>
++#include <sys/stat.h>
+ #include <sys/sysctl.h>
+ #include <unistd.h>
+ #include "ZornScreenProbeSync401.h"
+@@ -14,6 +18,9 @@
+ + (id)defaultWorkspace;
+ + (id)applicationProxyForIdentifier:(NSString *)identifier;
+ - (NSURL *)bundleURL;
++- (BOOL)_LSPrivateRebuildApplicationDatabasesForSystemApps:(BOOL)system
++                                                 internal:(BOOL)internal
++                                                     user:(BOOL)user;
+ - (BOOL)openApplicationWithBundleID:(NSString *)identifier;
+ @end
+ 
+@@ -21,6 +28,7 @@
+ namespace Sync = ZornScreenProbeSync401;
+ NSString *const BundleID = @"org.unixnu.screen-probe";
+ NSString *const BundlePath = @"/Applications/ScreenProbe.app";
++constexpr uint64_t EarliestRegistrationUs = 45000000;
+ constexpr uint64_t WaitUntilUs = 220000000;
+ constexpr uint64_t MinimumOpenLeadUs = 2500000;
+ constexpr useconds_t PollUs = 100000;
+@@ -36,25 +44,99 @@
+     return uint64_t(__uint128_t(mach_absolute_time()) * scale.numer / scale.denom / 1000);
+ }
+ 
+-int openRegisteredProbe()
++bool volatileAppRegistry()
+ {
+-    if (!dlopen("/System/Library/Frameworks/CoreServices.framework/CoreServices", RTLD_NOW | RTLD_LOCAL))
+-        return report("launch_services_unavailable", 6);
+-    Class proxyClass = NSClassFromString(@"LSApplicationProxy");
+-    Class workspaceClass = NSClassFromString(@"LSApplicationWorkspace");
+-    if (![proxyClass respondsToSelector:@selector(applicationProxyForIdentifier:)] ||
+-        ![workspaceClass respondsToSelector:@selector(defaultWorkspace)])
+-        return report("bundle_lookup_unavailable", 7);
++    struct statfs root{}, var{};
++    if (statfs("/", &root) || !(root.f_flags & MNT_RDONLY) ||
++        statfs("/private/var", &var) || (var.f_flags & MNT_RDONLY) ||
++        std::strcmp(var.f_fstypename, "ramfs") || std::strcmp(var.f_mntonname, "/private/var"))
++        return false;
++
++    // LaunchServices may use both the daemon's caches and the mobile caches.
++    // Check the actual filesystem, rather than the mere presence of a directory.
++    for (const char *path : {"/private/var/db/lsd", "/private/var/mobile/Library/Caches"}) {
++        struct statfs cache{};
++        if (statfs(path, &cache) || std::memcmp(&cache.f_fsid, &var.f_fsid, sizeof(var.f_fsid)))
++            return false;
++    }
++    struct statfs *mounts = nullptr;
++    const int count = getmntinfo(&mounts, MNT_NOWAIT);
++    if (count <= 0) return false;
++    for (int i = 0; i < count; ++i) {
++        const auto &volume = mounts[i];
++        if (!(volume.f_flags & MNT_RDONLY) && std::strcmp(volume.f_fstypename, "ramfs") &&
++            std::strcmp(volume.f_fstypename, "devfs"))
++            return false;
++    }
++    return true;
++}
++
++bool bundleOnReadOnlyRoot()
++{
++    NSBundle *bundle = [NSBundle bundleWithPath:BundlePath];
++    if (![bundle.bundleIdentifier isEqualToString:BundleID] ||
++        ![bundle.executablePath isEqualToString:[BundlePath stringByAppendingPathComponent:@"ScreenProbe"]])
++        return false;
++    struct stat directory{}, executable{};
++    struct statfs root{}, location{};
++    return !lstat(BundlePath.fileSystemRepresentation, &directory) &&
++        S_ISDIR(directory.st_mode) && !directory.st_uid &&
++        !lstat(bundle.executablePath.fileSystemRepresentation, &executable) &&
++        S_ISREG(executable.st_mode) && !executable.st_uid &&
++        !statfs("/", &root) && (root.f_flags & MNT_RDONLY) &&
++        !statfs(BundlePath.fileSystemRepresentation, &location) &&
++        !std::memcmp(&root.f_fsid, &location.f_fsid, sizeof(root.f_fsid));
++}
++
++NSURL *registeredURL(Class proxyClass)
++{
+     id proxy = [proxyClass applicationProxyForIdentifier:BundleID];
+-    NSURL *url = [proxy respondsToSelector:@selector(bundleURL)] ? [proxy bundleURL] : nil;
+-    if (![url isKindOfClass:NSURL.class] || !url.isFileURL || ![url.path isEqualToString:BundlePath])
+-        return report("bundle_registration_mismatch", 8);
+-    id workspace = [workspaceClass defaultWorkspace];
+-    if (![workspace respondsToSelector:@selector(openApplicationWithBundleID:)])
+-        return report("foreground_request_unavailable", 9);
+-    return [workspace openApplicationWithBundleID:BundleID] ?
+-        report("foreground_request_accepted", 0) : report("foreground_request_refused", 10);
++    return [proxy respondsToSelector:@selector(bundleURL)] ? [proxy bundleURL] : nil;
+ }
++
++bool isExpectedURL(NSURL *url)
++{
++    return [url isKindOfClass:NSURL.class] && url.isFileURL && [url.path isEqualToString:BundlePath];
++}
++
++struct Registration {
++    Class proxyClass = Nil;
++    id workspace = nil;
++
++    int prepare()
++    {
++        if (!dlopen("/System/Library/Frameworks/CoreServices.framework/CoreServices", RTLD_NOW | RTLD_LOCAL))
++            return report("launch_services_unavailable", 6);
++        proxyClass = NSClassFromString(@"LSApplicationProxy");
++        Class workspaceClass = NSClassFromString(@"LSApplicationWorkspace");
++        if (![proxyClass respondsToSelector:@selector(applicationProxyForIdentifier:)] ||
++            ![workspaceClass respondsToSelector:@selector(defaultWorkspace)])
++            return report("bundle_lookup_unavailable", 7);
++        workspace = [workspaceClass defaultWorkspace];
++        NSURL *actual = registeredURL(proxyClass);
++        if (isExpectedURL(actual)) return 0;
++        // A record for a different URL is a conflict. Only seed an absent entry.
++        if (actual || !bundleOnReadOnlyRoot() || !volatileAppRegistry())
++            return report("bundle_registration_mismatch", 8);
++        if (![workspace respondsToSelector:@selector(_LSPrivateRebuildApplicationDatabasesForSystemApps:internal:user:)])
++            return report("foreground_request_unavailable", 9);
++        // Same system/internal scope as UniXNU-houji. No user app rebuild.
++        if (![workspace _LSPrivateRebuildApplicationDatabasesForSystemApps:YES internal:YES user:NO] ||
++            !isExpectedURL(registeredURL(proxyClass)))
++            return report("bundle_registration_mismatch", 8);
++        return 0;
++    }
++
++    int open()
++    {
++        if (!isExpectedURL(registeredURL(proxyClass)))
++            return report("bundle_registration_mismatch", 8);
++        if (![workspace respondsToSelector:@selector(openApplicationWithBundleID:)])
++            return report("foreground_request_unavailable", 9);
++        return [workspace openApplicationWithBundleID:BundleID] ?
++            report("foreground_request_accepted", 0) : report("foreground_request_refused", 10);
++    }
++};
+ }
+ 
+ int main()
+@@ -66,15 +148,23 @@
+             return report("clock_unavailable", 2);
+         // Bound a blocking Launch Services call independently of the poll.
+         alarm(230);
++        Registration registration;
++        bool prepared = false;
+         while (microseconds(scale) < WaitUntilUs) {
++            if (!prepared && microseconds(scale) >= EarliestRegistrationUs) {
++                @try {
++                    if (const int failure = registration.prepare()) return failure;
++                    prepared = true;
++                } @catch (NSException *) { return report("launch_services_exception", 11); }
++            }
+             Sync::Plan plan{};
+             size_t size = sizeof(plan);
+             if (sysctlbyname(Sync::Sysctl, &plan, &size, nullptr, 0) == 0) {
+                 const uint64_t now = microseconds(scale);
+-                if (size != sizeof(plan) || !Sync::valid(plan, now) ||
++                if (!prepared || size != sizeof(plan) || !Sync::valid(plan, now) ||
+                     plan.plannedUs < now || plan.plannedUs - now < MinimumOpenLeadUs)
+                     return report("plan_too_late_or_invalid", 3);
+-                @try { return openRegisteredProbe(); }
++                @try { return registration.open(); }
+                 @catch (NSException *) { return report("launch_services_exception", 11); }
+             }
+             if (errno != ENOENT) return report("plan_read_failed", 4);

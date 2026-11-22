@@ -1,0 +1,66 @@
+--- a/ZornSustainedScanout400.h
++++ b/ZornSustainedScanout400.h
+@@ -5,5 +5,5 @@
+ 
+ namespace ZornSustainedScanout400 {
+-constexpr uint32_t DurationUs = 12000000;
++constexpr uint32_t DurationUs = 36000000;
+ constexpr uint32_t MaxAttempts = 1536;
+ constexpr uint32_t WatchReserveUs = 7000000;
+--- a/ZornUiSceneService269.cpp
++++ b/ZornUiSceneService269.cpp
+@@ -10,4 +10,5 @@
+ #include "ZornQseedRoundTrip.h"
+ #include "ZornQseedTrace477.h"
++#include "ZornPostAutoRefresh479.h"
+ #include "ZornScreenProbeState448.inc"
+ #include <sys/proc_private.h>
+@@ -309,5 +310,14 @@
+ uint32_t qseedRoundTripPublished476 = 0;
+ uint32_t qseedTrace477[ZornQseedTrace477::Words]{};
++uint32_t postRefresh479[ZornPostAutoRefresh479::Words]{};
++uint32_t postRefreshPublished479 = 0;
+ constexpr uint32_t QseedDwellMs476 = 750;
++}
++
++extern "C" bool zorn26_post_refresh_snapshot479(uint32_t (&out)[ZornPostAutoRefresh479::Words])
++{
++    if (!__atomic_load_n(&postRefreshPublished479, __ATOMIC_ACQUIRE)) return false;
++    memcpy(out, postRefresh479, sizeof(out));
++    return true;
+ }
+ 
+@@ -758,4 +768,11 @@
+     } else if (context.mapping) {
+         context.mapping->release();
++        uint64_t reservePost = 0;
++        nanoseconds_to_absolutetime(2000000000ull, &reservePost);
++        const auto now = mach_absolute_time();
++        if (out[R::Status] == R::Restored && now < deadline && deadline - now >= reservePost &&
++            ZornPostAutoRefresh479::sample(port, postRefresh479)) {
++            __atomic_store_n(&postRefreshPublished479, 1u, __ATOMIC_RELEASE);
++        }
+     }
+ }
+--- a/ZornUfsOwner26.cpp
++++ b/ZornUfsOwner26.cpp
+@@ -1152,4 +1152,6 @@
+ #include "ZornQseedRoundTrip.h"
+ #include "ZornQseedTrace477.h"
++#include "ZornPostAutoRefresh479.h"
++extern "C" bool zorn26_post_refresh_snapshot479(uint32_t (&)[ZornPostAutoRefresh479::Words]);
+ extern "C" bool zorn26_qseed_trace477(uint32_t (&)[ZornQseedTrace477::Words]);
+ extern "C" bool zorn26_qseed_snapshot476(uint32_t (&)[ZornQseedRoundTrip::Words]);
+@@ -1312,4 +1314,12 @@
+             size = ZornQueueAdmission397::append(line, cap, size, payload, unsigned(count));
+     }
++    uint32_t post[ZornPostAutoRefresh479::Words]{};
++    if (zorn26_post_refresh_snapshot479(post)) {
++        char payload[72];
++        const int count = snprintf(payload, sizeof(payload), ",au479=%x/%x/%x/%x/%x/%x/%x",
++            ZornSustainedScanout400::DurationUs, post[0], post[1], post[2], post[3], post[4], post[5]);
++        if (count > 0 && unsigned(count) < sizeof(payload))
++            size = ZornQueueAdmission397::append(line, cap, size, payload, unsigned(count));
++    }
+     static uint32_t journalCursor248=0;
+     uint32_t touch[7]{};

@@ -1,0 +1,20 @@
+diff --git a/ZornScreenProbeLaunch448.h b/ZornScreenProbeLaunch448.h
+--- a/ZornScreenProbeLaunch448.h
++++ b/ZornScreenProbeLaunch448.h
+@@ -38,7 +38,7 @@
+     return 0;
+ }
+ 
+-#define ZORN_SCREEN_RESULT_LIMIT454 18
++#define ZORN_SCREEN_RESULT_LIMIT454 20
+ 
+ // The wire reserves zero and encodes a reported exit status plus one.
+ static inline unsigned zorn_screen_probe_result448(const char *data, size_t size)
+@@ -56,6 +56,7 @@
+         "registry_rebuild_unavailable",
+         "registry_rebuild_refused",
+         "registry_lookup_after_rebuild_failed",
++        "registry_prepare_overran", "registry_lookup_overran",
+     };
+     const size_t head = sizeof(prefix) - 1, tail = sizeof(suffix) - 1;
+     if (!data || size <= head || size > 96 || data[size - 1] != '\n' ||

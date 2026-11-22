@@ -1,0 +1,74 @@
+--- a/ZornSustainedScanout400.h
++++ b/ZornSustainedScanout400.h
+@@ -5,6 +5,15 @@
+ 
+ namespace ZornSustainedScanout400 {
+ constexpr uint32_t DurationUs = 96000000;
++// Bounded ordinary presentation after the diagnostic window. The owner
++// supplies its actual deadline less the existing restore/report reserve.
++constexpr uint32_t MaxTailUs = 24000000;
++constexpr uint64_t tailTicks(uint64_t diagnosticEnd, uint64_t latest, uint64_t limit)
++{
++    if (latest <= diagnosticEnd) return 0;
++    const uint64_t remaining = latest - diagnosticEnd;
++    return remaining < limit ? remaining : limit;
++}
+ constexpr uint32_t MaxAttempts = 3072;
+ constexpr uint32_t OpticalLastFrame = (1u << 11) - 1;
+ constexpr uint32_t OpticalWindowUs = 60000000;
+--- a/ZornUiSceneService269.cpp
++++ b/ZornUiSceneService269.cpp
+@@ -927,6 +927,13 @@
+                 s.out[R::Retain] = entry.keepResources;
+                 return false;
+             }
++            // Carry the latest allowed manual flip into the GOP writer in
++            // absolute ticks. Autonomous calibration retains its original window.
++            uint64_t rollbackTicks = 0;
++            nanoseconds_to_absolutetime((ZornSustainedScanout400::WatchReserveUs + 2000000ull) * 1000,
++                                       &rollbackTicks);
++            if (!c.twoTe.arm.safeLines && c.ownerDeadline > rollbackTicks)
++                s.deadline = c.ownerDeadline - rollbackTicks;
+             s.back = reinterpret_cast<uint8_t *>(c.mapping->getVirtualAddress());
+             qseedRoundTrip476[Q::Status] = Q::Ready;
+             return true;
+--- a/MiniIOMobileFramebuffer.cpp
++++ b/MiniIOMobileFramebuffer.cpp
+@@ -875,7 +875,12 @@
+         nanoseconds_to_absolutetime(uint64_t(Trace348::WindowUs) * 1000, &interval);
+         s.traceDeadline = begin + interval;
+         nanoseconds_to_absolutetime(uint64_t(ZornSustainedScanout400::DurationUs) * 1000, &interval);
+-        s.deadline = begin + interval;
++        const uint64_t diagnosticEnd = begin + interval;
++        uint64_t tailLimit = 0;
++        nanoseconds_to_absolutetime(uint64_t(ZornSustainedScanout400::MaxTailUs) * 1000, &tailLimit);
++        // Keep the same locked session and mappings through the boundary.
++        // The presenter and the sleeping owner see the same final deadline.
++        s.deadline = diagnosticEnd + ZornSustainedScanout400::tailTicks(diagnosticEnd, s.deadline, tailLimit);
+         s.out[Trace348::StartUs] = s.sustained.startUs = uint32_t(zornDisplayUptimeUs348(begin));
+         zornRgbActive453 = {s.sustained.startUs, 0, 0, 0, 0};
+         zornActiveSeconds482 = {};
+--- a/ZornScanoutSeconds482.h
++++ b/ZornScanoutSeconds482.h
+@@ -6,7 +6,7 @@
+ namespace ZornScanoutSeconds482 {
+ 
+ constexpr uint32_t SecondUs = 1000000;
+-constexpr unsigned Seconds = 97; // 96-second window and a final in-flight transfer.
++constexpr unsigned Seconds = 121; // Diagnostic window, bounded ordinary tail and a final in-flight transfer.
+ 
+ struct Bin {
+     uint8_t completed;
+--- a/ZornUfsOwner26.cpp
++++ b/ZornUfsOwner26.cpp
+@@ -1388,8 +1388,8 @@
+     char sustainedSummary[100], stageSummary[160], lossSummary[75], rgbSummary[54], timingSummary[128], gapSummary[95];
+     unsigned sustainedBytes = 0, stageBytes = 0, lossBytes = 0, rgbBytes = 0, timingBytes = 0, gapBytes = 0;
+     static_assert(ZornScanoutSeconds482::Seconds ==
+-                  ZornSustainedScanout400::DurationUs / ZornScanoutSeconds482::SecondUs + 1);
+-    constexpr char cadencePrefix[] = ",pc521=";
++                  (ZornSustainedScanout400::DurationUs + ZornSustainedScanout400::MaxTailUs) / ZornScanoutSeconds482::SecondUs + 1);
++    constexpr char cadencePrefix[] = ",pc523=";
+     constexpr unsigned prefixBytes = sizeof(cadencePrefix) - 1;
+     char cadenceSummary[prefixBytes + ((2 * ZornScanoutSeconds482::Seconds + 2) / 3) * 4 + 1];
+     unsigned cadenceBytes = 0;

@@ -38,7 +38,16 @@ static void surfaceHold(MiniIOSurface*s){assert(held);++s->holders;}
 static void IOLockLock(void*){assert(!held&&!busy);held=true;}
 '''
 # Original lifecycle code,including246 reset,is extracted instead of a release stub.
-u=(S/'MiniIOSurface.cpp').read_text()
+u=t
+indexed='static unsigned nextOccupiedSurface(' in u
+if indexed:
+    start=u.index('static uint64_t gSurfaceOccupied')
+    prefix=prefix.replace('MINISURF_TABLE_SIZE=16','MINISURF_TABLE_SIZE=16384')
+    prefix+=u[start:u.index('static uint32_t         gSurfaceNext',start)]
+    start=u.index('gSurfaceOccupied[sid / 64] |=')
+    prefix=prefix.replace('gSurfaceCount=1','gSurfaceCount=0').replace('gSurfaceBytes=2*PAGE_SIZE','gSurfaceBytes=0')
+    prefix+='static void publish(unsigned sid, MiniIOSurface *s) {\n'+u[start:u.index('gSurfaceCount++;',start)]+'++gSurfaceCount;gSurfaceBytes+=s->info.allocSize;}\n'
+
 a=u.index('static void\nsurfaceUnhold(');z=u.index('\n}\n',a)+3
 unhold=u[a:z]
 a=u.index('void\nMiniIOSurfaceDrop(');z=u.index('\n}\n',a)+3
@@ -63,7 +72,22 @@ int main(){
  assert(!zorn_surface_copy_backing246(b,nullptr));assert(!held);
  p=zorn_surface_copy_backing246(b,&status);assert(p==&one&&one.holders==2);MiniIOSurfaceDrop(&one);assert(one.holders==1&&gSurfaceTable[1]==&one&&!one.released);zorn_surface_drop246(p);assert(one.holders==0&&one.released&&!gSurfaceTable[1]&&zornSurfaceFence246[1]==0);gSurfaceTable[1]=&other;assert(zorn_surface_fence246(1)==0);
 }
-''';f=O/'actual-surface.cpp';f.write_text(prefix+actual+main);runs=[]
+'''
+if indexed:
+    main=main.replace('gSurfaceTable[1]=&one;', 'publish(1,&one);')
+    main=main.replace('gSurfaceTable[2]=&alias;', 'publish(2,&alias);')
+    main=main.replace('gSurfaceTable[2]=nullptr;', 'MiniIOSurfaceDrop(&alias);')
+    main=main.replace('gSurfaceTable[1]=&other;', 'assert(nextOccupiedSurface(1)==MINISURF_TABLE_SIZE);publish(1,&other);')
+    main=main.replace('Memory source{', '''MiniIOSurface edge{};
+ for(unsigned sid : {63u,64u,65u,16383u}) {
+     edge.sid=sid;edge.holders=1;publish(sid,&edge);
+     assert(nextOccupiedSurface(1)==sid && nextOccupiedSurface(sid)==sid);
+     assert(nextOccupiedSurface(sid+1)==MINISURF_TABLE_SIZE);
+     MiniIOSurfaceDrop(&edge);assert(nextOccupiedSurface(1)==MINISURF_TABLE_SIZE);
+ }
+ Memory source{''')
+    prefix='#include <initializer_list>\n'+prefix
+f=O/'actual-surface.cpp';f.write_text(prefix+actual+main);runs=[]
 for size in [4096,16384]:
  args=['/usr/bin/clang++','-std=c++17','-fsanitize=address,undefined','-fno-omit-frame-pointer','-I',str(S),'-DPAGE_SIZE='+str(size),str(f),'-o',str(O/('check'+str(size)))];p=subprocess.run(args,capture_output=True);(O/f'compile{size}.log').write_bytes(p.stdout+p.stderr);assert not p.returncode,p.stderr;p=subprocess.run([str(O/('check'+str(size)))],capture_output=True);(O/f'run{size}.log').write_bytes(p.stdout+p.stderr);assert not p.returncode,p.stderr;runs.append(dict(CPU_page_bytes=size,exit=p.returncode))
 sha=lambda p:hashlib.sha256(p.read_bytes()).hexdigest();(O/'result.json').write_text(json.dumps(dict(passed=True,actual_kernel_helper_extracted=True,header_sha256=sha(S/'ZornSurfaceBacking246.h'),source_sha256=sha(S/'MiniIOSurface.cpp'),ASan_UBSan=runs,checks=['full extent cross-segment match','retain/drop balance','wrapped memory','ambiguous alias refuses attribution','late page mismatch','busy lookup/completion','same SID foreign live object refuses completion','actual unhold/drop lifetime and SID-reuse fence reset','budget exhaustion','overflow','monotonic nonzero actual fence'],limits='Host descriptor/lock/surface table stubs;no hardware or GPU write proof'),indent=2)+'\n');shutil.copy2(__file__,O/'test.py');print('PASS actual surface helper + full span matcher ASan/UBSan at4K/16K CPU geometry')

@@ -1,0 +1,58 @@
+--- a/ZornOpticalPresentMarkers486.h
++++ b/ZornOpticalPresentMarkers486.h
+@@ -77,17 +77,19 @@
+         auto *pixels = reinterpret_cast<volatile uint64_t *>(memory);
+         for (unsigned band = 0; band < Bands; ++band) {
+             const auto cells = dataCells(frameId, tag, band);
++            uint64_t pairs[Cells];
++            for (unsigned cell = 0; cell < Cells; ++cell) {
++                const auto color = cells & (1u << cell) ? White : Black;
++                pairs[cell] = (uint64_t(color) << 32) | color;
++            }
+             for (unsigned y = 0; y < Height; ++y) {
+                 auto *row = pixels + ((Rows[band] + y) * pitch + X) / 2;
+-                for (unsigned cell = 0; cell < Cells; ++cell) {
+-                    const auto color = cells & (1u << cell) ? White : Black;
+-                    const uint64_t pair = (uint64_t(color) << 32) | color;
+-                    for (unsigned i = 0; i < Cell / 2; ++i) {
+-                        const auto x = cell * (Cell / 2) + i;
+-                        saved[band][y][x] = row[x];
+-                        row[x] = pair;
+-                    }
+-                }
++                // Snapshot a contiguous device row before issuing stores to it.
++                for (unsigned x = 0; x < Width / 2; ++x)
++                    saved[band][y][x] = row[x];
++                for (unsigned cell = 0; cell < Cells; ++cell)
++                    for (unsigned i = 0; i < Cell / 2; ++i)
++                        row[cell * (Cell / 2) + i] = pairs[cell];
+             }
+         }
+         rateValid = showRate;
+@@ -102,12 +104,20 @@
+                 digits(text, rate->completed);
+                 digits(text + 4, rate->changed);
+             }
+-            for (unsigned y = 0; y < RateHeight; ++y) {
+-                auto *row = pixels + ((RateY + y) * pitch + RateX) / 2;
+-                for (unsigned x = 0; x < RateWidth / 2; ++x) {
+-                    savedRate[y][x] = row[x];
+-                    const uint64_t pixel = ratePixel(text, 2*x, y);
+-                    row[x] = pixel << 32 | pixel;
++            // Each glyph pixel is a uniform RateScale-by-RateScale block.
++            for (unsigned top = 0; top < RateHeight; top += RateScale) {
++                uint64_t pairs[RateWidth / RateScale];
++                for (unsigned block = 0; block < RateWidth / RateScale; ++block) {
++                    const uint64_t color = ratePixel(text, block * RateScale, top);
++                    pairs[block] = (color << 32) | color;
++                }
++                for (unsigned y = top; y < top + RateScale; ++y) {
++                    auto *row = pixels + ((RateY + y) * pitch + RateX) / 2;
++                    for (unsigned x = 0; x < RateWidth / 2; ++x)
++                        savedRate[y][x] = row[x];
++                    for (unsigned block = 0; block < RateWidth / RateScale; ++block)
++                        for (unsigned i = 0; i < RateScale / 2; ++i)
++                            row[block * (RateScale / 2) + i] = pairs[block];
+                 }
+             }
+         }

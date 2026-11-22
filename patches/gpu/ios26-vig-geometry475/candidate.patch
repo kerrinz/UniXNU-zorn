@@ -1,0 +1,60 @@
+--- a/ZornUiSceneService269.cpp
++++ b/ZornUiSceneService269.cpp
+@@ -7,4 +7,5 @@
+ #include "ZornScreenProbeSync401.h"
+ #include "ZornPresentTrace245.h"
++#include "ZornVigMediaGeometry.h"
+ #include "ZornScreenProbeState448.inc"
+ #include <sys/proc_private.h>
+@@ -275,4 +276,16 @@
+ }
+ 
++namespace {
++uint32_t vigGeometry475[ZornVigMediaGeometry::Words]{};
++uint32_t vigGeometryPublished475 = 0;
++}
++
++extern "C" bool zorn26_vig_geometry_snapshot475(uint32_t (&out)[ZornVigMediaGeometry::Words])
++{
++    if (!__atomic_load_n(&vigGeometryPublished475, __ATOMIC_ACQUIRE)) return false;
++    memcpy(out, vigGeometry475, sizeof(out));
++    return true;
++}
++
+ extern "C" void zorn26_capture_held_dpu335(
+     IOService *platform, uint32_t (&out)[ZornDisplayHeldTiming335::Words])
+@@ -307,4 +320,9 @@
+     }
+     for (unsigned i = 0; i < Smmu::Words; ++i) out[Used + i] = smmu[i];
++    if (out[ActiveCtl] == 1 && out[ActiveFetch] == 0x30000) {
++        vigGeometry475[0] = ZornVigMediaGeometry::sample(
++            [&] { return checkedClock(clock, lease) == Result::Observed; }, mdp, vigGeometry475);
++        __atomic_store_n(&vigGeometryPublished475, 1u, __ATOMIC_RELEASE);
++    }
+ }
+ 
+--- a/ZornUfsOwner26.cpp
++++ b/ZornUfsOwner26.cpp
+@@ -1149,4 +1149,6 @@
+ extern "C" bool zorn26_scanout_loss_snapshot431(uint32_t (&)[7]);
+ #include "ZornScreenProbeLaunch448.h"
++#include "ZornVigMediaGeometry.h"
++extern "C" bool zorn26_vig_geometry_snapshot475(uint32_t (&)[ZornVigMediaGeometry::Words]);
+ extern "C" uint32_t zorn26_root_overlay_stage447();
+ extern "C" bool zorn26_scaled_stage_snapshot408(ZornScaledStageTrace408::Summary &);
+@@ -1408,4 +1410,15 @@
+     size = Queue::append(line, cap, size, timingSummary, timingBytes);
+     size = Queue::append(line, cap, size, gapSummary, gapBytes);
++    namespace Vig = ZornVigMediaGeometry;
++    static_assert(__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__);
++    constexpr unsigned vigPrefix = sizeof(Vig::Prefix) - 1;
++    constexpr unsigned vigBytes = vigPrefix + Vig::EncodedBytes;
++    uint32_t vig[Vig::Words]{};
++    if (size && size < cap && vigBytes < cap - size && zorn26_vig_geometry_snapshot475(vig)) {
++        char payload[vigBytes + 1];
++        memcpy(payload, Vig::Prefix, vigPrefix);
++        zorn26_base64_encode(payload + vigPrefix, reinterpret_cast<const uint8_t *>(vig), sizeof(vig));
++        size = Queue::append(line, cap, size, payload, vigBytes);
++    }
+     if(size){p->emittedPoint=point;zornCallbackEmitted222=callbackPoint;}
+     return size;

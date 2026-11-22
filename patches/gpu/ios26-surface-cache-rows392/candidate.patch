@@ -1,0 +1,105 @@
+--- a/MiniIOMobileFramebuffer.cpp
++++ b/MiniIOMobileFramebuffer.cpp
+@@ -173,7 +173,11 @@
+ }
+ #endif
+ 
+-static bool houji26AcquireSurface(MiniIOSurface *surface) {
++static bool houji26AcquireSurface(MiniIOSurface *surface
++#if defined(ZORN_IOS26)
++    , uint32_t firstRow, uint32_t endRow
++#endif
++) {
+     if (!surface) return false;
+ #if !defined(ZORN_IOS26)
+     const uint64_t bytes = (uint64_t)surface->info.bytesPerRow * surface->info.height;
+@@ -184,15 +188,20 @@
+     uintptr_t base;
+     size_t capacity;
+     if (!houji26SurfaceStorage(*surface, base, capacity)) return false;
++    unsigned line = 4U << ((__builtin_arm_rsr64("CTR_EL0") >> 16) & 15);
+ #if defined(ZORN_IOS26)
+     Zorn26PixelSpan span;
+     if (!zorn26PackedPixelSpan(surface->info, base, capacity, (uintptr_t)surface->kpixels, span)) return false;
+-    const uintptr_t pixels = span.address;
+-    const size_t bytes = span.bytes;
++    // Keep the previous full-surface cache range and size admission checks.
++    HoujiSurfaceCacheRange full;
++    if (span.bytes > 256U * 1024 * 1024 ||
++        !houji_surface_cache_range(base, capacity, span.address, span.bytes, line, &full) ||
++        firstRow >= endRow || endRow > surface->info.height) return false;
++    const uintptr_t pixels = span.address + size_t(firstRow) * surface->info.bytesPerRow;
++    const size_t bytes = size_t(endRow - firstRow) * surface->info.bytesPerRow;
+ #else
+     const uintptr_t pixels = (uintptr_t)surface->pixels();
+ #endif
+-    unsigned line = 4U << ((__builtin_arm_rsr64("CTR_EL0") >> 16) & 15);
+     HoujiCache26 ops;
+     return houji26AcquirePixels(base, capacity, pixels, (size_t)bytes, line, PAGE_SIZE, ops);
+ }
+@@ -1833,6 +1842,38 @@
+ #endif
+ }
+ 
++#if defined(ZORN_IOS26)
++struct ZornCacheRows {
++    uint32_t first, end;
++};
++
++// Match drawLayer's validated source rectangles. A layer may read its next
++// row for bilinear filtering, but the lower contributor is clamped to this
++// rectangle. Full-row spans also cover horizontal filtering and stride.
++static ZornCacheRows zorn26CacheRows(MiniIOSurface *surface, const uint8_t *swap,
++                                    MiniIOSurface *const (&surfaces)[SWAP_LAYERS], bool recording)
++{
++    const auto &info = surface->info;
++    const ZornCacheRows full{0, info.height};
++    if (recording && surfaces[0] == surface) return full;
++
++    ZornCacheRows rows{info.height, 0};
++    for (unsigned i = 0; i < SWAP_LAYERS; ++i) {
++        if (surfaces[i] != surface) continue;
++        int32_t src[4];
++        memcpy(src, swap + SWAP_SOURCE(i), sizeof(src));
++        const int32_t sx = src[0], sy = src[1], sw = src[2], sh = src[3];
++        if (sw <= 0 || sh <= 0 || sx < 0 || sy < 0 || int64_t(sx) + sw > info.width ||
++            int64_t(sy) + sh > info.height)
++            return full;
++        if (uint32_t(sy) < rows.first) rows.first = uint32_t(sy);
++        const uint32_t end = uint32_t(int64_t(sy) + sh);
++        if (end > rows.end) rows.end = end;
++    }
++    return rows.first < rows.end ? rows : full;
++}
++#endif
++
+ void
+ IOMobileFramebuffer::presenter(void)
+ {
+@@ -1889,6 +1930,8 @@
+         // Sample before entering the lease so a concurrent retirement between
+         // the readiness refusal and wait arming cannot be lost.
+         const uint64_t progressEpoch = zorn_gen7_present_progress_epoch384();
++        MiniIOSurface *synchronized[SWAP_LAYERS]{};
++        unsigned synchronizedCount = 0;
+         const ZornPresenterOutcome298 outcome298 = zorn26_present_frame298<SWAP_LAYERS, ZornGen7PresentLease26>(
+             swapWord(swap, SWAP_ID), producerFence, fWidth, fHeight, surfaces,
+             leaseObserved278, clock278, cost278,
+@@ -1905,7 +1948,16 @@
+                 return false;
+             },
+             [&] { IOLockUnlock(fLock); },
+-            [](MiniIOSurface *s) { return houji26AcquireSurface(s); },
++            [&](MiniIOSurface *s) {
++                // References and the issuer lease cover every source read.
++                // Repeat objects share one union for this attempt only.
++                for (unsigned i = 0; i < synchronizedCount; ++i)
++                    if (synchronized[i] == s) return true;
++                const auto rows = zorn26CacheRows(s, swap, surfaces, fRecBase && !fRecDone);
++                if (!houji26AcquireSurface(s, rows.first, rows.end)) return false;
++                synchronized[synchronizedCount++] = s;
++                return true;
++            },
+             [](uint32_t *t, uint32_t *r) { return zorn_gen7_present_ledger245(t, r) != 0; },
+             [](uint32_t sid) { return zorn_surface_fence246(sid); },
+             []() { return __atomic_load_n(&houji26Presents, __ATOMIC_ACQUIRE); },

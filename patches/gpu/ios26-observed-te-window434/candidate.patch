@@ -1,0 +1,165 @@
+--- a/ZornDpuAutoRefreshTransfer340.h
++++ b/ZornDpuAutoRefreshTransfer340.h
+@@ -13,7 +13,7 @@
+ enum : uint32_t {
+     TearIrqBase = 0x36800, TearEnable = 0, TearStatus = 4, TearClear = 8, TearBytes = 12,
+     AutoKickoff = 1, WritePointerIrq = 2, TearDoneMask = AutoKickoff | WritePointerIrq,
+-    TearReadCounter = 0x298, WriteLine = 0x2b0, InheritedAutoConfig = 0x8000003c, PendingFlush = 1, WriteAdvanced = 2,
++    TearCounterInit = 0x294, TearReadCounter = 0x298, WriteLine = 0x2b0, InheritedAutoConfig = 0x8000003c, PendingFlush = 1, WriteAdvanced = 2,
+ };
+ enum TransferFailure : uint32_t {
+     SampleFailed = 1, UnexpectedFlush, ClockRegressed, PollGap,
+@@ -48,7 +48,7 @@
+ enum Refusal : uint32_t {
+     CtlBusy = 1, AutoBusy = 2, TearOwned = 4, DsiOwnedOrError = 8,
+     ArmLease = 16, ArmAck = 32, ArmRead = 64, ArmDirty = 128, ArmDeadline = 256,
+-    ArmTearAdvanced = 512, ArmSamplingGap = 1024,
++    ArmTearAdvanced = 512, ArmSamplingGap = 1024, ArmLatePhase = 2048,
+ };
+ // Bits are interpreted in the context of the result. WrongTopology uses
+ // these bits; ExistingActivity and ArmFailed retain their refusal masks.
+@@ -73,6 +73,52 @@
+     TransferFailure transferFailure{};
+ };
+ inline constexpr uint32_t ObservationGapUs = 50000;
++struct TearArmWindow {
++    uint32_t initialLine = 0;
++    uint32_t safeLines = 0;
++
++    bool permits(uint32_t counter) const
++    {
++        const uint32_t line = counter & 0xffffu;
++        return safeLines && line >= initialLine && line - initialLine < safeLines;
++    }
++};
++
++// The low half of INTF_TEAR_INT_COUNT_VAL is the current read line.
++// A pre-wrap sample gives a lower bound on that period's line advance.
++template<class Port>
++TearArmWindow measureTearArmWindow(Port &port, uint64_t stopUs)
++{
++    const uint64_t started = port.nowUs();
++    if (started >= stopUs || !port.lease()) return {};
++    constexpr uint32_t maxSamples = 48;
++    constexpr uint32_t maxWindowUs = maxSamples * 1000;
++    uint32_t initial = 0, previous = 0;
++    if (!port.readIntf(TearCounterInit, initial) || !initial || initial > 0xffff ||
++        !port.readIntf(TearReadCounter, previous)) return {};
++    uint32_t minAdvance = UINT32_MAX;
++    unsigned edges = 0;
++    for (unsigned i = 0; i < maxSamples; ++i) {
++        port.delayMs(1);
++        const uint64_t now = port.nowUs();
++        if (now < started || now - started >= maxWindowUs || now >= stopUs || !port.lease()) return {};
++        uint32_t next = 0;
++        if (!port.readIntf(TearReadCounter, next)) return {};
++        const uint32_t lastLine = previous & 0xffffu, line = next & 0xffffu;
++        const uint16_t frameAdvance = uint16_t((next >> 16) - (previous >> 16));
++        if (frameAdvance == 1 && line >= initial && lastLine > line) {
++            const uint32_t advance = lastLine - initial;
++            if (advance < minAdvance) minAdvance = advance;
++            if (++edges == 2) return {initial, minAdvance / 2};
++        } else if (frameAdvance) {
++            edges = 0;
++            minAdvance = UINT32_MAX;
++        }
++        previous = next;
++    }
++    return {};
++}
++
+ using PendingFlushNotice = void (*)(void *);
+ using CompletionDelay = void (*)(uint32_t us);
+ constexpr uint32_t LiveDeadlineUs = 100000;
+@@ -85,7 +131,7 @@
+ void run(Port &port, uint32_t address, uint32_t stride, uint32_t (&out)[Words], uint32_t target = 0,
+          Mode mode = Mode::Inherited, Timing *timing = nullptr, uint64_t deadline = 0,
+          PendingFlushNotice notice = nullptr, void *noticeContext = nullptr,
+-         CompletionDelay completionDelay = nullptr)
++         CompletionDelay completionDelay = nullptr, const TearArmWindow *armWindow = nullptr)
+ {
+     if (timing) *timing = {};
+     const uint32_t configExpected = uint32_t(mode);
+@@ -267,6 +313,10 @@
+             if (timing) timing->guard = ArmRead;
+             return;
+         }
++        if (armWindow && !armWindow->permits(tearAfter)) {
++            if (timing) timing->guard = ArmLatePhase;
++            return;
++        }
+         if ((tearAfter >> 16) != (tearBefore >> 16) ||
+             (tear & TearDoneMask) || (dsi & (Cmd::DsiDone | Cmd::DsiError)) ||
+             (dsi & Cmd::DsiEnableMask) != initialDsiEnables || latestFlush) {
+--- a/ZornScanoutLive348.h
++++ b/ZornScanoutLive348.h
+@@ -17,7 +17,8 @@
+              uint64_t deadline = 0, uint32_t *guard = nullptr, Dpu::IdleWait *wait = nullptr,
+              Dpu::Mode mode = Dpu::Mode::Live, Dpu::PendingFlushNotice notice = nullptr,
+              void *noticeContext = nullptr, Dpu::CompletionDelay completionDelay = nullptr,
+-             Dpu::TransferFailure *transferFailure = nullptr)
++             Dpu::TransferFailure *transferFailure = nullptr,
++             const Dpu::TearArmWindow *armWindow = nullptr)
+ {
+     if (transferFailure) *transferFailure = {};
+     if (guard) *guard = 0;
+@@ -27,7 +28,7 @@
+     const uint32_t current = target == ZORN_SCANOUT_BACK ? ZORN_SCANOUT_FRONT : ZORN_SCANOUT_BACK;
+     Dpu::Timing times{};
+     Dpu::run(port, current, ZORN_SCANOUT_STRIDE, report, target, mode, &times, deadline,
+-             notice, noticeContext, completionDelay);
++             notice, noticeContext, completionDelay, armWindow);
+     if (transferFailure) *transferFailure = times.transferFailure;
+     if (guard) *guard = times.guard;
+     if (wait) *wait = times.wait;
+--- a/ZornUiSceneService269.cpp
++++ b/ZornUiSceneService269.cpp
+@@ -465,11 +465,17 @@
+                 route[S::S2cr] != 3 || route[S::Slot] != 3) return;
+         }
+     }
++    uint64_t deadlineNs = 0;
++    absolutetime_to_nanoseconds(deadline, &deadlineNs);
++    namespace D = ZornDpuAutoRefreshTransfer340;
++    namespace P = ZornK80AutorefreshPeriod347;
++    uint32_t vsync = 0;
++    if (!port.lease() || !port.readIntf(P::TearSyncVsync, vsync) || !(vsync & P::ExternalTe)) return;
++    const auto armWindow = D::measureTearArmWindow(port, deadlineNs / 1000);
++    if (!armWindow.safeLines) return;
+     // Publish from this owner only. Userspace can learn the time, but cannot
+     // move it, perform a mode change, or create a second measurement.
+     const uint64_t nowUs = zornScreenProbeUptime401();
+-    uint64_t deadlineNs = 0;
+-    absolutetime_to_nanoseconds(deadline, &deadlineNs);
+     const uint64_t plannedUs = nowUs + Sync401::LeadUs;
+     const uint64_t deadlineUs = deadlineNs / 1000;
+     out[R::Status] = R::ProducerDeadline;
+@@ -489,14 +495,13 @@
+     if (!Sync401::boardMayStart(currentUs, plannedUs, deadlineUs, operationUs) ||
+         __atomic_load_n(&publication, __ATOMIC_ACQUIRE) != 1 || !zorn26_ui_desktop_ready272()) return;
+     namespace Live = ZornGopLiveSession348;
+-    namespace P = ZornK80AutorefreshPeriod347;
+-    namespace D = ZornDpuAutoRefreshTransfer340;
+     static constexpr auto liveMode = ZORN_SCANOUT_TEST_TE == 1 ? D::Mode::LiveOneTe : D::Mode::Live;
+     static constexpr uint32_t liveConfig = uint32_t(liveMode);
+     struct Context {
+         Port &port;
+         IOMemoryMap *mapping = nullptr;
+-    } context{port};
++        D::TearArmWindow armWindow{};
++    } context{port, nullptr, armWindow};
+ 
+     out[R::Status] = R::WriterUnavailable;
+     Live::Session session{
+@@ -535,9 +540,10 @@
+             uint32_t result[D::Words]{};
+             D::IdleWait prior;
+             D::TransferFailure failure{};
++            const auto &window = static_cast<Context *>(s.context)->armWindow;
+             const bool transferred = ZornScanoutLive348::present(p, s.buffers, seq, swap, target, queued, ready,
+                 result, s.deadlineUs, &guard, &prior, liveMode, notice, noticeContext,
+-                [](uint32_t us) { IODelay(us); }, &failure);
++                [](uint32_t us) { IODelay(us); }, &failure, &window);
+             if (s.buffers.uncertain() && failure &&
+                 !__atomic_load_n(&scanoutLossPublished431, __ATOMIC_RELAXED)) {
+                 scanoutLoss431[0] = s.sustained.startUs;

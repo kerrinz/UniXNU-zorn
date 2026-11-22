@@ -1,0 +1,74 @@
+--- a/ZornPostAutoRefresh479.h
++++ b/ZornPostAutoRefresh479.h
+@@ -7,12 +7,12 @@
+ 
+ constexpr unsigned SampleMs = 1000;
+ constexpr uint32_t Inherited = 0x8000003c;
+-enum Field : unsigned { Config, BeginUs, EndUs, InterfaceFrames, MdpFrames, TearReads, Words };
++enum Field : unsigned { Config, BeginUs, EndUs, InterfaceFrames, MdpFrames, TearReads, CopiedBefore, CopiedAfter, TearFrames, Words };
+ 
+ // Runs with the display lease still held after a verified restore. The
+ // ordinary presenter can continue writing the front buffer during this read.
+-template<class Port>
+-bool sample(Port &port, uint32_t (&out)[Words])
++template<class Port, class CopySnapshot>
++bool sample(Port &port, uint32_t (&out)[Words], CopySnapshot copySnapshot)
+ {
+     namespace Cmd = ZornDpuCommandTransfer339;
+     constexpr uint32_t registers[] = {Cmd::InterfaceFrames, 0xa4, 0x298};
+@@ -26,9 +26,11 @@
+         return port.readIntf(Cmd::AutoRefreshConfig, config) && config == Inherited && port.lease();
+     };
+     const uint64_t begin = port.nowUs();
++    const auto copiedBefore = copySnapshot();
+     if (!take(first)) return false;
+     port.delayMs(SampleMs);
+     if (!take(last)) return false;
++    const auto copiedAfter = copySnapshot();
+     const uint64_t end = port.nowUs();
+     if (end < begin || end - begin < 990000 || end - begin > 1500000 || end >= 300000000)
+         return false;
+@@ -36,7 +38,16 @@
+     out[BeginUs] = uint32_t(begin);
+     out[EndUs] = uint32_t(end);
+     for (unsigned i = 0; i != 3; ++i) out[InterfaceFrames + i] = last[i] - first[i];
++    out[CopiedBefore] = copiedBefore;
++    out[CopiedAfter] = copiedAfter;
++    out[TearFrames] = uint16_t((last[2] >> 16) - (first[2] >> 16));
+     return true;
+ }
+ 
++template<class Port>
++bool sample(Port &port, uint32_t (&out)[Words])
++{
++    return sample(port, out, [] { return uint32_t(0); });
++}
++
+ } // namespace ZornPostAutoRefresh479
+--- a/ZornUiSceneService269.cpp
++++ b/ZornUiSceneService269.cpp
+@@ -880,7 +880,7 @@
+         nanoseconds_to_absolutetime(2000000000ull, &reservePost);
+         const auto now = mach_absolute_time();
+         if (out[R::Status] == R::Restored && now < deadline && deadline - now >= reservePost &&
+-            ZornPostAutoRefresh479::sample(port, postRefresh479)) {
++            ZornPostAutoRefresh479::sample(port, postRefresh479, ordinaryCopySnapshot474)) {
+             __atomic_store_n(&postRefreshPublished479, 1u, __ATOMIC_RELEASE);
+         }
+     }
+--- a/ZornUfsOwner26.cpp
++++ b/ZornUfsOwner26.cpp
+@@ -1320,9 +1320,10 @@
+     }
+     uint32_t post[ZornPostAutoRefresh479::Words]{};
+     if (zorn26_post_refresh_snapshot479(post)) {
+-        char payload[72];
+-        const int count = snprintf(payload, sizeof(payload), ",au479=%x/%x/%x/%x/%x/%x/%x",
+-            ZornSustainedScanout400::DurationUs, post[0], post[1], post[2], post[3], post[4], post[5]);
++        char payload[128];
++        const int count = snprintf(payload, sizeof(payload), ",au479=%x/%x/%x/%x/%x/%x/%x,af500=%x/%x/%x/%x/%x",
++            ZornSustainedScanout400::DurationUs, post[0], post[1], post[2], post[3], post[4], post[5],
++            post[1], post[2], post[6], post[7], post[8]);
+         if (count > 0 && unsigned(count) < sizeof(payload))
+             size = ZornQueueAdmission397::append(line, cap, size, payload, unsigned(count));
+     }

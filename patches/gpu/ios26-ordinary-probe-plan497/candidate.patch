@@ -1,0 +1,43 @@
+--- a/ZornUiSceneService269.cpp
++++ b/ZornUiSceneService269.cpp
+@@ -646,6 +646,40 @@
+     if (ordinaryCopySnapshot474() < readyCopy ||
+         !ordinaryWindow474(__atomic_load_n(&publication, __ATOMIC_ACQUIRE),
+                            mach_absolute_time(), deadline, reserve)) return;
++    // The retained ScreenProbe opener expects a one-shot read-only plan.
++    // Publish only after the ordinary producer and native route pass admission.
++    screenDisplayStage449(ZornScreenDisplayPlanEligible449);
++    uint64_t deadlineNs = 0;
++    absolutetime_to_nanoseconds(deadline, &deadlineNs);
++    const uint64_t deadlineUs = deadlineNs / 1000;
++    constexpr uint64_t scheduleReserveUs = operationUs + 2000000;
++    const uint64_t nowUs = port.nowUs();
++    if (nowUs >= Sync401::BootLimitUs - Sync401::LeadUs ||
++        __atomic_load_n(&scanoutPlanPublished401, __ATOMIC_RELAXED)) return;
++    const uint64_t plannedUs = nowUs + Sync401::LeadUs;
++    if (plannedUs >= deadlineUs || deadlineUs - plannedUs < scheduleReserveUs) return;
++    scanoutPlan401.plannedUs = plannedUs;
++    for (unsigned i = 0; i < sizeof(scanoutPlan401.bootTag); ++i)
++        scanoutPlan401.bootTag[i] = kZornPlatformRecordTrial[i];
++    __atomic_store_n(&scanoutPlanPublished401, 1u, __ATOMIC_RELEASE);
++    screenDisplayStage449(ZornScreenDisplayPlanPublished449);
++
++    constexpr unsigned pollMs = 250;
++    constexpr unsigned maxPolls = unsigned(Sync401::LeadUs / (pollMs * 1000)) + 1;
++    uint64_t windowUs = port.nowUs();
++    for (unsigned poll = 0; windowUs < plannedUs && poll < maxPolls; ++poll) {
++        if (__atomic_load_n(&publication, __ATOMIC_ACQUIRE) != 1) return;
++        const auto remainingMs = unsigned((plannedUs - windowUs + 999) / 1000);
++        port.delayMs(remainingMs < pollMs ? remainingMs : pollMs);
++        windowUs = port.nowUs();
++    }
++    if (!Sync401::boardMayStart(windowUs, plannedUs, deadlineUs, scheduleReserveUs)) return;
++    screenDisplayStage449(ZornScreenDisplayWindowTimely449);
++    if (ordinaryCopySnapshot474() < readyCopy ||
++        !ordinaryWindow474(__atomic_load_n(&publication, __ATOMIC_ACQUIRE),
++                           mach_absolute_time(), deadline, reserve)) return;
++    screenDisplayStage449(ZornScreenDisplayPublicationLive449);
++
+     namespace Live = ZornGopLiveSession348;
+     namespace Manual = ZornK80ManualLive445;
+     namespace C = Manual::Cmd;

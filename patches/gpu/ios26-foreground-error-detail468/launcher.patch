@@ -1,0 +1,66 @@
+diff --git a/OpenScreenProbe.mm b/OpenScreenProbe.mm
+index 0c3411d..e46c0a2 100644
+--- a/OpenScreenProbe.mm
++++ b/OpenScreenProbe.mm
+@@ -159,6 +159,36 @@ int foregroundResult(id process, NSError *error)
+     return 35;
+ }
+
++// Restrict the wire to NSError domains and codes. Localized messages and
++// any contents from userInfo are never copied to the serial summary.
++const char *diagnosticDomain(NSError *error)
++{
++    const char *name = error.domain.UTF8String;
++    if (!name) return "-";
++    const size_t size = strnlen(name, 49);
++    if (!size || size > 48) return "-";
++    for (size_t i = 0; i < size; ++i) {
++        const char c = name[i];
++        if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
++              (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.'))
++            return "-";
++    }
++    return name;
++}
++
++void reportForegroundError(NSError *error)
++{
++    if (!error) return;
++    NSError *cause = nil;
++    for (unsigned depth = 0; depth != 3; ++depth) {
++        id next = (cause ?: error).userInfo[NSUnderlyingErrorKey];
++        if (![next isKindOfClass:NSError.class] || next == error || next == cause) break;
++        cause = next;
++    }
++    fprintf(stderr, "K80 ScreenProbe error %s/%016llx/%s/%016llx\n", diagnosticDomain(error),
++            (unsigned long long)error.code, diagnosticDomain(cause), (unsigned long long)cause.code);
++}
++
+ // Public WebKit source uses this service to receive a typed launch result.
+ // Only the default options are used for the single, verified test bundle.
+ int openForeground(mach_timebase_info_data_t scale, uint64_t deadlineUs)
+@@ -178,11 +208,15 @@ int openForeground(mach_timebase_info_data_t scale, uint64_t deadlineUs)
+     if (microseconds(scale) >= deadlineUs)
+         return report("foreground_service_timeout", 34);
+     __block int result = -1;
++    __block NSError *responseError = nil;
+     [service openApplication:BundleID withOptions:options completion:^(id process, NSError *error) {
+         if (microseconds(scale) >= deadlineUs) return;
+         const int outcome = foregroundResult(process, error);
+         int waiting = -1;
+-        __atomic_compare_exchange_n(&result, &waiting, outcome, false, __ATOMIC_RELEASE, __ATOMIC_RELAXED);
++        if (__atomic_compare_exchange_n(&result, &waiting, -2, false, __ATOMIC_ACQ_REL, __ATOMIC_RELAXED)) {
++            responseError = error;
++            __atomic_store_n(&result, outcome, __ATOMIC_RELEASE);
++        }
+     }];
+     int outcome;
+     for (;;) {
+@@ -191,6 +225,7 @@ int openForeground(mach_timebase_info_data_t scale, uint64_t deadlineUs)
+         [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.01]];
+         if (__atomic_load_n(&result, __ATOMIC_ACQUIRE) < 0 && microseconds(scale) < deadlineUs) usleep(1000);
+     }
++    if (outcome == 35 || outcome == 36) reportForegroundError(responseError);
+     switch (outcome) {
+         case 0: return report("foreground_request_accepted", 0);
+         case 35: return report("foreground_service_refused", 35);

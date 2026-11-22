@@ -1,0 +1,24 @@
+diff --git a/ZornScreenProbeLaunch448.h b/ZornScreenProbeLaunch448.h
+index 36ce152..a6ca48e 100644
+--- a/ZornScreenProbeLaunch448.h
++++ b/ZornScreenProbeLaunch448.h
+@@ -38,7 +38,7 @@ static inline unsigned zorn_screen_probe_role448(const char *path)
+     return 0;
+ }
+
+-#define ZORN_SCREEN_RESULT_LIMIT454 24
++#define ZORN_SCREEN_RESULT_LIMIT454 32
+
+ // The wire reserves zero and encodes a reported exit status plus one.
+ static inline unsigned zorn_screen_probe_result448(const char *data, size_t size)
+@@ -59,6 +59,10 @@ static inline unsigned zorn_screen_probe_result448(const char *data, size_t size
+         "registry_prepare_overran", "registry_lookup_overran",
+         "registry_bundle_request_unavailable", "registry_bundle_request_refused",
+         "registry_bundle_lookup_unavailable", "registry_bundle_container_unavailable",
++        "registry_container_framework_unavailable", "registry_container_allocator_unavailable",
++        "registry_container_allocation_failed", "registry_container_url_invalid",
++        "registry_container_path_mismatch", "registry_container_filesystem_unverified",
++        "registry_container_namespace_missing", "registry_container_access_denied",
+     };
+     const size_t head = sizeof(prefix) - 1, tail = sizeof(suffix) - 1;
+     if (!data || size <= head || size > 96 || data[size - 1] != '\n' ||

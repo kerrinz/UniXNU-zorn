@@ -1,0 +1,96 @@
+diff --git a/ZornUfsOwner26.cpp b/ZornUfsOwner26.cpp
+--- a/ZornUfsOwner26.cpp
++++ b/ZornUfsOwner26.cpp
+@@ -1044,12 +1044,47 @@
+ #include "ZornSustainedScanout400.h"
+ #include "ZornScaledStageTrace408.h"
+ #include "ZornTsensGuard442.h"
++#include "ZornEpssCap443.h"
+ 
+ extern "C" void houji26_reset_recovery() __attribute__((noreturn));
+ static uint64_t zornTsensLatest441;
+ static uint64_t zornTsensCoolUntil442;
++namespace Epss443 = ZornEpssCap443;
++static unsigned zornEpssStatus443;
++static uint64_t zornEpssLatest443;
++
++struct ZornEpssPort443 {
++    OSPtr<IOMemoryMap> maps[Epss443::DomainCount]{};
++
++    void map()
++    {
++        for (unsigned i = 0; i < Epss443::DomainCount; ++i) {
++            auto device = IODeviceMemory::withRange(Epss443::Domains[i].base, Epss443::WindowSize);
++            if (device) maps[i] = device->map(kIOMapAnywhere | kIOMapInhibitCache);
++        }
++    }
++
++    bool read(unsigned domain, unsigned offset, uint32_t &value) const
++    {
++        if (!maps[domain] || (offset & 3) || offset > Epss443::WindowSize - 4) return false;
++        value = ml_io_read32(maps[domain]->getVirtualAddress() + offset);
++        return true;
++    }
++
++    bool write(unsigned domain, unsigned offset, uint32_t value) const
++    {
++        if (!maps[domain] || (offset & 3) || offset < Epss443::PerfRequest ||
++            offset > Epss443::VoteRegister(Epss443::Domains[domain].cores - 1) ||
++            value >= Epss443::Domains[domain].rows) return false;
++        ml_io_write32(maps[domain]->getVirtualAddress() + offset, value);
++        __asm__ volatile("dsb sy" ::: "memory");
++        return true;
++    }
++};
+ static bool zornTsensMayStartGpu442()
+ {
++    if (__atomic_load_n(&zornEpssStatus443, __ATOMIC_ACQUIRE) != unsigned(Epss443::Status::Verified))
++        return false;
+     const auto until = __atomic_load_n(&zornTsensCoolUntil442, __ATOMIC_ACQUIRE);
+     return ZornTsensGuard442::fresh(until, mach_absolute_time());
+ }
+@@ -1067,6 +1102,9 @@
+     namespace Tsens = ZornTsens441;
+     namespace Guard = ZornTsensGuard442;
+     Guard::Policy policy{};
++    ZornEpssPort443 epss{};
++    Epss443::Plan cap{};
++    auto capStatus = Epss443::Status::Pending;
+     OSPtr<IOMemoryMap> maps[sizeof(Tsens::Banks) / sizeof(Tsens::Banks[0])]{};
+     for (unsigned i = 0; i < sizeof(maps) / sizeof(maps[0]); ++i) {
+         auto memory = IODeviceMemory::withRange(Tsens::Banks[i].address, Tsens::MappingBytes);
+@@ -1089,6 +1127,20 @@
+             IOLog("K80 TSENS stop %u: cpu=%d/%u gpu=%d/%u deciC; returning to Recovery\n",
+                 unsigned(stop), observed.cpu.hottest, observed.cpu.count,
+                 observed.gpu.hottest, observed.gpu.count);
++            houji26_reset_recovery();
++        }
++        uint64_t readback = 0;
++        if (capStatus == Epss443::Status::Pending && policy.coolUntil) {
++            epss.map();
++            capStatus = Epss443::lower(epss, cap, readback);
++        } else if (capStatus == Epss443::Status::Verified && !Epss443::observe(epss, cap, readback)) {
++            capStatus = Epss443::Status::RequestChanged;
++        }
++        if (capStatus == Epss443::Status::Verified)
++            __atomic_store_n(&zornEpssLatest443, readback, __ATOMIC_RELAXED);
++        __atomic_store_n(&zornEpssStatus443, unsigned(capStatus), __ATOMIC_RELEASE);
++        if (capStatus == Epss443::Status::Uncertain || capStatus == Epss443::Status::RequestChanged) {
++            IOLog("K80 EPSS cap readback stopped: status=%u; returning to Recovery\n", unsigned(capStatus));
+             houji26_reset_recovery();
+         }
+         IOSleep(Tsens::SamplePeriodMS);
+@@ -1195,6 +1247,13 @@
+         static_cast<unsigned long long>(packed));
+     if (thermalBytes > 0 && unsigned(thermalBytes) < sizeof(thermal))
+         size = ZornQueueAdmission397::append(line, cap, size, thermal, unsigned(thermalBytes));
++    char epss[30];
++    const unsigned epssStatus = __atomic_load_n(&zornEpssStatus443, __ATOMIC_ACQUIRE);
++    const auto epssValue = __atomic_load_n(&zornEpssLatest443, __ATOMIC_RELAXED);
++    const int epssBytes = snprintf(epss, sizeof(epss), ",ep443=%x/%016llx", epssStatus,
++        epssStatus == unsigned(Epss443::Status::Verified) ? static_cast<unsigned long long>(epssValue) : 0ull);
++    if (epssBytes > 0 && unsigned(epssBytes) < sizeof(epss))
++        size = ZornQueueAdmission397::append(line, cap, size, epss, unsigned(epssBytes));
+     if (state == 5) {
+         char summary[112];
+         const auto &board = p->boardStartup;

@@ -1,0 +1,85 @@
+diff --git a/ZornUfsOwner26.cpp b/ZornUfsOwner26.cpp
+--- a/ZornUfsOwner26.cpp
++++ b/ZornUfsOwner26.cpp
+@@ -1042,6 +1042,44 @@
+ #include "ZornQueueAdmission397.h"
+ #include "ZornSustainedScanout400.h"
+ #include "ZornScaledStageTrace408.h"
++#include "ZornTsens441.h"
++
++extern "C" void houji26_reset_recovery() __attribute__((noreturn));
++static uint64_t zornTsensLatest441;
++static constexpr bool zornTsensProbeOnly441 = true;
++
++static uint64_t zornTsensTimeUS441()
++{
++    uint64_t nanoseconds = 0;
++    absolutetime_to_nanoseconds(mach_absolute_time(), &nanoseconds);
++    return nanoseconds / 1000;
++}
++
++static void zornTsensWorker441(void *, wait_result_t)
++{
++    thread_set_thread_name(current_thread(), "zorn-tsens");
++    namespace Tsens = ZornTsens441;
++    OSPtr<IOMemoryMap> maps[sizeof(Tsens::Banks) / sizeof(Tsens::Banks[0])]{};
++    for (unsigned i = 0; i < sizeof(maps) / sizeof(maps[0]); ++i) {
++        auto memory = IODeviceMemory::withRange(Tsens::Banks[i].address, Tsens::MappingBytes);
++        if (!memory) continue;
++        maps[i] = memory->map(kIOMapAnywhere | kIOMapInhibitCache | kIOMapReadOnly);
++    }
++    for (unsigned sequence = 1;; ++sequence) {
++        const auto observed = Tsens::sample([&](unsigned bank, unsigned offset) {
++            if (!maps[bank]) return 0u;
++            return ml_io_read32(maps[bank]->getVirtualAddress() + offset);
++        },
++            zornTsensTimeUS441, [] { IOSleep(1); });
++        __atomic_store_n(&zornTsensLatest441, observed.pack(sequence), __ATOMIC_RELEASE);
++        if (observed.hot()) {
++            IOLog("K80 TSENS over test limit: cpu=%d/%u gpu=%d/%u deciC; returning to Recovery\n",
++                observed.cpu.hottest, observed.cpu.count, observed.gpu.hottest, observed.gpu.count);
++            houji26_reset_recovery();
++        }
++        IOSleep(Tsens::SamplePeriodMS);
++    }
++}
+ extern "C" bool zorn26_scanout_loss_snapshot431(uint32_t (&)[7]);
+ extern "C" bool zorn26_scaled_stage_snapshot408(ZornScaledStageTrace408::Summary &);
+ extern "C" bool zorn26_sustained_scanout_snapshot400(ZornSustainedScanout400::Summary &);
+@@ -1058,7 +1096,7 @@
+     }
+     // Three actual pre-GPU frames prove repeated transport, including >3s idle.
+     // The diagnostic gate supplies no native hardware/client authority.
+-    if(completedFrames>=3 && __atomic_load_n(&p->state,__ATOMIC_ACQUIRE)==0){
++    if (!zornTsensProbeOnly441 && completedFrames>=3 && __atomic_load_n(&p->state,__ATOMIC_ACQUIRE)==0){
+         __atomic_store_n(&p->state,1,__ATOMIC_RELEASE);p->owner->retain();
+         thread_t worker=THREAD_NULL;
+         const auto kr=kernel_thread_start(zorn_gpu_deferred_worker201,p,&worker);
+@@ -1137,6 +1175,12 @@
+     if(knownAvailable266)zorn26_native_known_image_observation(known266);
+     size=zorn_known_task_append266(line,cap,size,knownAvailable266,known266);
+     if(!size)return 0;
++    char thermal[26];
++    const auto packed = __atomic_load_n(&zornTsensLatest441, __ATOMIC_ACQUIRE);
++    const int thermalBytes = snprintf(thermal, sizeof(thermal), ",th441=%016llx",
++        static_cast<unsigned long long>(packed));
++    if (thermalBytes > 0 && unsigned(thermalBytes) < sizeof(thermal))
++        size = ZornQueueAdmission397::append(line, cap, size, thermal, unsigned(thermalBytes));
+     if (state == 5) {
+         char summary[112];
+         const auto &board = p->boardStartup;
+@@ -1253,6 +1297,14 @@
+     ZornUsbCdcProbe26::Snapshot snapshot{};
+     if(ZornUsbCdcProbe26::inspect(regs,snapshot)!=ZornUsbCdcProbe26::Result::IdentityRoute)return;
+     zornProgress201.owner=owner;
++    unsigned prearmed = 0, watchdog = 0;
++    if (zorn_early_mode252() == 1 &&
++        PE_parse_boot_argn("zorn26_prearmed_recovery", &prearmed, sizeof(prearmed)) && prearmed == 1 &&
++        PE_parse_boot_argn("zorn_wdt", &watchdog, sizeof(watchdog)) && watchdog == 1) {
++        thread_t thermal = THREAD_NULL;
++        if (kernel_thread_start(zornTsensWorker441, nullptr, &thermal) == KERN_SUCCESS && thermal)
++            thread_deallocate(thermal);
++    }
+     const unsigned result=zorn26_cdc_stream201(regs.dwc,zorn_gpu_serial_next265,&zornProgress201);
+     IOLog("K80 GPU progress CDC result=%u\n",result);
+ }

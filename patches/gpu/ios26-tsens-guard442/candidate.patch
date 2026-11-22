@@ -1,0 +1,76 @@
+diff --git a/ZornUfsOwner26.cpp b/ZornUfsOwner26.cpp
+--- a/ZornUfsOwner26.cpp
++++ b/ZornUfsOwner26.cpp
+@@ -993,6 +993,7 @@
+         [](){return mach_absolute_time();},[](){IOSleep(10);});
+ }
+ 
++static bool zornTsensMayStartGpu442();
+ extern "C" bool zorn26_gmu_deferred_ready252();
+ extern "C" void zorn26_gpu_board_startup_status428(uint32_t (&)[6]);
+ 
+@@ -1004,7 +1005,7 @@
+     bool completed = false;
+     // The CDC callback schedules this worker only after three complete
+     // transfers. Do not launch the board from the UFS or USB owner context.
+-    if (zorn26_gpu_board_platform_start(IOService::getPlatform())) {
++    if (zornTsensMayStartGpu442() && zorn26_gpu_board_platform_start(IOService::getPlatform())) {
+         uint64_t deadline = 0;
+         clock_interval_to_deadline(30, NSEC_PER_SEC, &deadline);
+         const bool ready = zorn_gpu_early_wait252(deadline, zorn26_gmu_deferred_ready252,
+@@ -1042,11 +1043,16 @@
+ #include "ZornQueueAdmission397.h"
+ #include "ZornSustainedScanout400.h"
+ #include "ZornScaledStageTrace408.h"
+-#include "ZornTsens441.h"
++#include "ZornTsensGuard442.h"
+ 
+ extern "C" void houji26_reset_recovery() __attribute__((noreturn));
+ static uint64_t zornTsensLatest441;
+-static constexpr bool zornTsensProbeOnly441 = true;
++static uint64_t zornTsensCoolUntil442;
++static bool zornTsensMayStartGpu442()
++{
++    const auto until = __atomic_load_n(&zornTsensCoolUntil442, __ATOMIC_ACQUIRE);
++    return ZornTsensGuard442::fresh(until, mach_absolute_time());
++}
+ 
+ static uint64_t zornTsensTimeUS441()
+ {
+@@ -1059,6 +1065,8 @@
+ {
+     thread_set_thread_name(current_thread(), "zorn-tsens");
+     namespace Tsens = ZornTsens441;
++    namespace Guard = ZornTsensGuard442;
++    Guard::Policy policy{};
+     OSPtr<IOMemoryMap> maps[sizeof(Tsens::Banks) / sizeof(Tsens::Banks[0])]{};
+     for (unsigned i = 0; i < sizeof(maps) / sizeof(maps[0]); ++i) {
+         auto memory = IODeviceMemory::withRange(Tsens::Banks[i].address, Tsens::MappingBytes);
+@@ -1072,9 +1080,15 @@
+         },
+             zornTsensTimeUS441, [] { IOSleep(1); });
+         __atomic_store_n(&zornTsensLatest441, observed.pack(sequence), __ATOMIC_RELEASE);
+-        if (observed.hot()) {
+-            IOLog("K80 TSENS over test limit: cpu=%d/%u gpu=%d/%u deciC; returning to Recovery\n",
+-                observed.cpu.hottest, observed.cpu.count, observed.gpu.hottest, observed.gpu.count);
++        uint64_t expires = 0;
++        clock_interval_to_deadline(Guard::SensorTimeoutMS, NSEC_PER_MSEC, &expires);
++        const auto stop = policy.observe(observed, mach_absolute_time(), expires,
++            __atomic_load_n(&zornProgress201.state, __ATOMIC_ACQUIRE) != 0);
++        __atomic_store_n(&zornTsensCoolUntil442, policy.coolUntil, __ATOMIC_RELEASE);
++        if (stop != Guard::Stop::None) {
++            IOLog("K80 TSENS stop %u: cpu=%d/%u gpu=%d/%u deciC; returning to Recovery\n",
++                unsigned(stop), observed.cpu.hottest, observed.cpu.count,
++                observed.gpu.hottest, observed.gpu.count);
+             houji26_reset_recovery();
+         }
+         IOSleep(Tsens::SamplePeriodMS);
+@@ -1096,7 +1110,7 @@
+     }
+     // Three actual pre-GPU frames prove repeated transport, including >3s idle.
+     // The diagnostic gate supplies no native hardware/client authority.
+-    if (!zornTsensProbeOnly441 && completedFrames>=3 && __atomic_load_n(&p->state,__ATOMIC_ACQUIRE)==0){
++    if (completedFrames>=3 && zornTsensMayStartGpu442() && __atomic_load_n(&p->state,__ATOMIC_ACQUIRE)==0){
+         __atomic_store_n(&p->state,1,__ATOMIC_RELEASE);p->owner->retain();
+         thread_t worker=THREAD_NULL;
+         const auto kr=kernel_thread_start(zorn_gpu_deferred_worker201,p,&worker);

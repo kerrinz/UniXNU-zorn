@@ -1,0 +1,15 @@
+diff --git a/ZornScreenProbeSync401.h b/ZornScreenProbeSync401.h
+--- a/ZornScreenProbeSync401.h
++++ b/ZornScreenProbeSync401.h
+@@ -4,9 +4,9 @@
+ 
+ namespace ZornScreenProbeSync401 {
+ constexpr uint32_t Version = 401;
+-constexpr uint64_t LeadUs = 1500000;
++constexpr uint64_t LeadUs = 10000000;
+ constexpr uint64_t LateUs = 500000;
+-constexpr uint64_t MaxFutureUs = 2000000;
++constexpr uint64_t MaxFutureUs = 12000000;
+ constexpr uint64_t BootLimitUs = 300000000;
+ constexpr char Sysctl[] = "kern.zorn_screenprobe_window";
+ 

@@ -1,0 +1,32 @@
+--- a/MiniIOMobileFramebuffer.cpp
++++ b/MiniIOMobileFramebuffer.cpp
+@@ -764,6 +764,7 @@
+ // The active counters are updated under the framebuffer writer lock.
+ struct ZornRgbScanout453 {
+     uint32_t startUs, sampled, changed, firstChangedUs, lastChangedUs;
++    uint32_t confirmedSignature = 0;
+ };
+ static ZornRgbScanout453 zornRgbActive453, zornRgbPublished453;
+ // Only the live GOP writer can touch these saved strip pixels.
+@@ -3023,8 +3024,11 @@
+         const bool sample = live->sampleAttempt;
+         const uint32_t readyRgb = logical ? ZornLogicalScanout480::signature(target)
+             : RuntimeFrame341::signature(target, fRowBytes);
++        // A confirmed logical slot stays immutable while visible. Reuse its
++        // sampled signature instead of rereading uncached scanout memory.
++        auto &rgb = zornRgbActive453;
+         const uint32_t visibleRgb = !logical ? RuntimeFrame341::signature(previousPixels, fRowBytes)
+-            : live->logicalPresented ? ZornLogicalScanout480::signature(previousPixels) : readyRgb;
++            : live->logicalPresented ? rgb.confirmedSignature : readyRgb;
+         if (deferLiveSwap(mach_absolute_time())) return retryAfterRestore();
+         if (logical) {
+             static_assert(ZornSustainedScanout400::MaxAttempts < (1u << 11));
+@@ -3050,7 +3054,7 @@
+                                                   drawUs, shown.completed);
+             fZornScaledStageTrace408.transferTiming.note(shown.queued, drawUs,
+                                                        shown.ready, shown.programmed, shown.completed);
+-            auto &rgb = zornRgbActive453;
++            if (logical) rgb.confirmedSignature = readyRgb;
+             ++rgb.sampled;
+             zornActiveSeconds482.note(rgb.startUs, shown.completed, visibleRgb != readyRgb);
+             if (visibleRgb != readyRgb) {

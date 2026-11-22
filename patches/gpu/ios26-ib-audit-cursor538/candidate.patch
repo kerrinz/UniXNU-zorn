@@ -1,0 +1,38 @@
+--- a/direct-runtime/ZornGen7DirectVm26.cpp
++++ b/direct-runtime/ZornGen7DirectVm26.cpp
+@@ -619,15 +619,27 @@
+     if (!mapping) return kIOReturnBadArgument;
+     if(!mapping->memory->writeCombined())return kIOReturnSuccess;   /* maintained before every submission anyway */
+     /* Whole lines; the range is clipped to its BO. */
+-    size_t at=(size_t)(iova-mapping->iova)&~(size_t)63;
+-    const size_t end=(size_t)(iova-mapping->iova)+bytes>mapping->memory->bytes()?mapping->memory->bytes():(size_t)(iova-mapping->iova)+bytes;
++    const size_t offset = size_t(iova - mapping->iova);
++    const size_t available = mapping->memory->bytes() - offset;
++    const size_t end = offset + (bytes < available ? bytes : available);
++    size_t at = offset & ~size_t(63);
++    const auto *spans = mapping->memory->spans();
++    const size_t count = mapping->memory->spanCount();
++    // The map preflight verified ordered, gap-free spans. Start with the
++    // last span beginning at or before the first cache line of this IB.
++    size_t index = 0, high = count;
++    while (index < high) {
++        const size_t mid = index + (high - index) / 2;
++        if (spans[mid].offset <= at) index = mid + 1;
++        else high = mid;
++    }
++    if (!index) return kIOReturnBadArgument;
++    --index;
+     while(at<end) {
+-        const NativeAdrenoPhysicalSpan *span=nullptr;
+-        for(size_t j=0;j<mapping->memory->spanCount();++j) {
+-            const auto &s=mapping->memory->spans()[j];
+-            if(at>=s.offset && at-s.offset<s.bytes) {span=&s;break;}
+-        }
+-        if(!span)return kIOReturnBadArgument;
++        while (index < count && at >= spans[index].offset &&
++               at - spans[index].offset >= spans[index].bytes) ++index;
++        if (index == count || at < spans[index].offset) return kIOReturnBadArgument;
++        const auto *span = &spans[index];
+         const uint64_t physical=span->physical+(at-span->offset);
+         size_t chunk=4096-(size_t)(physical&4095);
+         if(chunk>span->offset+span->bytes-at)chunk=span->offset+span->bytes-at;

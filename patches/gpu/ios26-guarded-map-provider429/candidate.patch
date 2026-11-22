@@ -1,0 +1,17 @@
+--- a/ZornGen7NativeBoardStage26.cpp
++++ b/ZornGen7NativeBoardStage26.cpp
+@@ -85,8 +85,12 @@
+         s.prefix.board.preparation.zeroPreparedCpuOnly && s.prefix.clocksReturned &&
+         s.prefix.clocksStatus==kIOReturnSuccess && s.prefix.xoReturned && s.prefix.xo.core_initialized;
+     unsigned claimSelection=0;
+-    const bool claimRequested=PE_parse_boot_argn("zorn26_gpu_provider_claim",&claimSelection,sizeof(claimSelection)) &&
+-        claimSelection==1;
++    const bool explicitClaim=PE_parse_boot_argn("zorn26_gpu_provider_claim",&claimSelection,sizeof(claimSelection));
++    unsigned guardedMaps=0;
++    // The startup owner requires these provider opens before guarded mappings.
++    // An explicit claim selection still controls board-only runs and overrides the derived request.
++    const bool claimRequested=explicitClaim ? claimSelection==1 :
++        PE_parse_boot_argn("zorn26_gpu_guarded_maps",&guardedMaps,sizeof(guardedMaps)) && guardedMaps==1;
+     bool claimAttempted=false,claimHeld=false;
+     IOReturn claimRaw=kIOReturnNotReady;
+     if(claimRequested && ready && shareParent && !gpuProvider.isOpen && !gmuProvider.isOpen &&

@@ -119,7 +119,8 @@ LAYOUTS = {313: (MAGIC, PACKET_BYTES), 317: (COST_MAGIC, COST_END),
            361: (b"K80FT361", RESOURCES_END + LEASE_BYTES + CLOCK_BYTES),
            362: (b"K80FT362", RESOURCES_END + LEASE_BYTES + CLOCK_BYTES),
            363: (b"K80FT363", RESOURCES_END + LEASE_BYTES + CLOCK_BYTES),
-           367: (b"K80FT367", RESOURCES_END + LEASE_BYTES + CLOCK_BYTES)}
+           367: (b"K80FT367", RESOURCES_END + LEASE_BYTES + CLOCK_BYTES),
+           370: (b"K80FT370", RESOURCES_END + LEASE_BYTES + CLOCK_BYTES)}
 
 
 def display_lease(packet):
@@ -932,9 +933,14 @@ def touch_gpi_routes(packet):
     return result
 
 
-def touch_smmu_round_trip(packet, route, *, with_gate=False):
-    at = COST_END - 8
-    status, attach, detach, banks, fault, *unused = struct.unpack_from('<15I', packet, at)
+def touch_smmu_round_trip(packet, route, *, with_gate=False, rechecks_quiescence=False):
+    words = struct.unpack_from('<15I', packet, COST_END - 8)
+    return decode_touch_smmu_round_trip(words, route, with_gate=with_gate,
+                                        rechecks_quiescence=rechecks_quiescence)
+
+
+def decode_touch_smmu_round_trip(words, route, *, with_gate, rechecks_quiescence):
+    status, attach, detach, banks, fault, *unused = words
     if not status:
         if any((attach, detach, banks, fault, *unused)):
             raise ValueError('Unpublished FT3683 SMMU round trip contains samples')
@@ -945,11 +951,13 @@ def touch_smmu_round_trip(packet, route, *, with_gate=False):
         stages = ('thread_context', 'aperture_unpublished', 'lock_missing', 'lock_busy',
                   'ufs_host_mismatch', 'full_mapping_unavailable', 'geometry_mismatch',
                   'ufs_bank_out_of_range', 'attach_entered')
+        if rechecks_quiescence:
+            stages += ('quiescence_lost',)
         if (not 1 <= gate <= len(stages)
                 or ((gate == 9) != (attach != 0xffffffff))
                 or (gate <= 6 and geometry)
                 or (gate >= 8 and (geometry >> 31 or ((geometry >> 28) & 7) != 6))
-                or (gate == 9 and not (geometry & 255))):
+                or (gate in (9, 10) and not (geometry & 255))):
             raise ValueError('FT3683 SMMU refusal stage differs from attach or geometry')
         details.update(gate=stages[gate - 1], idr1=geometry if gate >= 7 else None)
     gpi_bank, qup_bank = banks & 0xffff, banks >> 16
@@ -957,7 +965,7 @@ def touch_smmu_round_trip(packet, route, *, with_gate=False):
     valid_codes = {*range(12), not_called}
     if (status not in (1, 2, 3) or attach not in valid_codes or detach not in valid_codes
             or fault > 3 or any(unused)
-            or route['static_GPII']['unallocated'] is not True
+            or (route is not None and route['static_GPII']['unallocated'] is not True)
             or any(bank >= 96 for bank in (gpi_bank, qup_bank))
             or (banks and gpi_bank == qup_bank)
             or (status == 1 and (attach == 0 or detach != not_called or fault))
@@ -966,7 +974,7 @@ def touch_smmu_round_trip(packet, route, *, with_gate=False):
                                   or (attach and detach != not_called)
                                   or (not attach and (detach == not_called or (not detach and not fault)))))):
         raise ValueError('FT3683 SMMU round trip status differs')
-    streams = route['apps_smmu']['streams']
+    streams = route['apps_smmu']['streams'] if route is not None else {}
     restored = all(stream['route'] == 'unmatched_fault' for stream in streams.values()) if streams else None
     return dict(result={1: 'refused', 2: 'released', 3: 'retained'}[status],
                 post_sample_unmatched_fault=restored,
@@ -1133,8 +1141,9 @@ def parse_packet(packet, boot, schema=313):
     if sample_count > SAMPLES:
         raise ValueError('Physical FT3683 sample count exceeds the producer bound')
     round_trip = None
-    if schema in (363, 367):
-        round_trip = touch_smmu_round_trip(packet, touch_gpi_routes(packet), with_gate=schema == 367)
+    if schema in (363, 367, 370):
+        round_trip = touch_smmu_round_trip(packet, touch_gpi_routes(packet),
+                                          with_gate=schema != 363, rechecks_quiescence=schema == 370)
         schema = 362  # The remaining layout and validation are shared.
     touch = []
     previous = None
@@ -1329,16 +1338,48 @@ def early_scanout_summary(normal):
         copies_received=len(rows))
 
 
-def inspect_progress(data, tag, program_tag, schema=313, *, early_scanout=False):
+def early_touch_smmu_summary(normal):
+    progress, panic, terminal = normal.partition(PANIC_MAGIC)
+    prefix = b',ts371='
+    rows = []
+    clean = []
+    for line in progress.split(b'\r\n'):
+        body, marker, suffix = line.partition(prefix)
+        if not marker:
+            clean.append(line)
+            continue
+        if (len(line) + 2 > 3072 or
+                not re.fullmatch(rb'[0-9a-f]{8}(?:/[0-9a-f]{8}){6}', suffix)):
+            raise ValueError('Early touch SMMU CDC summary syntax differs')
+        rows.append(tuple(int(word, 16) for word in suffix.split(b'/')))
+        clean.append(body)
+    if not rows:
+        return normal, None
+    if any(row != rows[0] for row in rows) or not rows[0][0]:
+        raise ValueError('Early touch SMMU CDC summary differs between frames')
+    result = decode_touch_smmu_round_trip(rows[0], None, with_gate=True, rechecks_quiescence=True)
+    return b'\r\n'.join(clean) + panic + terminal, dict(result, copies_received=len(rows))
+
+
+def inspect_progress(data, tag, program_tag, schema=313, *, early_scanout=False, early_touch=False):
     stream, timeline, observations, partial = split_physical(data, tag, schema)
     physical, costs, panels = observations or ([], [], [])
     normal, pixels, crop = split_scroll309(stream, tag)
     summary = None
     if early_scanout:
         normal, summary = early_scanout_summary(normal)
+    if early_touch:
+        normal, touch_summary = early_touch_smmu_summary(normal)
+        if touch_summary and panels:
+            full = panels[0]['touch_SMMU_round_trip']
+            excluded = ('copies_received', 'post_sample_unmatched_fault')
+            if any(full.get(key) != value for key, value in touch_summary.items() if key not in excluded):
+                raise ValueError('Early and full touch SMMU CDC records disagree')
     result = inspect_manual(timeline + normal, tag, program_tag)
     if early_scanout:
         result['early_scanout_summary'] = summary
+    if early_touch:
+        result['early_touch_smmu_summary'] = touch_summary
     frames = result['wire_nonterminal_frames277'] + crop['packet_count']
     if frames > 38:
         raise ValueError('Physical FT3683 frame budget exceeded')

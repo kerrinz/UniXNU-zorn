@@ -1,0 +1,50 @@
+diff --git a/OpenScreenProbe.mm b/OpenScreenProbe.mm
+--- a/OpenScreenProbe.mm
++++ b/OpenScreenProbe.mm
+@@ -102,6 +102,7 @@
+ struct Registration {
+     Class proxyClass = Nil;
+     id workspace = nil;
++    bool rebuilt = false;
+ 
+     int prepare()
+     {
+@@ -124,15 +125,24 @@
+         // Same system/internal scope as UniXNU-houji. No user app rebuild.
+         if (![workspace _LSPrivateRebuildApplicationDatabasesForSystemApps:YES internal:YES user:NO])
+             return report("registry_rebuild_refused", 16);
+-        if (!isExpectedURL(registeredURL(proxyClass)))
+-            return report("registry_lookup_after_rebuild_failed", 17);
++        rebuilt = true;
+         return 0;
+     }
+ 
+-    int open()
++    int open(mach_timebase_info_data_t scale, uint64_t latestOpenUs)
+     {
+-        if (!isExpectedURL(registeredURL(proxyClass)))
+-            return report("bundle_registration_mismatch", 8);
++        for (;;) {
++            NSURL *url = registeredURL(proxyClass);
++            if (isExpectedURL(url)) break;
++            if (url) return report("registry_url_conflict", 12);
++            const uint64_t now = microseconds(scale);
++            if (!rebuilt || now >= latestOpenUs || latestOpenUs - now < PollUs)
++                return rebuilt ? report("registry_lookup_after_rebuild_failed", 17) :
++                    report("bundle_registration_mismatch", 8);
++            usleep(PollUs);
++        }
++        if (microseconds(scale) >= latestOpenUs)
++            return report("plan_too_late_or_invalid", 3);
+         if (![workspace respondsToSelector:@selector(openApplicationWithBundleID:)])
+             return report("foreground_request_unavailable", 9);
+         return [workspace openApplicationWithBundleID:BundleID] ?
+@@ -166,7 +176,7 @@
+                 if (!prepared || size != sizeof(plan) || !Sync::valid(plan, now) ||
+                     plan.plannedUs < now || plan.plannedUs - now < MinimumOpenLeadUs)
+                     return report("plan_too_late_or_invalid", 3);
+-                @try { return registration.open(); }
++                @try { return registration.open(scale, plan.plannedUs - MinimumOpenLeadUs); }
+                 @catch (NSException *) { return report("launch_services_exception", 11); }
+             }
+             if (errno != ENOENT) return report("plan_read_failed", 4);

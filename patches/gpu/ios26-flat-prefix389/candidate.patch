@@ -1,0 +1,65 @@
+--- a/MiniIOMobileFramebuffer.cpp
++++ b/MiniIOMobileFramebuffer.cpp
+@@ -1157,6 +1157,43 @@
+ 	return rb | ga;
+ }
+ 
++#if defined(ZORN_IOS26)
++static __attribute__((noinline)) uint32_t
++renderFlatPrefix(const uint32_t *from, const uint32_t *column, const uint16_t *weights,
++                 uint32_t *out, uint32_t n)
++{
++    const uint32_t first = column[0];
++    const uint32_t last = column[n - 1] + (weights[n - 1] != 0);
++    const uint32_t pixel = from[first];
++    if (pixel != from[last] || pixel != from[column[n / 2]]) return 0;
++    uint32_t different = first + 1;
++    while (different <= last && from[different] == pixel) ++different;
++    uint32_t prefix = n;
++    if (different <= last) {
++        // Require both possible source pixels to lie inside the flat range.
++        uint32_t low = 0, high = n;
++        while (low < high) {
++            const uint32_t mid = low + (high - low) / 2;
++            if (column[mid] + 1 < different) low = mid + 1;
++            else high = mid;
++        }
++        prefix = low;
++    }
++    for (uint32_t i = 0; i < prefix; ++i) out[i] = pixel;
++    return prefix;
++}
++
++static __attribute__((noinline)) void
++renderFilteredSpan(const uint32_t *from, const uint32_t *__restrict column,
++                   const uint16_t *__restrict weights, uint32_t *__restrict out, uint32_t n)
++{
++    for (uint32_t i = 0; i < n; ++i) {
++        const uint32_t c = column[i], w = weights[i], a = from[c];
++        out[i] = w == 0 || a == from[c + 1] ? a : blend(a, from[c + 1], w);
++    }
++}
++#endif
++
+ /*
+  * Where the middle of the `i`th of `out` pixels falls among `in` of them, in 256ths of a pixel,
+  * kept within the first and the last.
+@@ -1295,11 +1332,18 @@
+ 			const uint16_t * __restrict weights = fColumnWeight + cx0;
+ 			uint32_t * __restrict out = to + cx0;
+ 
++#if defined(ZORN_IOS26)
++            const uint32_t n = uint32_t(cx1 - cx0);
++            // Use the same table for the suffix after the checked prefix.
++            const uint32_t prefix = !fDiff && n >= 64 ? renderFlatPrefix(from, column, weights, out, n) : 0;
++            renderFilteredSpan(from, column + prefix, weights + prefix, out + prefix, n - prefix);
++#else
+ 			for (uint32_t i = 0, n = (uint32_t) (cx1 - cx0); i < n; i++) {
+ 				uint32_t c = column[i], w = weights[i], a = from[c];
+ 
+ 				out[i] = w == 0 || a == from[c + 1] ? a : blend(a, from[c + 1], w);
+ 			}
++#endif
+ 		} else {
+ 			for (int32_t x = cx0; x < cx1; x++) {
+ 				to[x] = from[fColumn[x]];

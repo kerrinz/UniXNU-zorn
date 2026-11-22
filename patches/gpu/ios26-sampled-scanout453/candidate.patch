@@ -1,0 +1,133 @@
+diff --git a/MiniIOMobileFramebuffer.cpp b/MiniIOMobileFramebuffer.cpp
+--- a/MiniIOMobileFramebuffer.cpp
++++ b/MiniIOMobileFramebuffer.cpp
+@@ -754,6 +754,22 @@
+ static ZornSustainedScanout400::Summary zornSustained400;
+ static uint32_t zornSustainedPublished400 = 0;
+ static ZornScaledStageTrace408::Summary zornScaledStage408;
++// The active counters are updated under the framebuffer writer lock.
++struct ZornRgbScanout453 {
++    uint32_t startUs, sampled, changed, firstChangedUs, lastChangedUs;
++};
++static ZornRgbScanout453 zornRgbActive453, zornRgbPublished453;
++extern "C" bool zorn26_sampled_scanout_snapshot453(uint32_t (&out)[5])
++{
++    if (!__atomic_load_n(&zornSustainedPublished400, __ATOMIC_ACQUIRE)) return false;
++    const auto &result = zornRgbPublished453;
++    out[0] = result.startUs;
++    out[1] = result.sampled;
++    out[2] = result.changed;
++    out[3] = result.firstChangedUs;
++    out[4] = result.lastChangedUs;
++    return true;
++}
+ extern "C" bool zorn26_scaled_stage_snapshot408(ZornScaledStageTrace408::Summary &out)
+ {
+     if (!__atomic_load_n(&zornSustainedPublished400, __ATOMIC_ACQUIRE)) return false;
+@@ -801,6 +817,7 @@
+         nanoseconds_to_absolutetime(uint64_t(ZornSustainedScanout400::DurationUs) * 1000, &interval);
+         s.deadline = begin + interval;
+         s.out[Trace348::StartUs] = s.sustained.startUs = uint32_t(zornDisplayUptimeUs348(begin));
++        zornRgbActive453 = {s.sustained.startUs, 0, 0, 0, 0};
+         s.deadlineUs = zornDisplayUptimeUs348(s.deadline);
+         s.out[Trace348::StopUs] = uint32_t(zornDisplayUptimeUs348(s.traceDeadline));
+         s.out[Trace348::Status] = Trace348::Active;
+@@ -831,6 +848,7 @@
+         if (!__atomic_load_n(&zornSustainedPublished400, __ATOMIC_RELAXED)) {
+             zornSustained400 = s.sustained;
+             zornScaledStage408 = fb->fZornScaledStageTrace408;
++            zornRgbPublished453 = zornRgbActive453;
+             __atomic_store_n(&zornSustainedPublished400, 1u, __ATOMIC_RELEASE);
+         }
+         if (zornQueueAdmission397.count && zornQueueAdmission397.count == s.out[Trace348::Completed])
+@@ -2850,15 +2868,24 @@
+         // distinct, stable and cover the same validated K80 scanout geometry.
+         // The signature samples visible RGB only, and adds no framebuffer stores.
+         const bool sample = live->sampleAttempt;
+-        const uint32_t visibleRgb = sample ? RuntimeFrame341::signature(previousPixels, fRowBytes) : 0;
+-        const uint32_t readyRgb = sample ? RuntimeFrame341::signature(target, fRowBytes) : 0;
++        const uint32_t visibleRgb = RuntimeFrame341::signature(previousPixels, fRowBytes);
++        const uint32_t readyRgb = RuntimeFrame341::signature(target, fRowBytes);
+         if (deferLiveSwap(mach_absolute_time())) return retryAfterRestore();
+         uint32_t guard = 0;
+         wrotePixels = live->transfer(*live, swapId, targetAddress,
+             phase ? zornDisplayUptimeUs348(phase->queued) : 0, zornDisplayUptimeUs348(drawn), guard,
+             [](void *context) { static_cast<IOMobileFramebuffer *>(context)->admitDsiSuccessor396(); }, this);
+-        if (wrotePixels)
++        if (wrotePixels) {
+             fZornScaledStageTrace408.noteCompletion(stagedFrame, zornDisplayUptimeUs348(drawn - drawStarted));
++            auto &rgb = zornRgbActive453;
++            ++rgb.sampled;
++            if (visibleRgb != readyRgb) {
++                const auto done = uint32_t(live->buffers.shown().completed);
++                if (!rgb.changed) rgb.firstChangedUs = done;
++                rgb.lastChangedUs = done;
++                ++rgb.changed;
++            }
++        }
+         if (sample) {
+             if (wrotePixels && visibleRgb != readyRgb)
+                 live->phase[ZornScanoutPhase349::SampledRgbChanged] |= 1u << completion;
+diff --git a/ZornUfsOwner26.cpp b/ZornUfsOwner26.cpp
+--- a/ZornUfsOwner26.cpp
++++ b/ZornUfsOwner26.cpp
+@@ -1151,6 +1151,7 @@
+ extern "C" uint32_t zorn26_root_overlay_stage447();
+ extern "C" bool zorn26_scaled_stage_snapshot408(ZornScaledStageTrace408::Summary &);
+ extern "C" bool zorn26_sustained_scanout_snapshot400(ZornSustainedScanout400::Summary &);
++extern "C" bool zorn26_sampled_scanout_snapshot453(uint32_t (&)[5]);
+ extern "C" bool zorn26_queue_admission_snapshot397(ZornQueueAdmission397::Trace &);
+ extern "C" bool zorn26_early_dsi_snapshot381(uint32_t (&)[ZornEarlyDsiTiming381::Words]);
+ extern "C" void zorn26_touch_smmu_report363(uint32_t *);
+@@ -1300,8 +1301,8 @@
+                                           zorn26_journal_snapshot248, zorn26_base64_encode);
+         });
+     namespace Queue = ZornQueueAdmission397;
+-    char sustainedSummary[100], stageSummary[160], lossSummary[75];
+-    unsigned sustainedBytes = 0, stageBytes = 0, lossBytes = 0;
++    char sustainedSummary[100], stageSummary[160], lossSummary[75], rgbSummary[54];
++    unsigned sustainedBytes = 0, stageBytes = 0, lossBytes = 0, rgbBytes = 0;
+     ZornSustainedScanout400::Summary sustained{};
+     if (size && zorn26_sustained_scanout_snapshot400(sustained)) {
+         const int n = snprintf(sustainedSummary, sizeof(sustainedSummary), ",ls400=%x/%x/%x/%x/%x/%x/%x/%x/%x/%x",
+@@ -1311,6 +1312,15 @@
+         if (n > 0 && unsigned(n) < sizeof(sustainedSummary))
+             sustainedBytes = unsigned(n);
+ 
++        uint32_t rgb[5]{};
++        if (sustainedBytes && zorn26_sampled_scanout_snapshot453(rgb) &&
++            rgb[0] == sustained.startUs && rgb[1] == sustained.completed) {
++            const int count = snprintf(rgbSummary, sizeof(rgbSummary), ",rgb453=%x/%x/%x/%x/%x",
++                rgb[0], rgb[1], rgb[2], rgb[3], rgb[4]);
++            if (count > 0 && unsigned(count) < sizeof(rgbSummary))
++                rgbBytes = unsigned(count);
++        }
++
+         ZornScaledStageTrace408::Summary stage{};
+         if (sustainedBytes && zorn26_scaled_stage_snapshot408(stage) && stage.startUs == sustained.startUs) {
+             const int count = snprintf(stageSummary, sizeof(stageSummary), ",st408=%x/%x/%x/%x/%x/%llx/%llx/%llx/%llx/%llx",
+@@ -1332,12 +1342,14 @@
+     // Reserve the sustained summary and any loss reason before the optional
+     // stage breakdown and per-frame admission trace. Keep the wire field order.
+     unsigned remaining = size < cap ? cap - size - 1 : 0;
+-    if (sustainedBytes > remaining) sustainedBytes = lossBytes = stageBytes = 0;
++    if (sustainedBytes > remaining) sustainedBytes = lossBytes = stageBytes = rgbBytes = 0;
+     remaining -= sustainedBytes;
+     if (lossBytes > remaining) lossBytes = 0;
+     remaining -= lossBytes;
++    if (rgbBytes > remaining) rgbBytes = 0;
++    remaining -= rgbBytes;
+     if (stageBytes > remaining) stageBytes = 0;
+-    const unsigned queueCap = cap - sustainedBytes - lossBytes - stageBytes;
++    const unsigned queueCap = cap - sustainedBytes - lossBytes - stageBytes - rgbBytes;
+     // The original formatter appends display then touch immediately before
+     // CRLF. Match the exact bytes so the companion cannot outlive its DSI field.
+     if (displayBytes && size >= 2 + displayBytes + touchBytes &&
+@@ -1353,6 +1365,7 @@
+     size = Queue::append(line, cap, size, sustainedSummary, sustainedBytes);
+     size = Queue::append(line, cap, size, stageSummary, stageBytes);
+     size = Queue::append(line, cap, size, lossSummary, lossBytes);
++    size = Queue::append(line, cap, size, rgbSummary, rgbBytes);
+     if(size){p->emittedPoint=point;zornCallbackEmitted222=callbackPoint;}
+     return size;
+ }

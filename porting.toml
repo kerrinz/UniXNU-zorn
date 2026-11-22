@@ -5,7 +5,7 @@ schema_version = 1
 name = "zorn"
 soc = "SM8650"
 os_profile = "ipados-17.7.11-21H461"
-summary = "Redmi K80: iOS26 is active. v366 GPU fence and DSI verified. v371 touch SMMU CDC offline. iPadOS17 GPU retired."
+summary = "Redmi K80 iOS26 mainline. v572 sustained 2-TE. iPadOS17 GPU retired."
 
 [[area]]
 id = "configuration"
@@ -150,10 +150,10 @@ paths = ["native/display/**", "scripts/*display*", "scripts/*brightness*", "docs
 inputs = ["GOP framebuffer0xFC400000,1440x3200,5760row bytes,32bpp; O11 DSI panel and DCS0x51/0x52."]
 configuration = ["CPU presentation/display-mode3; brightness-mode3 fixes XNU panel value64 and reads it back. Optional v19 retirement/vsync observation retains old log fields."]
 procedure = ["Bind actual linked display objects, menu and fresh log; qualify screen appearance independently of transfer counters."]
-findings = ["Brightness307->64 was read back. Two6aea lock-screen captures had accepted/transfer/retired9/9/9 and8/8/8; c50 had8/8/8, reject0/status0. Independent camera frames showed lock screen.", "Type5 registration/send queue offsets agree. At60Hz, properties0 does not mean no query; healthy lock screens also had started1 and zero observed sender callbacks.", "On 2026-11-13 the owner visually confirmed the iOS26 CPU-rendered system lock screen during the bounded b0da41e9 boot; the diagnostic runner does not set lockscreen_proven, and no camera photo was saved.", "Exact261 owner confirms iOS desktop plus swipe,tap,long-press and unlock;Settings-long-press eventually freezes. Low frame rate and instability are unresolved. This is partial interaction evidence,not full contacts/edges/pixel/scanout acceptance."]
+findings = ["Earlier builds established lock-screen, desktop and brightness output. On v572, 552 consecutive ordinary presentation windows retained 2-TE (60–61 interface scans per window) over 552.84 s after the operator cue. Physical UI FPS remains unmeasured."]
 completion = ["Correct stride/pixels, observed system output and bounded brightness readback; continuous presentation and recovery require separate tests."]
 limits = ["Single camera frames do not qualify the full observation window. Equal counters do not prove per-request pairing; independent relaxed timestamps are not consistent event pairs. Value64 is not calibrated nits/percent."]
-next_action = ["v366 early DSI matches full capture. Measure confirmed frames during a repeatable swipe."]
+next_action = ["Measure sustained interactive presentation and compare matched K80/Sheng optical runs."]
 
 [[area.evidence]]
 kind = "source"
@@ -168,12 +168,17 @@ result = "Historical exact-input results,commands and limits preserved at linked
 [[area.evidence]]
 kind = "source"
 reference = "docs/evidence/k80-gpu-v261-client-failure-observed-2026-11-17.json"
-result = "Exact261:one boot/zero retries returned verifiedTWRP333.63s;39CDC frames and240s video pass. Owner confirms iOS desktop and basic gestures,then Settings-long-press freeze. First BoMap NoResources inner cause unknown. Both paths lowFPS,no ranking;full acceptance incomplete."
+result = "v261 returned to TWRP in 333.63 s. Owner confirmed desktop and basic gestures, then a Settings long-press freeze. Low FPS and BoMap NoResources persisted."
 
 [[area.evidence]]
 kind = "source"
-reference = "docs/history/porting-through-v261-2026-11-17.toml"
-result = "Exact historical record;all original evidence and limits retained. Internal references use the repository root. Not current qualification."
+reference = "docs/evidence/k80-gpu-v469-presenter-workers-device-2026-11-21.json"
+result = "Five draw threads averaged 5.19 ms. 304 DSI completions in 12.010 s. GPU image and fence passed. Auto TWRP in 334.96 s, seven windows matched. Physical FPS pending."
+
+[[area.evidence]]
+kind = "source"
+reference = "docs/evidence/k80-gpu-v572-manual-end-device-2026-11-22.json"
+result = "Exact attended run 9f7345c51b69420f891fe99af13bf935. Manual return to TWRP and seven protected windows verified."
 
 [[area]]
 id = "input"
@@ -224,7 +229,17 @@ procedure = ["Verify stock provenance and firmware requirements, explicit stoppe
 findings = ["297 root951d3de6+boote9427877(332.90s):CA flags enabled61 Vk pipelines,rp25,Liquid Glass blur(RGB210->177) and camera Dock/menu.", "298..305(all TWRP~333s,0err):298 presenter,299 WaitFence IRQ,301 IOKit quiet(Preferences fix),302 CPU ctxfree(BoImport0.25ms),303 SMMU retain(788f),305 578MHz NOM+bus5(1086f/40s=27.1fps,ctc19.63ms,FA1 12.45ms).", "306(boot089286af,332.35s):16x Metal CRC718ed2ce 2.32ms(15.48x vs294),120 checker presents,4/4 Close+exit0;307 restored951d3de6 root;308 manual FT ready."]
 completion = ["Firmware authentication, owned mappings, power/clock transitions, command submission, fences, recovery and actual rendering require matching K80 device evidence and native Darwin23 ABI/link audits."]
 limits = ["Physical FT3683 gestures/Settings scroll on308,clean-checkout26 reproducibility and long-term stability remain incomplete. Default17 format2 and isolated26 outputs stay distinct.", "Sampled surface/fence/copy does not prove every GPU write or physical scanout;cross-task isolation,DMA-stop and failure handling need exact evidence. Diagnostic loss stays reported;no constant-success substitutes or instruction analysis."]
-next_action = ["Verify ordinary Metal and DSI under a repeatable interaction after resolving the GPT hold."]
+next_action = ["Measure sustained Metal and display output on K80 and Sheng."]
+
+[[area.evidence]]
+kind = "source"
+reference = "docs/ios26-mainline.md"
+result = "v445: K80 GPU known image and fence pass, 311 DSI completions in 12s, restored scanout, 67.5C CPU and 57.0C GPU, TWRP in 335s."
+
+[[area.evidence]]
+kind = "source"
+reference = "docs/evidence/k80-gpu-v372-fence-drain-budget-offline-2026-11-19.json"
+result = "v372 uses one drain deadline. Host tested, linked and verified."
 
 [[area.evidence]]
 kind = "source"

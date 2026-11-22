@@ -44,7 +44,7 @@ static unsigned surfaceCalls=0;static uint32_t surfaceFence=0;
 static void zorn_surface_completed246(uint64_t surface,uint32_t fence){assert(routeGateHeld&&surface==101);++surfaceCalls;surfaceFence=fence;}
 class ZornGen7DirectVm26 {public:
  struct Mapping{uint64_t handle=0;MemoryFixture*memory=nullptr;unsigned jobs=0,permissions=0,writeback=0,shareability=0;uint64_t surface246=0;};
- Mapping records[ZornGen7DirectVm26MaxObjects]{};Mapping*mappings_=records;bool attached_=true,poisoned_=false;unsigned submission_resources_=1;
+ Mapping records[ZornGen7DirectVm26MaxObjects]{};Mapping*mappings_=records;size_t objects_=0;bool attached_=true,poisoned_=false;unsigned submission_resources_=1;
  ZornGen7DirectVm26Routes routes{this,begin,end,fault};ZornGen7DirectVm26Routes*streams_=&routes;
  struct{unsigned operation=0,quarantine=0;bool complete=true;}result_;
  struct Region{void*arena=nullptr;struct Table{void quarantine(){}}table;Table*tables=&table;struct State{unsigned poisoned=0;}stateBody;State*state=&stateBody;}regions_[2];
@@ -57,7 +57,7 @@ ACTUAL_GATE
  code=code.replace('struct Job{bool active=false;uint32_t fence=0,queue=0;};','struct Job{bool active=false;uint32_t fence=0,queue=0;size_t count=0;uint64_t handles[4]{};};').replace('Vm storage;Vm*vm_=&storage;', 'ZornGen7DirectVm26 storage;ZornGen7DirectVm26*vm_=&storage;struct Present{bool failed=false;uint32_t retiredFence=0;}presentBody;Present*present_=&presentBody;')
  code=code.replace('unsigned timeouts=0,completed=0;', 'unsigned timeouts=0,completed=0,references_retired=0;')
  old='IOReturn poison(){poisoned_=true;return kIOReturnNotReady;}';assert old in code;code=code.replace(old,'IOReturn poison();')
- old='IOReturn release(Job&j){++releases;if(releaseRaw)return releaseRaw;j.active=false;return 0;}';assert old in code;code=code.replace(old,'IOReturn release(Job&);')
+ old='IOReturn release(Job&j){++releases;if(releaseRaw)return releaseRaw;j.active=false;return 0;}';assert old in code;code=code.replace(old,'IOReturn release(Job&,bool&);' if 'bool &importsAcquired' in submit else 'IOReturn release(Job&);')
  old='Job*find(uint32_t f){for(auto&j:jobs_)if(j.active&&j.fence==f)return &j;return nullptr;}';assert old in code;code=code.replace(old,'Job*find(uint32_t);')
  methods='\n'.join(extract(ring,n) for n in ['NativeAdrenoRingFence NativeAdrenoRing::wait(','NativeAdrenoRingFence NativeAdrenoRing::observeFence('])+'\n'+'\n'.join(extract(submit,n) for n in ['IOReturn ZornGen7DirectSubmit26::poison(','ZornGen7DirectSubmit26::Job *ZornGen7DirectSubmit26::find(','IOReturn ZornGen7DirectSubmit26::release(','IOReturn ZornGen7DirectSubmit26::wait(','IOReturn ZornGen7DirectSubmit26::waitAll('])+'\n'+'\n'.join(extract(vm,n) for n in ['ZornGen7DirectVm26::Mapping *ZornGen7DirectVm26::find(','IOReturn ZornGen7DirectVm26::fail(','IOReturn ZornGen7DirectVm26::acquireImported(','IOReturn ZornGen7DirectVm26::retireJobAfterCompletion(','IOReturn ZornGen7DirectVm26::retireSubmissionResourcesAfterCompletion(','void ZornGen7DirectVm26::noteSurfaceCompletion246('])
  methods=methods.replace('ZornSmmuSparse4KStatus status','unsigned status')
@@ -65,7 +65,7 @@ ACTUAL_GATE
  tests=r'''
 struct Fixture {ZornGen7DirectSubmit26 s;MemoryFixture ib,output,readOnly;
  uint64_t token=0;Fixture(){zornFailure261=ZornClientFailureStore261{};token=zorn_failure_bind261(reinterpret_cast<uintptr_t>(this),10,10);assert(token&&zorn_failure_begin261(reinterpret_cast<uintptr_t>(this),token,17,0));begins=ends=cacheInsideGate=surfaceCalls=0;surfaceFence=0;zorn_direct_io_coherent=0;assert(!routeGateHeld);
-  output.isImport=readOnly.isImport=true;s.storage.records[0]={1,&ib,1,0,0,0,0};s.storage.records[1]={2,&output,1,ZornSmmuSparse4KWrite,0,0,101};s.storage.records[2]={3,&readOnly,0,0,0,0,0};s.jobs_[0]={true,1,0,2,{1,2}};}
+  output.isImport=readOnly.isImport=true;s.storage.records[0]={1,&ib,1,0,0,0,0};s.storage.records[1]={2,&output,1,ZornSmmuSparse4KWrite,0,0,101};s.storage.records[2]={3,&readOnly,0,0,0,0,0};s.storage.objects_=3;s.jobs_[0]={true,1,0,2,{1,2}};}
  ~Fixture(){zorn_failure_end261(token);assert(!routeGateHeld&&begins==ends&&!cacheInsideGate);}
 };
 int main(){unsigned controls=0;

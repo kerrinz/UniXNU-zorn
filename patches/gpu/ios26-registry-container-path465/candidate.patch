@@ -1,0 +1,35 @@
+diff --git a/OpenScreenProbe.mm b/OpenScreenProbe.mm
+index 1714e13..9bc7634 100644
+--- a/OpenScreenProbe.mm
++++ b/OpenScreenProbe.mm
+@@ -2,6 +2,8 @@
+ #import <Foundation/Foundation.h>
+ #include <cerrno>
+ #include <cstdio>
++#include <cstdlib>
++#include <limits.h>
+ #include <cstring>
+ #include <initializer_list>
+ #include <dlfcn.h>
+@@ -124,11 +126,18 @@ int ramApplicationContainer(NSString *__strong &result)
+     NSURL *url = [container respondsToSelector:@selector(url)] ? [container url] : nil;
+     if (![url isKindOfClass:NSURL.class] || !url.isFileURL)
+         return report("registry_container_url_invalid", 27);
+-    NSString *path = url.path.stringByResolvingSymlinksInPath.stringByStandardizingPath;
+-    if (![path hasPrefix:@"/private/var/mobile/Containers/Data/Application/"])
++    // NSString's path normalization can spell the same /private/var path
++    // as /var. Resolve through VFS before comparing the trusted subtree.
++    char canonical[PATH_MAX];
++    const char *candidate = url.fileSystemRepresentation;
++    constexpr char prefix[] = "/private/var/mobile/Containers/Data/Application/";
++    if (!candidate || !realpath(candidate, canonical) ||
++        std::strncmp(canonical, prefix, sizeof(prefix) - 1) != 0 || !canonical[sizeof(prefix) - 1])
+         return report("registry_container_path_mismatch", 28);
++    NSString *path = [NSString stringWithUTF8String:canonical];
++    if (!path) return report("registry_container_path_mismatch", 28);
+     struct statfs var{}, target{};
+-    if (statfs("/private/var", &var) || statfs(path.fileSystemRepresentation, &target) ||
++    if (statfs("/private/var", &var) || statfs(canonical, &target) ||
+         std::strcmp(target.f_fstypename, "ramfs") ||
+         std::memcmp(&var.f_fsid, &target.f_fsid, sizeof(var.f_fsid)))
+         return report("registry_container_filesystem_unverified", 29);

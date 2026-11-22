@@ -1,0 +1,103 @@
+// SPDX-License-Identifier: BSD-2-Clause-Patent
+#include <algorithm>
+#include <cassert>
+#include <chrono>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <random>
+#include <vector>
+#include "ZornPanelSampling383.h"
+
+namespace {
+constexpr int SourceWidth = 1125, SourceHeight = 2436, SourceStride = 1152;
+constexpr int PanelWidth = 1440, PanelHeight = 3200;
+
+@BEFORE_ROWS@
+@AFTER_ROWS@
+
+namespace P = ZornPanelSampling383;
+
+enum class Scene { Uniform, Blocks, Gradient, Noise, EdgeChange };
+
+uint32_t pixel(Scene scene, int x, int y, std::mt19937 &random)
+{
+    switch (scene) {
+    case Scene::Uniform: return 0xffafab12;
+    case Scene::Blocks: return 0xff000000 | (((x / 30) ^ (y / 23)) * 0x234123 & 0xffffff);
+    case Scene::Gradient: return 0xff000000 | ((y * 33 + x * 117) & 0xffffff);
+    case Scene::Noise: return random();
+    case Scene::EdgeChange: return x == SourceWidth - 1 ? (0xffacdef0 ^ (y & 1)) : 0xffacdef0;
+    }
+    std::abort();
+}
+
+template<class Job>
+Job makeJob(const std::vector<uint32_t> &source, std::vector<uint32_t> &target, const int64_t *rows)
+{
+    return {reinterpret_cast<const uint8_t *>(source.data()), reinterpret_cast<uint8_t *>(target.data()),
+            SourceStride * 4, 0, 0, SourceWidth, SourceHeight, 0, 0, PanelWidth, PanelHeight,
+            0, PanelWidth, 0, PanelHeight, true, false, false, rows};
+}
+
+template<class Framebuffer, class Job>
+double render(Framebuffer &fb, const Job &job, std::vector<uint32_t> &scratch)
+{
+    const auto start = std::chrono::steady_clock::now();
+    fb.drawRowsImpl(&job, 0, PanelHeight, scratch.data());
+    return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+}
+
+double median(std::vector<double> values)
+{
+    std::sort(values.begin(), values.end());
+    return values[values.size() / 2];
+}
+}
+
+int main(int argc, char **)
+{
+    const unsigned trials = argc > 1 ? 1 : 33;
+    std::mt19937 random(840);
+    std::vector<uint32_t> pixels(SourceStride * SourceHeight);
+    std::vector<uint32_t> before_pixels(PanelWidth * PanelHeight), after_pixels(PanelWidth * PanelHeight);
+    std::vector<uint32_t> before_scratch(SourceWidth), after_scratch(SourceWidth);
+    std::vector<int64_t> rows(PanelHeight);
+    P::Cache columns, row_cache;
+    P::rows(row_cache, {0, PanelHeight, 0, PanelHeight, SourceHeight, 0, true}, rows.data());
+    before::IOMobileFramebuffer control;
+    after::IOMobileFramebuffer candidate;
+    P::columns(columns, {0, PanelWidth, 0, PanelWidth, SourceWidth, 0, true},
+               control.fColumn, control.fColumnWeight);
+    memcpy(candidate.fColumn, control.fColumn, sizeof(candidate.fColumn));
+    memcpy(candidate.fColumnWeight, control.fColumnWeight, sizeof(candidate.fColumnWeight));
+    const auto original_job = makeJob<before::RowJob>(pixels, before_pixels, rows.data());
+    const auto candidate_job = makeJob<after::RowJob>(pixels, after_pixels, rows.data());
+    for (auto scene : {Scene::Uniform, Scene::Blocks, Scene::Gradient, Scene::Noise, Scene::EdgeChange}) {
+        for (int y = 0; y < SourceHeight; ++y)
+            for (int x = 0; x < SourceStride; ++x)
+                pixels[y * SourceStride + x] = pixel(scene, x, y, random);
+
+        std::vector<double> before_time, after_time;
+        for (unsigned trial = 0; trial < trials; ++trial) {
+            double original, changed;
+            if (trial % 2) {
+                original = render(control, original_job, before_scratch);
+                changed = render(candidate, candidate_job, after_scratch);
+            } else {
+                changed = render(candidate, candidate_job, after_scratch);
+                original = render(control, original_job, before_scratch);
+            }
+            assert(before_pixels == after_pixels);
+            if (trials == 1 || trial >= 5) {
+                before_time.push_back(original);
+                after_time.push_back(changed);
+            }
+        }
+        printf("%u %.4f %.4f\n", unsigned(scene), median(before_time), median(after_time));
+        if (scene == Scene::Uniform) {
+            assert(before_scratch.front() == pixels.front());
+            assert(std::all_of(after_scratch.begin(), after_scratch.end(), [](auto value) { return value == 0; }));
+        }
+    }
+}

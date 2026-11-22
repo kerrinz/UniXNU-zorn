@@ -1,0 +1,33 @@
+--- a/ZornUfsOwner26.cpp
++++ b/ZornUfsOwner26.cpp
+@@ -1546,11 +1546,30 @@
+     bool ready()const{return zorn26_serial_shot_ready265();}
+     unsigned packet(char *out,unsigned cap,unsigned offset,const uint8_t (&tag)[16])const{return zorn26_serial_shot_packet265(out,cap,offset,tag);}
+ };
++static bool zorn_cdc_defer_display_summary507(bool idle, unsigned normal, uint64_t uptimeUs,
++                                               bool displayEnded, bool displayRestored, bool postRefresh)
++{
++    // Keep two slots for the asynchronous display result without delaying
++    // GPU gates or changing the 30-normal-frame and 38-packet limits.
++    return idle && normal >= 28 && normal < 30 && uptimeUs < 250000000 &&
++           (!displayEnded || (displayRestored && !postRefresh));
++}
++
+ static unsigned zorn_gpu_serial_next265(void *cookie,char *line,unsigned cap,unsigned completed){
+     unsigned enabled=0;
+     const bool selected=PE_parse_boot_argn("zorn26_gpu_cdc",&enabled,sizeof(enabled)) && enabled==1;
+     const bool idle=selected && zorn_serial_idle265(cookie);
+     if(idle)zorn26_serial_shot_request265();
++    if (idle && zornSerialMux265.normal >= 28 && zornSerialMux265.normal < 30) {
++        namespace Display = ZornEarlyDsiTiming381;
++        uint32_t display[Display::Words]{};
++        uint32_t refresh[ZornPostAutoRefresh479::Words]{};
++        const bool ended = zorn26_early_dsi_snapshot381(display);
++        const bool restored = ended && display[Display::Status] == ZornScanoutTrace348::Restored;
++        if (zorn_cdc_defer_display_summary507(idle, zornSerialMux265.normal, zornTsensTimeUS441(),
++                ended, restored, restored && zorn26_post_refresh_snapshot479(refresh)))
++            return ZORN_CDC_PENDING270;
++    }
+     const ZornSerialProvider265 actual{};
+     return zornSerialMux265.next(cookie,line,cap,completed,zorn_gpu_progress_next201,
+         actual,ZornUiSceneProvider269{},kZornPlatformRecordTrial,idle);

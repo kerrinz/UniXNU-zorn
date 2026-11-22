@@ -1,0 +1,14 @@
+--- a/MiniIOMobileFramebuffer.cpp
++++ b/MiniIOMobileFramebuffer.cpp
+@@ -357,7 +357,11 @@
+  * drawRows()). Three by default: a frame is in the panel's memory 3 ms after its turn instead of 9
+  * to 10 (the phone, 15 October; fb_threads=1 is how it was).
+  */
++#if defined(ZORN_IOS26)
++static TUNABLE(uint32_t, gThreads, "fb_threads", 5);
++#else
+ static TUNABLE(uint32_t, gThreads, "fb_threads", 3);
++#endif
+ #define SWAP_QUEUE              2                       /* frames that may wait for the panel at most (fb_queue) */
+ #if defined(ZORN_IOS26)
+ // Use the existing one-slot queue policy on the K80 comparison build.

@@ -1,0 +1,167 @@
+--- a/ZornDpuAutoRefreshTransfer340.h
++++ b/ZornDpuAutoRefreshTransfer340.h
+@@ -29,7 +29,15 @@
+ inline constexpr uint32_t DeadlineUs = 1350000;
+ inline constexpr uint32_t MaxPolls = 1350;
+ constexpr uint32_t LiveAutoConfig = 0x80000002;
+-enum class Mode : uint32_t { Inherited = InheritedAutoConfig, Live = LiveAutoConfig };
++enum class Mode : uint32_t {
++    Inherited = InheritedAutoConfig,
++    Live = LiveAutoConfig,
++    LiveOneTe = 0x80000001,
++};
++constexpr bool liveMode(Mode mode)
++{
++    return mode == Mode::Live || mode == Mode::LiveOneTe;
++}
+ enum Refusal : uint32_t {
+     CtlBusy = 1, AutoBusy = 2, TearOwned = 4, DsiOwnedOrError = 8,
+     ArmLease = 16, ArmAck = 32, ArmRead = 64, ArmDirty = 128, ArmDeadline = 256,
+@@ -66,8 +74,8 @@
+     if (timing) *timing = {};
+     const uint32_t configExpected = uint32_t(mode);
+     out[Status] = AutoConfigChanged;
+-    if (mode != Mode::Inherited && (mode != Mode::Live || !target)) return;
+-    const bool live = mode == Mode::Live;
++    const bool live = liveMode(mode);
++    if (mode != Mode::Inherited && (!live || !target)) return;
+     const uint32_t deadlineUs = live ? 100000 : DeadlineUs;
+     const uint32_t maxPolls = live ? 100 : MaxPolls;
+     out[Status] = LeaseUnavailable;
+--- a/ZornK80AutorefreshPeriod347.h
++++ b/ZornK80AutorefreshPeriod347.h
+@@ -11,6 +11,15 @@
+ constexpr uint32_t Enabled = 1u << 31, ExternalTe = 1u << 20;
+ constexpr uint32_t TearSyncVsync = 0x288;
+ constexpr uint32_t Inherited = Enabled | 60, Comparison = Auto::LiveAutoConfig;
++constexpr bool cadenceWriteValue(uint32_t value)
++{
++    const uint32_t enabled = value | Enabled;
++    return enabled == Inherited || Auto::liveMode(Auto::Mode(enabled));
++}
++constexpr bool liveConfig(uint32_t value)
++{
++    return Auto::liveMode(Auto::Mode(value));
++}
+ constexpr unsigned DrainPolls = 25, DrainPollMs = 2;
+ 
+ enum class State { NotQualified, StartChanged, TeDetached, Disabled, Drained, TeRestored, Applied };
+@@ -29,8 +38,8 @@
+ {
+     Report out;
+     uint32_t config = 0, dsi = 0, te = 0;
+-    const bool legal = (from == Inherited && to == Comparison) ||
+-                       (from == Comparison && to == Inherited);
++    const bool legal = (from == Inherited && liveConfig(to)) ||
++                       (liveConfig(from) && to == Inherited);
+     if (!legal || !port.lease() || !port.readIntf(TearSyncVsync, out.savedVsync) ||
+         !(out.savedVsync & ExternalTe) || !port.readIntf(Cmd::AutoRefreshConfig, config) ||
+         config != from || !port.readTear(Auto::TearEnable, te) || (te & Auto::TearDoneMask) ||
+@@ -49,8 +58,8 @@
+     out.state = State::Disabled;
+ 
+     // The vendor command encoder detaches external TE before disabling auto
+-    // refresh. Treat its active write-line interval as busy as well as INTF's
+-    // own auto status. Require two consecutive quiet, identical counters
++    // refresh. Check the DSI command MDP engine, INTF autorefresh and its
++    // write-line interval. Require two consecutive quiet, identical counters
+     // before the next input is armed. Never touch the debug-bus or write ptr.
+     bool previousQuiet = false;
+     const uint64_t start = port.nowUs();
+@@ -59,7 +68,7 @@
+         port.delayMs(DrainPollMs);
+         ++out.polls;
+         const uint64_t now = port.nowUs();
+-        uint32_t verifyTe = 0;
++        uint32_t verifyTe = 0, dsiStatus = 0;
+         const uint32_t previous = out.lastCounter;
+         if (now <= last || now - start > 50000 || !port.lease() ||
+             !port.readIntf(TearSyncVsync, verifyTe) || verifyTe != detached ||
+@@ -67,9 +76,11 @@
+             !port.readIntf(Cmd::AutoRefreshStatus, out.lastBusy) ||
+             !port.readIntf(Auto::WriteLine, out.lastLine) ||
+             !port.readIntf(Cmd::InterfaceFrames, out.lastCounter) ||
++            !port.readDsi(Auto::DsiStatus, dsiStatus) ||
+             !port.readDsi(Cmd::DsiInterrupt, dsi) || (dsi & (Cmd::DsiDoneEnabled | Cmd::DsiError))) return out;
+         last = now;
+-        const bool quiet = !out.lastBusy && (!out.lastLine || out.lastLine >= ZORN_SCANOUT_HEIGHT);
++        const bool quiet = !out.lastBusy && !(dsiStatus & Auto::DsiCmdMdpBusy) &&
++                           (!out.lastLine || out.lastLine >= ZORN_SCANOUT_HEIGHT);
+         if (quiet && previousQuiet && previous == out.lastCounter) {
+             out.state = State::Drained;
+             break;
+--- a/ZornScanoutLive348.h
++++ b/ZornScanoutLive348.h
+@@ -13,15 +13,17 @@
+ // registers, full-frame advance, a fresh DSI completion and its acknowledgement.
+ template<class Port>
+ bool present(Port &port, Ownership &buffers, uint64_t seq, uint32_t swap,
+-             uint32_t target, uint64_t queued, uint64_t ready, uint32_t (&report)[Dpu::Words], uint64_t deadline = 0, uint32_t *guard = nullptr, Dpu::IdleWait *wait = nullptr)
++             uint32_t target, uint64_t queued, uint64_t ready, uint32_t (&report)[Dpu::Words],
++             uint64_t deadline = 0, uint32_t *guard = nullptr, Dpu::IdleWait *wait = nullptr,
++             Dpu::Mode mode = Dpu::Mode::Live)
+ {
+     if (guard) *guard = 0;
+     if (wait) *wait = {};
+     for (auto &word : report) word = 0;
+-    if (!buffers.stage(seq, swap, target, queued, ready)) return false;
++    if (!Dpu::liveMode(mode) || !buffers.stage(seq, swap, target, queued, ready)) return false;
+     const uint32_t current = target == ZORN_SCANOUT_BACK ? ZORN_SCANOUT_FRONT : ZORN_SCANOUT_BACK;
+     Dpu::Timing times{};
+-    Dpu::run(port, current, ZORN_SCANOUT_STRIDE, report, target, Dpu::Mode::Live, &times, deadline);
++    Dpu::run(port, current, ZORN_SCANOUT_STRIDE, report, target, mode, &times, deadline);
+     if (guard) *guard = times.guard;
+     if (wait) *wait = times.wait;
+     if (!report[Dpu::Sequence]) {
+--- a/ZornUiSceneService269.cpp
++++ b/ZornUiSceneService269.cpp
+@@ -85,8 +85,7 @@
+         if (!read(kIntfCadenceWindow, Windows[unsigned(Window::Interface)], offset, previous)) return false;
+         if (offset == P::TearSyncVsync) {
+             if ((previous ^ value) != P::ExternalTe) return false;
+-        } else if (value != P::Inherited && value != P::Comparison &&
+-                   value != (P::Inherited & ~P::Enabled) && value != (P::Comparison & ~P::Enabled)) {
++        } else if (!P::cadenceWriteValue(value)) {
+             return false;
+         }
+         return storeWord(kIntfCadenceWindow, offset, value);
+@@ -417,6 +416,12 @@
+     namespace Live = ZornGopLiveSession348;
+     namespace P = ZornK80AutorefreshPeriod347;
+     namespace D = ZornDpuAutoRefreshTransfer340;
++#ifndef ZORN_SCANOUT_TEST_TE
++#define ZORN_SCANOUT_TEST_TE 2
++#endif
++    static_assert(ZORN_SCANOUT_TEST_TE == 1 || ZORN_SCANOUT_TEST_TE == 2, "unsupported live TE period");
++    static constexpr auto liveMode = ZORN_SCANOUT_TEST_TE == 1 ? D::Mode::LiveOneTe : D::Mode::Live;
++    static constexpr uint32_t liveConfig = uint32_t(liveMode);
+     struct Context {
+         Port &port;
+         IOMemoryMap *mapping = nullptr;
+@@ -441,7 +446,7 @@
+             uint32_t map[ZornScanoutAlias345::Words]{};
+             ZornScanoutAlias345::observe(map, &c.mapping, &s.phase[A::SecondBufferCacheOption]);
+             if (!c.mapping) return false;
+-            const auto entry = P::change(p, P::Inherited, P::Comparison);
++            const auto entry = P::change(p, P::Inherited, liveConfig);
+             s.out[R::EntryPhase] = uint32_t(entry.state);
+             if (entry.state != P::State::Applied) {
+                 s.out[R::Status] = entry.keepResources ? R::EntryUncertain : R::EntryRefused;
+@@ -457,7 +462,7 @@
+             uint32_t result[D::Words]{};
+             D::IdleWait prior;
+             const bool transferred = ZornScanoutLive348::present(p, s.buffers, seq, swap, target, queued, ready,
+-                result, s.deadlineUs, &guard, &prior);
++                result, s.deadlineUs, &guard, &prior, liveMode);
+             if (prior.attempted) {
+                 namespace A = ZornScanoutPhase349;
+                 ++s.phase[A::PriorDsiWaitAttempts];
+@@ -482,7 +487,7 @@
+                 Live::seed(original, s.back);
+                 __asm__ volatile("dsb sy" ::: "memory");
+             }
+-            const auto restored = P::change(p, P::Comparison, P::Inherited);
++            const auto restored = P::change(p, liveConfig, P::Inherited);
+             s.out[R::RestorePhase] = uint32_t(restored.state);
+             if (restored.state != P::State::Applied) return;
+             s.out[R::FinalConfig] = P::Inherited;

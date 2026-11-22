@@ -1,0 +1,124 @@
+diff --git a/ScreenProbe.mm b/ScreenProbe.mm
+--- a/ScreenProbe.mm
++++ b/ScreenProbe.mm
+@@ -4,6 +4,9 @@
+ #include <atomic>
+ #include <cerrno>
+ #include <cmath>
++#include <fcntl.h>
++#include <limits.h>
++#include <unistd.h>
+ #include <sys/sysctl.h>
+ #include "ZornScreenProbeSync401.h"
+ #include <cstdio>
+@@ -20,6 +23,30 @@
+ 
+ uint64_t uptimeUs(CFTimeInterval uptime)
+ {return uint64_t(uptime * 1000000);}
++
++// Keep the normal diagnostic format in a private, per-process temp file.
++// All writes occur on the main thread and frame rows flush after the drain.
++FILE *probeLog = stderr;
++
++void prepareProbeLog()
++{
++    NSString *directory = NSTemporaryDirectory();
++    if (!directory.length) return;
++    NSString *name = [directory stringByAppendingPathComponent:@"ScreenProbe.XXXXXX"];
++    char path[PATH_MAX];
++    if (![name getFileSystemRepresentation:path maxLength:sizeof(path)]) return;
++    int fd = mkstemp(path);
++    if (fd < 0) return;
++    if (fcntl(fd, F_SETFD, FD_CLOEXEC) != -1) {
++        FILE *stream = fdopen(fd, "w");
++        if (stream) {
++            probeLog = stream;
++            return;
++        }
++    }
++    close(fd);
++    unlink(path);
++}
+ 
+ struct FrameTiming {
+     uint64_t submittedUs = 0;
+@@ -80,7 +107,8 @@
+         _pipeline = [device newRenderPipelineStateWithDescriptor:description error:&error];
+     _queue = [device newCommandQueue];
+     if (!_pipeline || !_queue) {
+-        fprintf(stderr, "ScreenProbe start_failed metal=%u code=%ld\n", device != nil, (long)error.code);
++        fprintf(probeLog, "ScreenProbe start_failed metal=%u code=%ld\n", device != nil, (long)error.code);
++        fflush(probeLog);
+         return;
+     }
+     CAMetalLayer *layer = (CAMetalLayer *)self.layer;
+@@ -121,15 +149,16 @@
+             boot[2*i] = hex[plan.bootTag[i] >> 4];
+             boot[2*i+1] = hex[plan.bootTag[i] & 15];
+         }
+-        fprintf(stderr, "ScreenProbeSync build=%s run=%08x boot=%s target_us=%llu\n",
++        fprintf(probeLog, "ScreenProbeSync build=%s run=%08x boot=%s target_us=%llu\n",
+                 SCREEN_PROBE_BUILD_ID, _runTag, boot, (unsigned long long)plan.plannedUs);
+         [self beginWindow:double(plan.plannedUs) / 1000000];
+         return;
+     }
+     if (result == 0 || raw != ENOENT || now >= _waitDeadline) {
+         _waitingForK80 = NO;
+-        fprintf(stderr, "ScreenProbeSync unavailable build=%s run=%08x raw=%d\n",
++        fprintf(probeLog, "ScreenProbeSync unavailable build=%s run=%08x raw=%d\n",
+                 SCREEN_PROBE_BUILD_ID, _runTag, raw);
++        fflush(probeLog);
+         return;
+     }
+     __weak ScreenProbeView *weakView = self;
+@@ -144,9 +173,10 @@
+     _link = [CADisplayLink displayLinkWithTarget:self selector:@selector(draw:)];
+     _link.preferredFrameRateRange = CAFrameRateRangeMake(30, 120, 120);
+     [_link addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
+-    fprintf(stderr, "ScreenProbe start build=%s run=%08x uptime=%.6f measure_begin=%.6f measure_end=%.6f marker_deadline=%.6f side=%u\n",
++    fprintf(probeLog, "ScreenProbe start build=%s run=%08x uptime=%.6f measure_begin=%.6f measure_end=%.6f marker_deadline=%.6f side=%u\n",
+             SCREEN_PROBE_BUILD_ID, _runTag, _startedAt, _startedAt + Window::Warmup, _startedAt + Window::End,
+             _startedAt + Window::Deadline, ScreenProbe::Side);
++    fflush(probeLog);
+     __weak ScreenProbeView *weakView = self;
+     const auto untilDeadline = _startedAt + Window::Deadline - CACurrentMediaTime();
+     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, int64_t(untilDeadline * NSEC_PER_SEC)),
+@@ -163,11 +193,12 @@
+     _link = nil;
+     auto ledger = _ledger;
+     const unsigned submitted = _nextFrame - 1, skipped = _skipped;
+-    fprintf(stderr, "ScreenProbe end build=%s run=%08x reason=%s uptime=%.6f submitted=%u skipped=%u "
++    fprintf(probeLog, "ScreenProbe end build=%s run=%08x reason=%s uptime=%.6f submitted=%u skipped=%u "
+                     "marker_attempts=%u marker_committed=%u marker_presented=%u\n",
+             SCREEN_PROBE_BUILD_ID, _runTag, reason, CACurrentMediaTime(), submitted, skipped,
+             _endAttempts, unsigned(_window.endCommitted()), unsigned(ledger->endPresented.load()));
+-    fprintf(stderr, "ScreenProbePacing build=%s run=%08x callbacks=%u busy=%u no_drawable=%u encode_failed=%u "
++    fflush(probeLog);
++    fprintf(probeLog, "ScreenProbePacing build=%s run=%08x callbacks=%u busy=%u no_drawable=%u encode_failed=%u "
+                     "deadline=%u drawable_calls=%u first_us=%llu last_us=%llu max_gap_us=%llu "
+                     "drawable_total_us=%llu drawable_max_us=%llu\n",
+             SCREEN_PROBE_BUILD_ID, _runTag, _pacing.callbacks, _pacing.busy, _pacing.noDrawable,
+@@ -184,12 +215,13 @@
+             const auto presentUs = frame.presentedUs.load();
+             completed += completeUs != 0;
+             presented += presentUs != 0;
+-            fprintf(stderr, "ScreenProbeFrame build=%s run=%08x id=%u submit_us=%llu complete_us=%llu present_us=%llu\n",
++            fprintf(probeLog, "ScreenProbeFrame build=%s run=%08x id=%u submit_us=%llu complete_us=%llu present_us=%llu\n",
+                     SCREEN_PROBE_BUILD_ID, runTag, i + 1, (unsigned long long)frame.submittedUs,
+                     (unsigned long long)completeUs, (unsigned long long)presentUs);
+         }
+-        fprintf(stderr, "ScreenProbe drain build=%s run=%08x submitted=%u completed=%u presented=%u failed=%u\n",
++        fprintf(probeLog, "ScreenProbe drain build=%s run=%08x submitted=%u completed=%u presented=%u failed=%u\n",
+                 SCREEN_PROBE_BUILD_ID, runTag, submitted, completed, presented, ledger->failed.load());
++        fflush(probeLog);
+     });
+ }
+ 
+@@ -363,6 +395,7 @@
+ int main(int argc, char **argv)
+ {
+     @autoreleasepool {
++        prepareProbeLog();
+         return UIApplicationMain(argc, argv, nil, NSStringFromClass(ScreenProbeApp.class));
+     }
+ }

@@ -1,0 +1,330 @@
+diff --git a/ZornK80AutorefreshPeriod347.h b/ZornK80AutorefreshPeriod347.h
+--- a/ZornK80AutorefreshPeriod347.h
++++ b/ZornK80AutorefreshPeriod347.h
+@@ -11,6 +11,7 @@
+ constexpr uint32_t Enabled = 1u << 31, ExternalTe = 1u << 20;
+ constexpr uint32_t TearSyncVsync = 0x288;
+ constexpr uint32_t Inherited = Enabled | 60, Comparison = Auto::LiveAutoConfig;
++constexpr uint32_t Manual = Inherited & ~Enabled;
+ constexpr bool cadenceWriteValue(uint32_t value)
+ {
+     const uint32_t enabled = value | Enabled;
+@@ -34,12 +35,13 @@
+ // that both VIG pipes address the active buffer. Port writes are restricted to
+ // INTF1 TE config and autorefresh, with the live display lease held.
+ template<class Port>
+-Report change(Port &port, uint32_t from, uint32_t to)
++Report change(Port &port, uint32_t from, uint32_t to, bool manual = false)
+ {
+     Report out;
+     uint32_t config = 0, dsi = 0, te = 0;
+     const bool legal = (from == Inherited && liveConfig(to)) ||
+-                       (liveConfig(from) && to == Inherited);
++                       (liveConfig(from) && to == Inherited) || (manual &&
++                       ((from == Inherited && to == Manual) || (from == Manual && to == Inherited)));
+     if (!legal || !port.lease() || !port.readIntf(TearSyncVsync, out.savedVsync) ||
+         !(out.savedVsync & ExternalTe) || !port.readIntf(Cmd::AutoRefreshConfig, config) ||
+         config != from || !port.readTear(Auto::TearEnable, te) || (te & Auto::TearDoneMask) ||
+diff --git a/ZornUiSceneService269.cpp b/ZornUiSceneService269.cpp
+--- a/ZornUiSceneService269.cpp
++++ b/ZornUiSceneService269.cpp
+@@ -3,7 +3,7 @@
+ #include "ZornScanoutAlias345.h"
+ #include "ZornScanoutLive348.h"
+ #include "ZornGopLiveSession348.h"
+-#include "ZornK80AutorefreshPeriod347.h"
++#include "ZornK80ManualProbe444.h"
+ #include "ZornK80PassiveDsi343.h"
+ #include "ZornScreenProbeSync401.h"
+ #include "record-identity/ZornPlatformRecordIdentity26.h"
+@@ -42,6 +42,9 @@
+ uint32_t scheduled269=0,done269=0,schedulingReturned269=0;
+ uint32_t status269[ZornManualWire313::Words]{};
+ uint64_t captureDeadline270=0;
++uint32_t manualScanout444[9]{};
++uint32_t manualScanoutPublished444;
++uint32_t manualScanoutAttempted444;
+ void store(unsigned i,uint32_t value){__atomic_store_n(status269+i,value,__ATOMIC_RELAXED);}
+ void addFlags(uint32_t flags){__atomic_fetch_or(status269+2,flags,__ATOMIC_RELAXED);}
+ void finish(uint32_t phase){uint64_t deadline=0;clock_interval_to_deadline(5,NSEC_PER_SEC,&deadline);__atomic_store_n(&captureDeadline270,deadline,__ATOMIC_RELEASE);store(0,phase);__atomic_store_n(&done269,1u,__ATOMIC_RELEASE);}
+@@ -74,12 +77,13 @@
+     static constexpr unsigned kVigSourcePage = 8;
+     static constexpr unsigned kCtlFlushPage = 9;
+     static constexpr unsigned kIntfCadenceWindow = 10;
+-    IOMemoryMap *maps[11]{};
+-    bool writable_, bufferSwitch_;
++    static constexpr unsigned kManualIrqPage = 11;
++    IOMemoryMap *maps[12]{};
++    bool writable_, bufferSwitch_, manual_;
+ 
+ public:
+-    explicit DisplayRead318(bool writable = false, bool bufferSwitch = false)
+-        : writable_(writable), bufferSwitch_(bufferSwitch) {}
++    explicit DisplayRead318(bool writable = false, bool bufferSwitch = false, bool manual = false)
++        : writable_(writable), bufferSwitch_(bufferSwitch), manual_(manual) {}
+     bool writeIntfForCadence(uint32_t offset, uint32_t value)
+     {
+         namespace P = ZornK80AutorefreshPeriod347;
+@@ -100,9 +104,11 @@
+         using namespace ZornDpuCommandTransfer339;
+         const bool source = (offset == Vig0Source || offset == Vig1Source) &&
+             (value == ZORN_SCANOUT_FRONT || value == ZORN_SCANOUT_BACK);
+-        if (!bufferSwitch_ || !(source || (offset == CtlFlush && value == VigFlush))) return false;
++        const bool start = manual_ && offset == CtlStart && value == 1;
++        const bool ack = manual_ && offset == Interrupt2Clear && value == CtlDone;
++        if (!bufferSwitch_ || !(source || (offset == CtlFlush && value == VigFlush) || start || ack)) return false;
+         constexpr uint32_t pageBytes = 16384;
+-        const unsigned index = source ? kVigSourcePage : kCtlFlushPage;
++        const unsigned index = source ? kVigSourcePage : ack ? kManualIrqPage : kCtlFlushPage;
+         const uint32_t base = offset & ~(pageBytes - 1);
+         const uint32_t at = offset - base;
+         uint32_t observed = 0;
+@@ -138,7 +144,7 @@
+ 
+     void retainControllerMappings()
+     {
+-        const unsigned windows[] = {kMdpWindow, kDsiWindow, kTearIrqWindow, kVigSourcePage, kCtlFlushPage, kIntfCadenceWindow};
++        const unsigned windows[] = {kMdpWindow, kDsiWindow, kTearIrqWindow, kVigSourcePage, kCtlFlushPage, kIntfCadenceWindow, kManualIrqPage};
+         for (unsigned index : windows) {
+             if (maps[index]) maps[index]->retain();
+         }
+@@ -190,7 +196,8 @@
+             IODeviceMemory *memory = IODeviceMemory::withRange(range.address, range.bytes);
+             if (!memory) return false;
+             const bool writes = writable_ && (index == kDsiWindow || index == kTearIrqWindow ||
+-                                                (bufferSwitch_ && (index == kVigSourcePage || index == kCtlFlushPage || index == kIntfCadenceWindow)));
++                                                (bufferSwitch_ && (index == kVigSourcePage || index == kCtlFlushPage || index == kIntfCadenceWindow)) ||
++                                                (manual_ && index == kManualIrqPage));
+             auto *map = memory->map(kIOMapAnywhere | kIOMapInhibitCache | (writes ? 0 : kIOMapReadOnly));
+             memory->release();
+             if (!map) return false;
+@@ -336,12 +343,6 @@
+     return SYSCTL_OUT(req, &scanoutPlan401, sizeof(scanoutPlan401));
+ }
+ 
+-uint64_t zornScreenProbeUptime401()
+-{
+-    uint64_t nanos = 0;
+-    absolutetime_to_nanoseconds(mach_absolute_time(), &nanos);
+-    return nanos / 1000;
+-}
+ }
+ SYSCTL_DECL(_kern);
+ SYSCTL_PROC(_kern, OID_AUTO, zorn_screenprobe_window, CTLTYPE_OPAQUE | CTLFLAG_RD | CTLFLAG_LOCKED,
+@@ -358,6 +359,13 @@
+ extern "C" uint32_t zorn26_live_scanout_period381()
+ {
+     return ZORN_SCANOUT_TEST_TE;
++}
++
++extern "C" bool zorn26_manual_scanout_snapshot444(uint32_t (&out)[9])
++{
++    if (!__atomic_load_n(&manualScanoutPublished444, __ATOMIC_ACQUIRE)) return false;
++    for (unsigned i = 0; i < 9; ++i) out[i] = manualScanout444[i];
++    return true;
+ }
+ 
+ extern "C" void zorn26_run_live_scanout348(
+@@ -403,7 +411,7 @@
+     if (!live) return;
+ 
+     struct Port {
+-        DisplayRead318 mmio{true, true};
++        DisplayRead318 mmio{true, true, true};
+         bool lease() {
+             using ZornDisplayClockRead334::Bank;
+             using ZornDisplayTiming318::Window;
+@@ -465,144 +473,31 @@
+                 route[S::S2cr] != 3 || route[S::Slot] != 3) return;
+         }
+     }
+-    uint64_t deadlineNs = 0;
+-    absolutetime_to_nanoseconds(deadline, &deadlineNs);
+-    namespace D = ZornDpuAutoRefreshTransfer340;
+-    namespace P = ZornK80AutorefreshPeriod347;
+-    uint32_t vsync = 0;
+-    if (!port.lease() || !port.readIntf(P::TearSyncVsync, vsync) || !(vsync & P::ExternalTe)) return;
+-    const auto armWindow = D::measureTearArmWindow(port, deadlineNs / 1000);
+-    if (!armWindow.safeLines) return;
+-    // Publish from this owner only. Userspace can learn the time, but cannot
+-    // move it, perform a mode change, or create a second measurement.
+-    const uint64_t nowUs = zornScreenProbeUptime401();
+-    const uint64_t plannedUs = nowUs + Sync401::LeadUs;
+-    const uint64_t deadlineUs = deadlineNs / 1000;
+-    out[R::Status] = R::ProducerDeadline;
+-    if (plannedUs >= Sync401::BootLimitUs || plannedUs >= deadlineUs ||
+-        deadlineUs - plannedUs < operationUs ||
+-        __atomic_load_n(&scanoutPlanPublished401, __ATOMIC_RELAXED)) return;
+-    scanoutPlan401.plannedUs = plannedUs;
+-    for (unsigned i = 0; i < sizeof(scanoutPlan401.bootTag); ++i)
+-        scanoutPlan401.bootTag[i] = kZornPlatformRecordTrial[i];
+-    __atomic_store_n(&scanoutPlanPublished401, 1u, __ATOMIC_RELEASE);
+-
+-    uint64_t currentUs = zornScreenProbeUptime401();
+-    for (unsigned polls = 0; currentUs < plannedUs && polls < 3; ++polls) {
+-        IOSleep(unsigned((plannedUs - currentUs + 999) / 1000));
+-        currentUs = zornScreenProbeUptime401();
+-    }
+-    if (!Sync401::boardMayStart(currentUs, plannedUs, deadlineUs, operationUs) ||
+-        __atomic_load_n(&publication, __ATOMIC_ACQUIRE) != 1 || !zorn26_ui_desktop_ready272()) return;
+-    namespace Live = ZornGopLiveSession348;
+-    static constexpr auto liveMode = ZORN_SCANOUT_TEST_TE == 1 ? D::Mode::LiveOneTe : D::Mode::Live;
+-    static constexpr uint32_t liveConfig = uint32_t(liveMode);
+-    struct Context {
+-        Port &port;
+-        IOMemoryMap *mapping = nullptr;
+-        D::TearArmWindow armWindow{};
+-    } context{port, nullptr, armWindow};
+-
+-    out[R::Status] = R::WriterUnavailable;
+-    Live::Session session{
+-        out, phase, &context,
+-        [](Live::Session &s) {
+-            auto &c = *static_cast<Context *>(s.context);
+-            auto &p = c.port;
+-            namespace A = ZornScanoutPhase349;
+-            s.phase[A::AdmitStatus] = A::PortUnreadable;
+-            auto &a = s.phase[A::Vig0Source];
+-            auto &b = s.phase[A::Vig1Source];
+-            if (!p.lease() || !p.readMdp(D::Cmd::Vig0Source, a) || !p.readMdp(D::Cmd::Vig1Source, b))
+-                return false;
+-            s.phase[A::AdmitStatus] = A::SourceMismatch;
+-            if (a != ZORN_SCANOUT_FRONT || b != ZORN_SCANOUT_FRONT) return false;
+-            s.phase[A::AdmitStatus] = A::Admitted;
+-            s.out[R::Status] = R::MappingUnavailable;
+-            uint32_t map[ZornScanoutAlias345::Words]{};
+-            ZornScanoutAlias345::observe(map, &c.mapping, &s.phase[A::SecondBufferCacheOption]);
+-            if (!c.mapping) return false;
+-            const auto entry = P::change(p, P::Inherited, liveConfig);
+-            s.out[R::EntryPhase] = uint32_t(entry.state);
+-            if (entry.state != P::State::Applied) {
+-                s.out[R::Status] = entry.keepResources ? R::EntryUncertain : R::EntryRefused;
+-                s.out[R::Retain] = entry.keepResources;
+-                return false;
+-            }
+-            s.back = reinterpret_cast<uint8_t *>(c.mapping->getVirtualAddress());
+-            return true;
++    // This candidate selects the bounded, same-address manual test. The
++    // normal live loop still uses the original entry point in other builds.
++    out[R::Status] = 0;
++    if (__atomic_exchange_n(&manualScanoutAttempted444, 1u, __ATOMIC_ACQ_REL)) return;
++    using Session = ZornGopLiveSession348::Session;
++    Session probe{
++        out, phase, &port,
++        [](Session &owner) {
++            auto &p = *static_cast<Port *>(owner.context);
++            namespace Manual = ZornK80ManualProbe444;
++            namespace C = Manual::Cmd;
++            const auto observation = Manual::run(p, ZORN_SCANOUT_FRONT, ZORN_SCANOUT_STRIDE);
++            const auto &row = observation.command;
++            const uint32_t fields[] = {uint32_t(observation.enter), row[C::Status], row[C::Sequence],
++                uint32_t(observation.retained), row[C::LatchUs], row[C::CtlUs], row[C::DsiUs],
++                row[C::FrameDelta], uint32_t(observation.restore)};
++            for (unsigned i = 0; i < 9; ++i) manualScanout444[i] = fields[i];
++            __atomic_store_n(&manualScanoutPublished444, 1u, __ATOMIC_RELEASE);
++            owner.out[R::Retain] = observation.retained;
++            return false; // The finite test is complete; do not install a live writer.
+         },
+-        [](Live::Session &s, uint32_t swap, uint32_t target, uint64_t queued, uint64_t ready,
+-           uint32_t &guard, D::PendingFlushNotice notice, void *noticeContext) {
+-            auto &p = static_cast<Context *>(s.context)->port;
+-            const uint32_t seq = ++s.sustained.attempts;
+-            if (s.sampleAttempt) ++s.out[R::Attempts];
+-            uint32_t result[D::Words]{};
+-            D::IdleWait prior;
+-            D::TransferFailure failure{};
+-            const auto &window = static_cast<Context *>(s.context)->armWindow;
+-            const bool transferred = ZornScanoutLive348::present(p, s.buffers, seq, swap, target, queued, ready,
+-                result, s.deadlineUs, &guard, &prior, liveMode, notice, noticeContext,
+-                [](uint32_t us) { IODelay(us); }, &failure, &window);
+-            if (s.buffers.uncertain() && failure &&
+-                !__atomic_load_n(&scanoutLossPublished431, __ATOMIC_RELAXED)) {
+-                scanoutLoss431[0] = s.sustained.startUs;
+-                scanoutLoss431[1] = seq;
+-                scanoutLoss431[2] = uint32_t(failure);
+-                scanoutLoss431[3] = result[D::MaxGapUs];
+-                scanoutLoss431[4] = result[D::LastTear];
+-                scanoutLoss431[5] = result[D::LastDsi];
+-                scanoutLoss431[6] = result[D::FrameDelta];
+-                __atomic_store_n(&scanoutLossPublished431, 1u, __ATOMIC_RELEASE);
+-            }
+-            if (s.sampleAttempt && prior.attempted) {
+-                namespace A = ZornScanoutPhase349;
+-                ++s.phase[A::PriorDsiWaitAttempts];
+-                s.phase[A::PriorDsiWaitIdle] += prior.idle;
+-                if (prior.elapsedUs > s.phase[A::PriorDsiWaitMaxUs]) s.phase[A::PriorDsiWaitMaxUs] = prior.elapsedUs;
+-            }
+-            s.sustained.lastTransfer = result[D::Status];
+-            if (s.sampleAttempt) s.out[R::LastTransfer] = result[D::Status];
+-            if (transferred) {
+-                s.sustained.noteCompletion(uint32_t(s.buffers.shown().completed));
+-                if (s.sampleAttempt) Live::record(s.out, s.buffers.shown());
+-            } else if (!s.buffers.uncertain()) {
+-                ++s.sustained.refused;
+-                if (s.sampleAttempt) ++s.out[R::Refused];
+-            }
+-            return transferred;
+-        },
+-        [](Live::Session &s, uint8_t *original) {
+-            auto &p = static_cast<Context *>(s.context)->port;
+-            s.out[R::Status] = R::RestoreUncertain;
+-            s.out[R::Retain] = 1;
+-            const bool backActive = !s.buffers.originalRestored();
+-            if (backActive) {
+-                if (s.buffers.writableAddress() != ZORN_SCANOUT_FRONT) return;
+-                Live::seed(original, s.back);
+-                __asm__ volatile("dsb sy" ::: "memory");
+-            }
+-            const auto restored = P::change(p, liveConfig, P::Inherited);
+-            s.out[R::RestorePhase] = uint32_t(restored.state);
+-            if (restored.state != P::State::Applied) return;
+-            s.out[R::FinalConfig] = P::Inherited;
+-            if (backActive) {
+-                uint32_t transfer[D::Words]{};
+-                D::run(p, ZORN_SCANOUT_BACK, ZORN_SCANOUT_STRIDE, transfer, ZORN_SCANOUT_FRONT);
+-                s.out[R::RestoreTransfer] = transfer[D::Status];
+-                if (transfer[D::Status] != D::TransferObserved || transfer[D::Retain]) return;
+-                s.out[R::RestoreDsiUs] = transfer[D::DsiUs];
+-            }
+-            s.out[R::Retain] = 0;
+-            s.out[R::Status] = R::Restored;
+-        }
++        nullptr, nullptr,
+     };
+-    (void)zorn26_with_live_gop348(session);
+-    if (out[R::Retain]) {
+-        port.mmio.retainControllerMappings(); // The writable alias remains referenced too.
+-    } else if (context.mapping) {
+-        context.mapping->release();
+-    }
++    (void)zorn26_with_live_gop348(probe);
++    if (out[R::Retain]) port.mmio.retainControllerMappings();
+ }
+ 
+ extern "C" void zorn26_capture_display_clocks334(
+diff --git a/ZornUfsOwner26.cpp b/ZornUfsOwner26.cpp
+--- a/ZornUfsOwner26.cpp
++++ b/ZornUfsOwner26.cpp
+@@ -1146,6 +1146,7 @@
+         IOSleep(Tsens::SamplePeriodMS);
+     }
+ }
++extern "C" bool zorn26_manual_scanout_snapshot444(uint32_t (&)[9]);
+ extern "C" bool zorn26_scanout_loss_snapshot431(uint32_t (&)[7]);
+ extern "C" bool zorn26_scaled_stage_snapshot408(ZornScaledStageTrace408::Summary &);
+ extern "C" bool zorn26_sustained_scanout_snapshot400(ZornSustainedScanout400::Summary &);
+@@ -1254,6 +1255,14 @@
+         epssStatus == unsigned(Epss443::Status::Verified) ? static_cast<unsigned long long>(epssValue) : 0ull);
+     if (epssBytes > 0 && unsigned(epssBytes) < sizeof(epss))
+         size = ZornQueueAdmission397::append(line, cap, size, epss, unsigned(epssBytes));
++    uint32_t manual[9]{};
++    if (zorn26_manual_scanout_snapshot444(manual)) {
++        char summary[100];
++        const int count = snprintf(summary, sizeof(summary), ",mc444=%x/%x/%x/%x/%x/%x/%x/%x/%x",
++            manual[0], manual[1], manual[2], manual[3], manual[4], manual[5], manual[6], manual[7], manual[8]);
++        if (count > 0 && unsigned(count) < sizeof(summary))
++            size = ZornQueueAdmission397::append(line, cap, size, summary, unsigned(count));
++    }
+     if (state == 5) {
+         char summary[112];
+         const auto &board = p->boardStartup;

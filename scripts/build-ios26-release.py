@@ -23,7 +23,15 @@ REFERENCE = DEVICE / 'docs/evidence/k80-ft3683-v371-early-smmu-cdc-offline-2026-
 MENU_PATH = 'EFI/UniXNU/unixnu.toml'
 KERNEL_PATH = 'EFI/UniXNU/Payloads/kernel.macho'
 OLD_ARGUMENT = 'zorn26_gpu_provider_claim=1'
-PACKER_SHA = 'aca8cbfeff08c4535a5f868b8155939e2bdbf1b397aa09397b50f28cedeebb2d'
+# Both source pairs reproduce the original 4 KiB shim for the release FAT.
+RELEASE_SHIMS = {
+    'aca8cbfeff08c4535a5f868b8155939e2bdbf1b397aa09397b50f28cedeebb2d':
+        '5851c61620dce01f35689c749575c28b211e2350eab885b4cc12cda83755a48d',
+    '5c0212a03c7090f2271f33ddd59be12ece63f59212a4505d85c46871c82f3dc9':
+        '16d44c6753084c914cf286d0e261a3153e005d31529680411d2546572b5cca0c',
+}
+RELEASE_SHIM_SHA = '2fea475a9d6a8dbff8f91f4a8018d2155aeadcc20f6cce614e0d35ea625e3dc3'
+
 
 
 def read_json(path):
@@ -90,6 +98,7 @@ class NativeBuild:
         self.objects = self.scratch / 'obj26'
         self.support = self.scratch / 'kernel-support'
         self.components = self.scratch / 'components'
+        self.patched_components = {}
         self.old = self.plan['recorded_workspace']
         self.base = self.old + '/' + self.plan['base']
         self.transforms = {
@@ -166,6 +175,10 @@ class NativeBuild:
             raise ValueError(f'not a compile-only recipe: {name}')
         output = self.components / f'{number:04d}-{Path(old_obj).name}'
         args = [self.rebase(arg) for arg in args]
+        for source, patched in self.patched_components.items():
+            if str(source) in args:
+                args[args.index(str(source))] = str(patched)
+                args[1:1] = ['-iquote', str(source.parent)]
         if '-MF' not in args:
             args.extend(['-MD', '-MF', str(output.with_suffix('.d'))])
         new_output_paths(args, output)
@@ -183,18 +196,35 @@ class NativeBuild:
         dependencies = tuple(self.components.glob('*.d'))
         if len(dependencies) != len(self.plan['recipes']):
             raise ValueError('a board compile did not record its header dependencies')
+        used_patches = {path: 0 for path in self.patched_components.values()}
         for dep in dependencies:
             contents = dep.read_text().replace('\\\n', ' ').partition(':')[2]
             for name in shlex.split(contents):
                 path = Path(name)
+                if path in used_patches:
+                    used_patches[path] += 1
                 if path.is_relative_to(self.inputs) and not path.is_relative_to(self.scratch):
                     relative = path.relative_to(self.inputs).as_posix()
                     if relative not in self.plan['pinned'] and not any(
                         relative.startswith(tree + '/') for tree in self.plan['trees']
                     ):
                         raise ValueError(f'unpinned private header in {dep.name}: {relative}')
+        if any(count != 1 for count in used_patches.values()):
+            raise ValueError('each patched source must be used by exactly one linked component')
 
     def link(self):
+        for relative, entry in self.plan.get('component_patches', {}).items():
+            source = require_hash(self.input_file(relative), self.plan['pinned'][relative])
+            patch = (DEVICE / entry['patch']).resolve()
+            if not patch.is_relative_to(DEVICE / 'patches'):
+                raise ValueError(f'board component patch leaves device patches: {patch}')
+            require_hash(patch, entry['patch_sha256'])
+            staged = self.scratch / 'component-patches' / source.stem / source.name
+            staged.parent.mkdir(parents=True)
+            shutil.copyfile(source, staged)
+            checked(['git', 'apply', '--whitespace=error', patch], cwd=staged.parent)
+            self.patched_components[source] = require_hash(staged, entry['result_sha256'])
+
         base = {}
         for entry in self.recipe('base_objects'):
             base.setdefault(entry['sha256'], []).append(entry['path'])
@@ -244,12 +274,23 @@ class NativeBuild:
             'profile': 'ios-26.6.2-23G90', 'cpu_page_bytes': 16384, 'objects': len(objects),
             'rebuilt_components': len(self.plan['recipes']), 'native_base_objects': len(objects) - len(self.plan['recipes']),
             'source_plan_sha256': sha256(PROFILE), 'kernel_sha256': sha256(kernel),
+            'component_patches': {str(p.relative_to(self.scratch)): sha256(p)
+                                  for p in self.patched_components.values()},
             'undefined_symbols': 0, 'device_ready': False,
             'link_objects': {str(p.relative_to(self.scratch)): sha256(p) for p in objects},
         })
 
 
-def pack(inputs, work, uefi):
+def readback_fat_member(fat, member):
+    command = ['mcopy', '-i', fat, f'::/{member}', '-']
+    with subprocess.Popen(command, stdout=subprocess.PIPE) as process:
+        digest = hashlib.file_digest(process.stdout, 'sha256').hexdigest()
+        if process.wait():
+            raise subprocess.CalledProcessError(process.returncode, command)
+    return digest
+
+
+def pack(inputs, work, uefi, *, reuse_payload=False):
     profile = read_json(PROFILE)
     kernel = work / 'kernel/kernel.macho'
     receipt = read_json(work / 'kernel/native-inputs.json')
@@ -259,18 +300,26 @@ def pack(inputs, work, uefi):
     verified = require_hash(inputs / historical, v371['exact_package']['sha256'])
     pins = read_json(verified)
     fd = require_hash(verified.parent / 'inputs/firmware.fd', pins['pins']['FD']['sha256'])
-    packer = require_hash(uefi / 'scripts/package-zorn-boot.py', PACKER_SHA)
+    packer = uefi / 'scripts/package-zorn-boot.py'
+    packer_sha = sha256(packer)
+    if packer_sha not in RELEASE_SHIMS:
+        raise ValueError(f'unknown K80 release packer: {packer}')
+    require_hash(uefi / 'BootShim/BootShim.S', RELEASE_SHIMS[packer_sha])
     payload_dir = work / 'payload'
-    payload_dir.mkdir()
     fat = payload_dir / 'payload.img'
-    menu_dir = verified.parent / 'FAT-readback'
-    with tempfile.TemporaryDirectory(dir=payload_dir) as temp:
-        temp = Path(temp)
-        expected = {}
+    if reuse_payload:
+        if fat.is_symlink() or not fat.is_file() or fat.stat().st_size != 393216 * 512:
+            raise ValueError('expected the existing regular K80 FAT32 payload')
+    else:
+        payload_dir.mkdir()
         checked(['mformat', '-C', '-F', '-c', '1', '-T', '393216', '-v', 'ZORNESP',
                  '-N', '53484e47', '-i', fat, '::'])
         for directory in ('EFI', 'EFI/BOOT', 'EFI/UniXNU', 'EFI/UniXNU/Drivers', 'EFI/UniXNU/Payloads'):
             checked(['mmd', '-i', fat, f'::/{directory}'])
+    menu_dir = verified.parent / 'FAT-readback'
+    with tempfile.TemporaryDirectory(dir=payload_dir) as temp:
+        temp = Path(temp)
+        expected = {}
         for member in pins['FAT_members']:
             path = member['FAT_path']
             source = kernel
@@ -290,12 +339,12 @@ def pack(inputs, work, uefi):
                 source.write_text(menu.replace(original, boot_args))
                 if tomllib.loads(source.read_text())['entry'][0]['args'] != boot_args:
                     raise ValueError('new FAT menu does not carry the recorded K80 boot args')
-            checked(['mcopy', '-i', fat, source, f'::/{path}'])
+            if not reuse_payload:
+                checked(['mcopy', '-i', fat, source, f'::/{path}'])
             expected[path] = sha256(source)
-        for index, (path, digest) in enumerate(expected.items()):
-            readback = temp / str(index)
-            checked(['mcopy', '-i', fat, f'::/{path}', readback])
-            require_hash(readback, digest)
+        for path, digest in expected.items():
+            if readback_fat_member(fat, path) != digest:
+                raise ValueError(f'FAT readback digest differs: {path}')
 
     # BootShim and the board DXE consume these markers in the FAT boot code area.
     markers = struct.pack('<8sII8sII', b'ZORNGHWD', 1, 0xfffffffe, b'ZORNTPWR', 1, 0xfffffffe)
@@ -313,7 +362,10 @@ def pack(inputs, work, uefi):
 
     boot = work / 'boot/boot.img'
     checked([sys.executable, '-B', packer, '--fd', fd, '--ramdisk', fat, '--output', boot])
+    require_hash(boot.parent / 'shim-scratch/shim.bin', RELEASE_SHIM_SHA)
     write_json(payload_dir / 'payload.json', {
+        'packer_sha256': packer_sha, 'shim_source_sha256': RELEASE_SHIMS[packer_sha],
+        'shim_sha256': RELEASE_SHIM_SHA,
         'kernel_args': boot_args, 'members': expected, 'fd_sha256': sha256(fd),
         'root_sha256': pins['root']['sha256'], 'parent_manifest_sha256': sha256(verified),
         'native_inputs_sha256': sha256(work / 'kernel/native-inputs.json'), 'device_ready': False,

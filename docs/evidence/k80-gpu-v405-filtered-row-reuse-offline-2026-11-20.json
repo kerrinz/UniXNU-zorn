@@ -1,0 +1,168 @@
+{
+  "architecture": "arm64e",
+  "baseline": {
+    "bytes": 7934,
+    "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/docs/evidence/k80-gpu-v404-vm-handle-index-offline-2026-11-20.json",
+    "sha256": "19e5567caede4951ffc2d30c5c931cc638d3fd171ff40c40339bd6f2dc4d8a0b"
+  },
+  "boot": {
+    "bytes": 11923456,
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v405-filtered-row-reuse-ef9041dba4e64bb8a355779cd530f558/release/ios-26.6.2-23G90/zorn_ios26/boot/boot.img",
+    "sha256": "439520fdfa147eb7dbba202a637bbb2618fa7c0af011f17e18aa3ddb1f3c0325"
+  },
+  "boot_tag": "ef9041dba4e64bb8a355779cd530f558",
+  "cpu_page_bytes": 16384,
+  "device_ready": false,
+  "device_stop_reason": "RuntimeError('primary GPT differs')",
+  "exact_FAT_and_boot_inputs": {
+    "bytes": 1946,
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v405-filtered-row-reuse-ef9041dba4e64bb8a355779cd530f558/release/ios-26.6.2-23G90/zorn_ios26/payload/payload.json",
+    "sha256": "4c6198e249a9b12d113d5f61e4f0e3d86f905f67d598e36531c276a3c0db4ae1"
+  },
+  "fat": {
+    "bytes": 201326592,
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v405-filtered-row-reuse-ef9041dba4e64bb8a355779cd530f558/release/ios-26.6.2-23G90/zorn_ios26/payload/payload.img",
+    "sha256": "e5de1c3a9015f9c094072391e84a69949c89e9c4a9ef661123acf68847e08ba1"
+  },
+  "git_base_heads": {
+    "UniXNU-zorn": "115929041f4f3cd9a4418d15fdf41bc64f96b6e9",
+    "uefi-zorn": "1e43a1d334956a9882bc95d6bc78f58e747ab830"
+  },
+  "hardware_qualified": false,
+  "host_checks": [
+    {
+      "bytes": 4155,
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v405-filtered-row-reuse-ef9041dba4e64bb8a355779cd530f558/host-tests/scaler/result.json",
+      "sha256": "8157a1b3273bffb2000fc9260fcda369dad46c564ddfbf522a18916b50f522cd"
+    },
+    {
+      "bytes": 1206,
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v405-filtered-row-reuse-ef9041dba4e64bb8a355779cd530f558/host-tests/scaler/race-result.json",
+      "sha256": "77d71b9f23a19d1a35ae02ce6131777f468d5babbbe19f02e420bca53a94d433"
+    },
+    {
+      "bytes": 5044,
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v405-filtered-row-reuse-ef9041dba4e64bb8a355779cd530f558/host-tests/dsi-queue/result.json",
+      "sha256": "9a962b8b9f3ab73b468a284aa5443646e8f61eabd434679689b1681f0dd36f75"
+    },
+    {
+      "bytes": 1080,
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v405-filtered-row-reuse-ef9041dba4e64bb8a355779cd530f558/host-tests/package-readback.json",
+      "sha256": "242df651d9c007d716324d471f956618dd56a0a5da6450502c6cf4cf5d4cf826"
+    }
+  ],
+  "host_scaler": {
+    "all_pixels_equal": true,
+    "alternating_pairs_per_scene": 33,
+    "checked_concurrent_crops": 256,
+    "discarded_warmup_pairs": 5,
+    "medians_ms": {
+      "blocks": {
+        "v404_ms": 3.8955,
+        "v405_ms": 1.6529
+      },
+      "gradient": {
+        "v404_ms": 6.6675,
+        "v405_ms": 6.6803
+      },
+      "noise": {
+        "v404_ms": 6.6593,
+        "v405_ms": 6.632
+      },
+      "right_edge_change": {
+        "v404_ms": 1.5562,
+        "v405_ms": 1.5582
+      },
+      "small_interior_change": {
+        "v404_ms": 1.8155,
+        "v405_ms": 1.1575
+      },
+      "uniform": {
+        "v404_ms": 1.5857,
+        "v405_ms": 1.594
+      }
+    },
+    "source_dimensions": [
+      1125,
+      2436
+    ],
+    "target_dimensions": [
+      1440,
+      3200
+    ]
+  },
+  "implementation": [
+    "MiniIOMobileFramebuffer.cpp"
+  ],
+  "kernel": {
+    "bytes": 31197312,
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v405-filtered-row-reuse-ef9041dba4e64bb8a355779cd530f558/release/ios-26.6.2-23G90/zorn_ios26/kernel/kernel.macho",
+    "sha256": "438946fa2a9396a0a800b9530cba5bfe8db08043cda778bd3eb1eda425fd4b8a"
+  },
+  "limits": [
+    "Reuse compares every reachable source contributor and applies to identical raw rows within one worker range.",
+    "The larger scratch request adds one visible scanline per worker plus allocator rounding. Refusal falls back to the existing scratch request.",
+    "Host tests use RAM buffers and do not measure device write-combining throughput, DSI timing or optical FPS."
+  ],
+  "link_command": {
+    "bytes": 18127,
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v405-filtered-row-reuse-ef9041dba4e64bb8a355779cd530f558/link-command.json",
+    "sha256": "9e046a6ad79a78f74525a9dfd015f2ad6ab547995b2125c1a3693cfae557993c"
+  },
+  "link_receipt": {
+    "bytes": 357113,
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v405-filtered-row-reuse-ef9041dba4e64bb8a355779cd530f558/release/ios-26.6.2-23G90/zorn_ios26/kernel/native-inputs.json",
+    "sha256": "8e5796938851796255e5fb7c252acbd7697b9483f845c7cad7a001c13f6cf121"
+  },
+  "package_manifest": {
+    "bytes": 1732,
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v405-filtered-row-reuse-ef9041dba4e64bb8a355779cd530f558/release/ios-26.6.2-23G90/zorn_ios26/package.manifest.json",
+    "sha256": "9aefa80501079de75201b6981f4b45d508b0fc8d7da5b83a282f8b82669909d8"
+  },
+  "phone_access": false,
+  "physical_screen_fps": null,
+  "prior_display_inputs": {
+    "bytes": 7587,
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v405-filtered-row-reuse-ef9041dba4e64bb8a355779cd530f558/prior-display-inputs.json",
+    "sha256": "ee6d78d2def0584436ad761da83318e9194ec7189b57dfe4a2ae35d89f3616b9"
+  },
+  "profile": "ios-26.6.2-23G90",
+  "prototype_survey": {
+    "bytes": 4344,
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v405-filtered-row-reuse-ef9041dba4e64bb8a355779cd530f558/host-tests/scaler/prototype-survey.json",
+    "sha256": "ab5dcbf7f928ce8997ec9ef9904a92169c6b373267f7e1637d56d9da7842ff8c"
+  },
+  "recipe_inputs": {
+    "check.py": {
+      "bytes": 2913,
+      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/patches/gpu/ios26-filtered-row-reuse405/check.py",
+      "sha256": "aaaf0a5531dc59f974e58433cc53a6591025068b75cb241902324936e6360710"
+    },
+    "kernel.patch": {
+      "bytes": 4274,
+      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/patches/gpu/ios26-filtered-row-reuse405/kernel.patch",
+      "sha256": "2b9353a2f695e2d19181569a71f15a02120f457dce32bf6db81c8a22c11a7f19"
+    },
+    "repeated-rows.inc": {
+      "bytes": 3416,
+      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/patches/gpu/ios26-filtered-row-reuse405/repeated-rows.inc",
+      "sha256": "496303c7225947addd1dee57446a00b8a0a6388906f76b6224c0de3fa9b9323b"
+    },
+    "replay.py": {
+      "bytes": 4065,
+      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/patches/gpu/ios26-filtered-row-reuse405/replay.py",
+      "sha256": "08af43430827666c33b0288aede1e65d98033e5e65a8156ec594b5ba3b7767a2"
+    }
+  },
+  "source_binding": {
+    "bytes": 4274,
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v405-filtered-row-reuse-ef9041dba4e64bb8a355779cd530f558/inputs.json",
+    "sha256": "83dfaaad23714494611537272c065a3def89ec6b6fa39f65cc8e2f139a27bd6a"
+  },
+  "verify_result": {
+    "bytes": 1158,
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v405-filtered-row-reuse-ef9041dba4e64bb8a355779cd530f558/verified-offline.json",
+    "sha256": "3902280d5367cfcd0fb0cd48dd03d4d3d72d5be02dd78f7747649d2c6dfa3ae2"
+  },
+  "version": 405
+}

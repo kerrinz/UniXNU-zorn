@@ -1,0 +1,156 @@
+{
+  "CDC_replay_recipe": {
+    "bytes": 5497,
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v421-disjoint-rows-33bac4d294b74136b3ca032d83065103/host-tests/check-cdc421.py",
+    "sha256": "77342d6a340936fa23fc93aa1ee69fcb7b8827faff78be4067a0167708aa045e"
+  },
+  "architecture": "arm64e",
+  "baseline": {
+    "bytes": 9143,
+    "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/docs/evidence/k80-gpu-v420-layered-stage-offline-2026-11-20.json",
+    "sha256": "419f8bb596b29bdf1fc9a303b5d24d9705c72047f255d39f2ae1a8338601b4a1"
+  },
+  "boot": {
+    "bytes": 11923456,
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v421-disjoint-rows-33bac4d294b74136b3ca032d83065103/release/ios-26.6.2-23G90/zorn_ios26/boot/boot.img",
+    "sha256": "063f2a7ed65315d99af86d2458e24b487a6ecf9b6d07303340796b2f46d98d01"
+  },
+  "boot_tag": "33bac4d294b74136b3ca032d83065103",
+  "cpu_page_bytes": 16384,
+  "device_ready": false,
+  "device_stop_reason": "RuntimeError('primary GPT differs')",
+  "exact_FAT_and_boot_inputs": {
+    "bytes": 1946,
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v421-disjoint-rows-33bac4d294b74136b3ca032d83065103/release/ios-26.6.2-23G90/zorn_ios26/payload/payload.json",
+    "sha256": "99bf5b5724a5cb9bfd2843689bd0615d4a497a2e0c6bd8f85d22273db0b98520"
+  },
+  "fat": {
+    "bytes": 201326592,
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v421-disjoint-rows-33bac4d294b74136b3ca032d83065103/release/ios-26.6.2-23G90/zorn_ios26/payload/payload.img",
+    "sha256": "a4c97bcef4b55e861e8cc04bb1275950c0ba6af2d99bcdd263579902e8cd5b3e"
+  },
+  "hardware_qualified": false,
+  "host_checks": [
+    {
+      "bytes": 5907,
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v421-disjoint-rows-33bac4d294b74136b3ca032d83065103/host-tests/disjoint-rows/result.json",
+      "sha256": "a0c7450d85f4ca5ff20c21d788ad62caa31e390fde4bf3b4eb96e7ef861f14e2"
+    },
+    {
+      "bytes": 8942,
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v421-disjoint-rows-33bac4d294b74136b3ca032d83065103/host-tests/staging-cdc/result.json",
+      "sha256": "0c4a91c911c2bbb3dbcadc518a73d7ea483933f939834691d59a1bd744fabaab"
+    },
+    {
+      "bytes": 1080,
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v421-disjoint-rows-33bac4d294b74136b3ca032d83065103/host-tests/package-readback.json",
+      "sha256": "2adb60cc78b2b48c91d3d068281668496998c5dc9c97311b8ac6288a8717ab9c"
+    },
+    {
+      "bytes": 5244,
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v421-disjoint-rows-33bac4d294b74136b3ca032d83065103/host-tests/screen-probe-v7/result.json",
+      "sha256": "b2d77612eddc1afff167bcdec93d6908b02e0325b53de7cd6b1ad5df70808e49"
+    }
+  ],
+  "host_model": {
+    "cache": {
+      "cache_line_bytes": 64,
+      "candidate_lines": 5112,
+      "legacy_lines": 144288
+    },
+    "exact_pixels": true,
+    "snapshot": {
+      "alternating_batches": 60,
+      "bytes_after": 1033740,
+      "bytes_before": 9249804,
+      "cropped_layers": 3,
+      "distinct_sources": 2,
+      "median_us_after": 27.833,
+      "median_us_before": 297.166
+    }
+  },
+  "kernel": {
+    "bytes": 31199552,
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v421-disjoint-rows-33bac4d294b74136b3ca032d83065103/release/ios-26.6.2-23G90/zorn_ios26/kernel/kernel.macho",
+    "sha256": "c84f24c3c4c3fe1366935a6e886acb1e5cd2ebbf3898eb99cf3f3240b5398a0e"
+  },
+  "limits": [
+    "Identical, adjacent or intersecting source rectangles share one row range.",
+    "Each disjoint cache range is checked for compatible attributes before any range of the same surface is maintained.",
+    "Default or malformed source rectangles and the active recording source retain the full-surface policy.",
+    "Host validation uses CPU memory and simulated cache operations. The measured snapshot copy time and cache-line counts do not establish device GPU lock time or FPS."
+  ],
+  "link_command": {
+    "bytes": 18112,
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v421-disjoint-rows-33bac4d294b74136b3ca032d83065103/link-command.json",
+    "sha256": "c9ff56b6db8c9519f708a6fe328828825f5e16cbb185deed472f636c0a1e96cb"
+  },
+  "link_filelist": {
+    "bytes": 238004,
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v421-disjoint-rows-33bac4d294b74136b3ca032d83065103/link.filelist",
+    "sha256": "3c26e479fc4ec17d3c4095bd9329660a91698988f63befbf6c6f1248cb04f5c1"
+  },
+  "link_receipt": {
+    "bytes": 357108,
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v421-disjoint-rows-33bac4d294b74136b3ca032d83065103/release/ios-26.6.2-23G90/zorn_ios26/kernel/native-inputs.json",
+    "sha256": "05e860804fdc9c130199c50f1bb8cf96dee027fa5e335a2d95936279c8951592"
+  },
+  "native_link_inputs": 1400,
+  "os_profile": "iOS 26.6.2 (23G90)",
+  "package_manifest": {
+    "bytes": 1727,
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v421-disjoint-rows-33bac4d294b74136b3ca032d83065103/release/ios-26.6.2-23G90/zorn_ios26/package.manifest.json",
+    "sha256": "b66f2c9e1cdd50bfa475d74d5650007fd2ba90865de5fd68fb4f654b27855fdc"
+  },
+  "package_readback_recipe": {
+    "bytes": 3703,
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v421-disjoint-rows-33bac4d294b74136b3ca032d83065103/host-tests/verify-package.py",
+    "sha256": "061137cd054da9303d75a81a0d36b0682352aa99d892b72a7d7da781f7bf867d"
+  },
+  "phone_access": false,
+  "physical_screen_fps": null,
+  "prior_display_inputs": {
+    "bytes": 7731,
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v421-disjoint-rows-33bac4d294b74136b3ca032d83065103/prior-display-inputs.json",
+    "sha256": "7a46a737e78a34a1914259c9ed0fa5c941fb00a0fc1f793c6bbc70b96576fff3"
+  },
+  "recipe": [
+    {
+      "bytes": 9251,
+      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/patches/gpu/ios26-disjoint-rows421/kernel.patch",
+      "sha256": "841a03dc5a2ea7401f4e87d1f6ac73ae5958ffb89340b40973367dd9c524e56b"
+    },
+    {
+      "bytes": 4057,
+      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/patches/gpu/ios26-disjoint-rows421/replay.py",
+      "sha256": "3095e3bce16bede5ac50b6d9813b349f06009d0437c3b09bbb3d93498a7a5df8"
+    },
+    {
+      "bytes": 4945,
+      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/patches/gpu/ios26-disjoint-rows421/check.py",
+      "sha256": "8e9bf3ab8019eae325029ab20f613eadda6bb0d8b9c0fc82f530efbaddc71000"
+    },
+    {
+      "bytes": 12176,
+      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/patches/gpu/ios26-disjoint-rows421/check.cpp",
+      "sha256": "3b9587d8fc81ecbb839a9440c52bb19be82002f982952ed73ddff8024be0d96a"
+    },
+    {
+      "bytes": 4009,
+      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/patches/gpu/ios26-disjoint-rows421/check-cache.cpp",
+      "sha256": "178ec8c167899f1217b3682f85ec4a9869636a9d4de9c127b1cee22ac9b36ebd"
+    }
+  ],
+  "recompiled_objects": 8,
+  "source_binding": {
+    "bytes": 4224,
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v421-disjoint-rows-33bac4d294b74136b3ca032d83065103/inputs.json",
+    "sha256": "ac9a741116e1172cba50840407f3dc31e2e298eeec3a0d4cc8d29bd2013961f5"
+  },
+  "verify_result": {
+    "bytes": 1138,
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v421-disjoint-rows-33bac4d294b74136b3ca032d83065103/verified-offline.json",
+    "sha256": "ffee3e0316fd2d3858d1543459b43d376a7aa0f1a8382c12acf07dbc93208f65"
+  },
+  "version": 421
+}

@@ -1,0 +1,73 @@
+{
+  "historical_v366_cost": {
+    "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/docs/evidence/k80-gpu-v366-early-scanout-cdc-device-2026-11-19.json",
+    "sha256": "317743703befe84f584fa70286ecbfc67a33a9036c98682212a73463ed1d989c"
+  },
+  "host_check": {
+    "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/patches/gpu/ios26-atomic-row-claims382/check.py",
+    "sha256": "66f9649bd75ed59a5fdf53f39484c7e338bfe1a37cfb92c9ed83c8502836f16d"
+  },
+  "native_cpu_pages": 16384,
+  "native_delta": {
+    "MiniIOMobileFramebuffer.cpp": {
+      "v381": {
+        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v381-early-dsi-one-te-f811e3ba637c448f8ec7b0dfacb5d956/source/MiniIOMobileFramebuffer.cpp",
+        "sha256": "23b0143e3f51981a2308963dd4de4d655ba6c5afa68859eeca6b972627a13c75"
+      },
+      "v382": {
+        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v382-atomic-rows-one-te-fe2d8ab1760f437bb734e754914fb203/source/MiniIOMobileFramebuffer.cpp",
+        "sha256": "c70b3809b75d3db55db97f5a46f2ccbe0e3632d752019c1a14e7cf6a8e3137ed"
+      }
+    },
+    "ZornGopLiveSession348.h": {
+      "v381": {
+        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v381-early-dsi-one-te-f811e3ba637c448f8ec7b0dfacb5d956/source/ZornGopLiveSession348.h",
+        "sha256": "e667f55ea0e6f4a974c034d9c85e3418e1bcb923a029ca04335049e382ad7797"
+      },
+      "v382": {
+        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v382-atomic-rows-one-te-fe2d8ab1760f437bb734e754914fb203/source/ZornGopLiveSession348.h",
+        "sha256": "a940e72edf2bd9d840ce699f649db7497bc3cf9d6a59cbb316519c12561f94d0"
+      }
+    }
+  },
+  "native_header_users": [
+    "1096-MiniIOMobileFramebuffer.cpo",
+    "1398-ZornUiSceneService269.o"
+  ],
+  "parent": {
+    "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/docs/evidence/k80-gpu-v381-early-dsi-offline-2026-11-20.json",
+    "sha256": "96c097ff50da269288227764f94a06c36dd6aa2a4bafd882220e6df2565195b7"
+  },
+  "patch": {
+    "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/patches/gpu/ios26-atomic-row-claims382/candidate.patch",
+    "sha256": "c83d84a7da88f13095a9dfea7c8eba27caf5b432b104d972902fdfe5bf97195d"
+  },
+  "profile": {
+    "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/profiles/os/ios-26.6.2-23G90/profile.toml",
+    "sha256": "b34d9c1739e1ea3b98a50b62651e0a8109b5b1023abf6fb51288a760c823ee75"
+  },
+  "reference_v364_device": {
+    "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/docs/evidence/k80-gpu-v364-present-row-dispatch-device-2026-11-19.json",
+    "sha256": "e2a77d99b6265340058731cc0a9c2a85281de659d27b19a812166b00c8cc213b"
+  },
+  "reference_v364_ordinary_dispatch": {
+    "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/patches/gpu/ios26-present-row-dispatch364/candidate.patch",
+    "sha256": "c01ec13cf2278cb9b5898af329f1535d033dc4415c9f57b749984179f1c00f69"
+  },
+  "replay": {
+    "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/patches/gpu/ios26-atomic-row-claims382/replay.py",
+    "sha256": "189837ddd60b1b59b1a8f7cef70876a3df2b7630343e6d845fce4ba85e2b5911"
+  },
+  "repo_head": "115929041f4f3cd9a4418d15fdf41bc64f96b6e9",
+  "scope": [
+    "Use one atomic cursor to assign the existing 128-row spans.",
+    "Admit a helper only after it successfully claims rows, and wait for all admitted stores.",
+    "Use the same dynamic scheduler for ordinary GOP and the bounded live session.",
+    "Keep the same framebuffer writer lock, pixel filter, GPU surface lease, and DSI ownership."
+  ],
+  "test_fixture": {
+    "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/patches/gpu/ios26-atomic-row-claims382/check.cpp.in",
+    "sha256": "9cedec3580cb6d5ad7f8c2e562cf0b5c02685df8d6523a75a4d1a82dd2b3baf5"
+  },
+  "version": 382
+}

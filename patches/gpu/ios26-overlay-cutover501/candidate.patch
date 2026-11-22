@@ -1,0 +1,129 @@
+--- a/MiniIOMobileFramebuffer.cpp
++++ b/MiniIOMobileFramebuffer.cpp
+@@ -769,6 +769,14 @@
+ static ZornRgbScanout453 zornRgbActive453, zornRgbPublished453;
+ // Only the live GOP writer can touch these saved strip pixels.
+ static ZornOpticalPresentMarkers486::Overlay optical486[2];
++// Cut the diagnostic overlay while the same writer and manual DSI path
++// are still live. The deadline and its restore callback remain in charge.
++static constexpr uint32_t ZornOverlayOffTailUs501 = 12000000;
++static_assert(ZornOverlayOffTailUs501 < ZornSustainedScanout400::DurationUs);
++static struct {
++    uint32_t cutoverUs, firstCleanUs, markedCompletions, cleanAddress;
++} zornOverlay501;
++static uint32_t zornOverlayPublished501[3];
+ static auto &opticalSlot486(uint32_t address)
+ {
+     return optical486[address == ZORN_SCANOUT_BACK];
+@@ -776,7 +784,7 @@
+ extern "C" bool zorn26_restore_optical486(uint8_t *target, const uint8_t *visible, uint32_t address)
+ {
+     const auto &pixels = opticalSlot486(address);
+-    if (!pixels.valid) return false;
++    if (!pixels.valid && zornOverlay501.cleanAddress != address) return false;
+     const auto *source = reinterpret_cast<const volatile uint32_t *>(visible);
+     ZornLogicalScanout480::expandForRestoreWith(target, [&](unsigned y, unsigned x) {
+         return pixels.pristine(source, y, x);
+@@ -786,6 +794,14 @@
+ 
+ static ZornScanoutSeconds482::Trace zornActiveSeconds482, zornPublishedSeconds482;
+ static ZornLongPresentGap483::Trace activeGaps483, publishedGaps483;
++extern "C" bool zorn26_overlay_cutover501(uint32_t (&out)[3])
++{
++    if (!__atomic_load_n(&zornSustainedPublished400, __ATOMIC_ACQUIRE) ||
++        !zornOverlayPublished501[1]) return false;
++    memcpy(out, zornOverlayPublished501, sizeof(out));
++    return true;
++}
++
+ extern "C" bool zorn26_long_present_gap483(ZornLongPresentGap483::Trace &out)
+ {
+     if (!__atomic_load_n(&zornSustainedPublished400, __ATOMIC_ACQUIRE)) return false;
+@@ -864,6 +880,7 @@
+         for (auto &slot : optical486) slot.valid = false;
+         activeGaps483 = {};
+         s.deadlineUs = zornDisplayUptimeUs348(s.deadline);
++        zornOverlay501 = {uint32_t(s.deadlineUs - ZornOverlayOffTailUs501), 0, 0, 0};
+         s.out[Trace348::StopUs] = uint32_t(zornDisplayUptimeUs348(s.traceDeadline));
+         s.out[Trace348::Status] = Trace348::Active;
+         if (!__atomic_load_n(&zornQueueAdmissionPublished397, __ATOMIC_RELAXED))
+@@ -896,6 +913,11 @@
+             zornRgbPublished453 = zornRgbActive453;
+             zornPublishedSeconds482 = zornActiveSeconds482;
+             publishedGaps483 = activeGaps483;
++            if (s.sustained.result == Trace348::Restored && !s.sustained.retain) {
++                zornOverlayPublished501[0] = zornOverlay501.cutoverUs;
++                zornOverlayPublished501[1] = zornOverlay501.firstCleanUs;
++                zornOverlayPublished501[2] = zornOverlay501.markedCompletions;
++            }
+             __atomic_store_n(&zornSustainedPublished400, 1u, __ATOMIC_RELEASE);
+         }
+         if (zornQueueAdmission397.count && zornQueueAdmission397.count == s.out[Trace348::Completed])
+@@ -2836,6 +2858,7 @@
+         return false;
+     }
+     const uint64_t drawStarted = live ? mach_absolute_time() : 0;
++    const bool cleanLogical = logical && zornDisplayUptimeUs348(drawStarted) >= zornOverlay501.cutoverUs;
+     uint32_t targetAddress = 0;
+     const uint8_t *previousPixels = nullptr;
+     if (live) {
+@@ -2855,6 +2878,11 @@
+             slot.repaint(target);
+             slot.valid = false;
+             ZornLogicalScanout480::seedFromNative(target, previousPixels);
++        }
++        if (cleanLogical) {
++            auto &slot = opticalSlot486(targetAddress);
++            slot.repaint(target);
++            slot.valid = false;
+         }
+     }
+     ZornStagedLayer420 stagedSources[SWAP_LAYERS]{};
+@@ -3042,7 +3070,7 @@
+         const uint32_t visibleRgb = !logical ? RuntimeFrame341::signature(previousPixels, fRowBytes)
+             : live->logicalPresented ? rgb.confirmedSignature : readyRgb;
+         if (deferLiveSwap(mach_absolute_time())) return retryAfterRestore();
+-        if (logical) {
++        if (logical && !cleanLogical) {
+             static_assert(ZornSustainedScanout400::MaxAttempts < (1u << 11));
+             const uint32_t tag = kZornPlatformTrial[0] | (uint32_t(kZornPlatformTrial[1]) << 8) |
+                 ((uint32_t(kZornPlatformTrial[2]) & 3) << 16);
+@@ -3060,6 +3088,13 @@
+         if (wrotePixels) {
+             fZornScaledStageTrace408.noteCompletion(stagedFrame, zornDisplayUptimeUs348(drawn - drawStarted));
+             const auto &shown = live->buffers.shown();
++            if (cleanLogical) {
++                if (!zornOverlay501.firstCleanUs) {
++                    zornOverlay501.firstCleanUs = uint32_t(shown.completed);
++                    zornOverlay501.markedCompletions = live->sustained.completed - 1;
++                }
++                zornOverlay501.cleanAddress = shown.to;
++            }
+             const auto drawUs = zornDisplayUptimeUs348(drawStarted);
+             activeGaps483.note(fZornGap470, drawUs, shown.completed);
+             fZornScaledStageTrace408.gapTiming.note(fZornGap470, live->sustained.completed == 1,
+--- a/ZornUfsOwner26.cpp
++++ b/ZornUfsOwner26.cpp
+@@ -1165,6 +1165,7 @@
+ extern "C" bool zorn26_sampled_scanout_snapshot453(uint32_t (&)[5]);
+ extern "C" bool zorn26_scanout_seconds482(ZornScanoutSeconds482::Trace &);
+ extern "C" bool zorn26_long_present_gap483(ZornLongPresentGap483::Trace &);
++extern "C" bool zorn26_overlay_cutover501(uint32_t (&)[3]);
+ extern "C" bool zorn26_queue_admission_snapshot397(ZornQueueAdmission397::Trace &);
+ extern "C" bool zorn26_early_dsi_snapshot381(uint32_t (&)[ZornEarlyDsiTiming381::Words]);
+ extern "C" void zorn26_touch_smmu_report363(uint32_t *);
+@@ -1327,6 +1328,14 @@
+         if (count > 0 && unsigned(count) < sizeof(payload))
+             size = ZornQueueAdmission397::append(line, cap, size, payload, unsigned(count));
+     }
++    uint32_t cutover[3]{};
++    if (zorn26_overlay_cutover501(cutover)) {
++        char payload[40];
++        const int count = snprintf(payload, sizeof(payload), ",ov501=%x/%x/%x",
++                                   cutover[0], cutover[1], cutover[2]);
++        if (count > 0 && unsigned(count) < sizeof(payload))
++            size = ZornQueueAdmission397::append(line, cap, size, payload, unsigned(count));
++    }
+     static uint32_t journalCursor248=0;
+     uint32_t touch[7]{};
+     zorn26_touch_smmu_report363(touch);

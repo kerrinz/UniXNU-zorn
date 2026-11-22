@@ -7,6 +7,8 @@ import hashlib
 import json
 from pathlib import Path
 
+from inspect_ios26_scanout_timing import latency_percentiles, scanout_prefix
+
 
 def metal_completions(timing):
     if not timing or timing.get('complete') is not True:
@@ -45,14 +47,6 @@ def gop_copies(windows):
                 show_mean_ms=show_us / (1000 * copies) if copies else None)
 
 
-def latency_percentiles(values):
-    if not values:
-        return None
-    ordered = sorted(values)
-    return {**{f'p{p}_us': ordered[(p * len(ordered) + 99) // 100 - 1] for p in (50, 95, 99)},
-            'max_us': ordered[-1], 'samples': len(ordered)}
-
-
 def compositor_scanout(stat):
     if not stat:
         return None
@@ -68,6 +62,7 @@ def compositor_scanout(stat):
     if stat['result'] == 'restored' and not stat['cap_reached']:
         result['confirmed_compositor_swaps_per_second'] = len(frames) * 1_000_000 / elapsed
     result.update(window_us=elapsed, completed_in_window=len(frames),
+                  first_250ms=scanout_prefix(stat, 250_000, frames),
                   completed_after_deadline=stat['completed'] - len(frames),
                   gap=latency_percentiles([b['completed_us'] - a['completed_us']
                                            for a, b in zip(frames, frames[1:])]),
@@ -103,7 +98,7 @@ def summarize(report):
     held = report.get('held_DPU') or {}
     wire_schema = report.get('physical_observer_wire_schema')
     # The touch-only extensions preserve the v362 display record and timestamps.
-    display_schema = 362 if wire_schema in (363, 367) else wire_schema
+    display_schema = 362 if wire_schema in (363, 367, 370) else wire_schema
     result = dict(boot_tag=report['boot_tag'], scope=report['scope'],
                   metal_command_buffer_completion=metal_completions(report.get('scalar_timing')),
                   CPU_GOP_copy=gop_copies(windows),

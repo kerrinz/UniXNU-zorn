@@ -109,7 +109,23 @@ int main(){
   assert prepare.index('return kIOReturnBusy;')<prepare.index('s.maps.createApplicationExecution(')
   assert create.index('out=p;')<create.index('authority_.acquire(')
   prefix,fixture,tests=extend_close(prefix,fixture,tests)
-  code=prefix+'\n'+h+'\n'+'\n'.join(extract(text,n) for n in names)+'\n'+fixture+tests;actual=[source,header,S/'ZornGen7HostRing26.cpp',S/'ZornGen7AppExecution26.cpp',S/'ZornGen7RegisterMaps26.cpp'];scope='Actual service/client header and eight methods;Root native/VM/OOB authority and XNU are explicit fixtures,not multiclient GPU hardware acceptance'
+  actual=[source,header,S/'ZornGen7HostRing26.cpp',S/'ZornGen7AppExecution26.cpp',S/'ZornGen7RegisterMaps26.cpp']
+  if 'zorn_failure_begin261' in text:
+   diagnostics=S/'ZornClientFailure261.h'
+   actual.append(diagnostics)
+   prefix+='\n#include '+json.dumps(str(diagnostics))+'\n'+r'''
+extern "C" uint64_t zorn_failure_bind261(uintptr_t,uint64_t,uint32_t){return 1;}
+extern "C" int zorn_failure_begin261(uintptr_t,uint64_t,uint32_t,unsigned){return 1;}
+extern "C" void zorn_failure_note261(uint32_t,uint32_t,uint32_t,uint32_t,uint32_t,uint32_t){}
+extern "C" void zorn_failure_end261(uint64_t){}
+extern "C" void zorn_failure_finish261(uint64_t,uint32_t){}
+'''
+  if 'desktopIdentity271.observe' in text:
+   prefix+=r'''
+static const char *proc_best_name(proc_t){return "fixture";}
+static struct {void observe(const char *,uint64_t,uint32_t){}} desktopIdentity271;
+'''
+  code=prefix+'\n'+h+'\n'+'\n'.join(extract(text,n) for n in names)+'\n'+fixture+tests;scope='Actual service/client header and eight methods;Root native/VM/OOB authority,diagnostics and XNU are host fixtures'
  f=O/'actual.cpp';f.write_text(code);env=dict(os.environ,ASAN_OPTIONS='symbolize=0',UBSAN_OPTIONS='symbolize=0:print_stacktrace=0',TSAN_OPTIONS='symbolize=0:halt_on_error=1')
  def run(n,args):
   r=subprocess.run(args,capture_output=True,timeout=120,env=env);(O/(n+'.stdout')).write_bytes(r.stdout);(O/(n+'.stderr')).write_bytes(r.stderr);(O/(n+'.json')).write_text(json.dumps(dict(arguments=args,exit=r.returncode,symbolization_disabled=True),indent=2)+'\n');assert not r.returncode,r.stderr.decode(errors='replace')[-3500:];return r.stdout.decode()

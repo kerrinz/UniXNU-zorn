@@ -1,0 +1,101 @@
+{
+  "scope": "Host replay of the exact K80 VIG readback against the prospective QSEED register plan",
+  "device_observation": {
+    "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/docs/evidence/k80-gpu-v475-vig-geometry-device-2026-11-21.json",
+    "sha256": "b6f89f6c11db13a51aa3a0526f55165c9e7960ad31aa8e646b4ed335ae3ec7cf",
+    "bytes": 39336
+  },
+  "capture": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v475-vig-geometry-42a09e68992d488385423d85dcd74135/observation-v475/trial/cdc.raw",
+    "bytes": 88160,
+    "sha256": "82a03cba23a9175bbef39dd37119264cdd3714c89832bb47f2f9aaa9a305a5e9"
+  },
+  "inherited_words": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v475-vig-geometry-42a09e68992d488385423d85dcd74135/host-tests/inherited.inc",
+    "sha256": "85ec5e40f91ccc8b07528f9d7b0afc7f895977ba8ccd4286a7e05dc8f7f2f34d",
+    "bytes": 330
+  },
+  "source": {
+    "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/native/display/ZornQseedScanout.h",
+    "sha256": "5a78417ecc85e9f4c915b4616dc097049e1f14f5a737e3fd6613c9a4e1901522",
+    "bytes": 3791
+  },
+  "test": {
+    "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/patches/gpu/ios26-vig-geometry475/check-scaling.cpp",
+    "sha256": "191dbd7730de7140ae9c0ae565da6c3335756eca50c3f9bfd47dd62d1bd58d8d",
+    "bytes": 2633
+  },
+  "vendor_revision": "3f527f3e55ef27f240507ace3181d13900c3ed7f",
+  "vendor_sources": [
+    {
+      "source": {
+        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v475-vig-geometry-42a09e68992d488385423d85dcd74135/host-tests/sde_plane.c",
+        "sha256": "cf3d4ed66929b776ff1e36ddb335ae97507f5020b081a86ee3f60e86bffcb0ac",
+        "bytes": 152425
+      },
+      "upstream": "https://github.com/MiCode/vendor_opensource_display-drivers/blob/3f527f3e55ef27f240507ace3181d13900c3ed7f/msm/sde/sde_plane.c",
+      "git_blob": "d54cd1d60ce0b974c38b506d0ecbe485c6772ada"
+    },
+    {
+      "source": {
+        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v475-vig-geometry-42a09e68992d488385423d85dcd74135/host-tests/sde_hw_util.c",
+        "sha256": "d26b4cc2e0f2170ebeb38e168daa231936dd704fd4ca925a46462e222b6209e9",
+        "bytes": 18804
+      },
+      "upstream": "https://github.com/MiCode/vendor_opensource_display-drivers/blob/3f527f3e55ef27f240507ace3181d13900c3ed7f/msm/sde/sde_hw_util.c",
+      "git_blob": "8da062f76794beb74784eae3b94f81b47c9fc2a3"
+    },
+    {
+      "source": {
+        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v475-vig-geometry-42a09e68992d488385423d85dcd74135/host-tests/sde_hw_sspp.h",
+        "sha256": "d4cb289548d8f12ec9342f173878856c9e7f62758d6c4cfd1f389d15b4b9e18a",
+        "bytes": 23400
+      },
+      "upstream": "https://github.com/MiCode/vendor_opensource_display-drivers/blob/3f527f3e55ef27f240507ace3181d13900c3ed7f/msm/sde/sde_hw_sspp.h",
+      "git_blob": "7f502b2263aac942809a2e920762fe3ec194ccb8"
+    },
+    {
+      "source": {
+        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v475-vig-geometry-42a09e68992d488385423d85dcd74135/host-tests/sde_hw_catalog.h",
+        "sha256": "da1ce42fe9f54afe0921678b8c8c5e5d5ac5fc4d131d3a407dcd142eb000b24d",
+        "bytes": 75558
+      },
+      "upstream": "https://github.com/MiCode/vendor_opensource_display-drivers/blob/3f527f3e55ef27f240507ace3181d13900c3ed7f/msm/sde/sde_hw_catalog.h",
+      "git_blob": "a18ddd61e8d4d48e3a9d57f3e969a972d4864d38"
+    }
+  ],
+  "commands": [
+    [
+      "xcrun",
+      "clang++",
+      "-std=c++17",
+      "-g",
+      "-O1",
+      "-Wall",
+      "-Wextra",
+      "-Werror",
+      "-fsanitize=address,undefined",
+      "-fno-sanitize-recover=all",
+      "-I",
+      "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/native/display",
+      "-I",
+      "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v475-vig-geometry-42a09e68992d488385423d85dcd74135/host-tests",
+      "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/patches/gpu/ios26-vig-geometry475/check-scaling.cpp",
+      "-o",
+      "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v475-vig-geometry-42a09e68992d488385423d85dcd74135/host-tests/check-scaling"
+    ],
+    [
+      "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v475-vig-geometry-42a09e68992d488385423d85dcd74135/host-tests/check-scaling"
+    ]
+  ],
+  "checks": {
+    "layout_and_register_bounds": true,
+    "continuous_horizontal_sampling": true,
+    "pixel_footprint": true,
+    "rejected_changed_route_and_format": true
+  },
+  "ASan_UBSan": true,
+  "linked_into_device_candidate": false,
+  "scaler_programmed": false,
+  "panel_pixel_equivalence_verified": false
+}

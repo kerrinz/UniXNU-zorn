@@ -1,0 +1,79 @@
+--- a/ZornUiSceneService269.cpp
++++ b/ZornUiSceneService269.cpp
+@@ -446,6 +446,14 @@
+     return copied;
+ }
+ 
++// Zero means no safe window. When the optional ScreenProbe lead does
++// not fit, an ordinary presentation session may start immediately.
++uint64_t ordinaryStart504(uint64_t now, uint64_t deadline, uint64_t reserve)
++{
++    if (!now || now >= deadline || deadline - now < reserve) return 0;
++    return deadline - now - reserve >= Sync401::LeadUs ? now + Sync401::LeadUs : now;
++}
++
+ bool ordinaryWindow474(uint32_t publication, uint64_t now, uint64_t deadline,
+                        uint64_t reserve)
+ {
+@@ -568,6 +576,11 @@
+             route[S::S2cr] != 3 || route[S::Slot] != 3) return;
+     }
+ 
++    // Reserve the existing rollback budget against both the owning thread
++    // and the declared boot observation limit.
++    uint64_t bootLimit = 0;
++    nanoseconds_to_absolutetime(Sync401::BootLimitUs * 1000, &bootLimit);
++    if (deadline > bootLimit) deadline = bootLimit;
+     static_assert(ZornSustainedScanout400::WatchReserveUs >= 7000000);
+     constexpr uint64_t operationUs = ZornSustainedScanout400::WatchReserveUs +
+         ZornSustainedScanout400::DurationUs;
+@@ -686,27 +699,28 @@
+     const uint64_t deadlineUs = deadlineNs / 1000;
+     constexpr uint64_t scheduleReserveUs = operationUs + 2000000;
+     const uint64_t nowUs = port.nowUs();
+-    if (nowUs >= Sync401::BootLimitUs - Sync401::LeadUs ||
+-        __atomic_load_n(&scanoutPlanPublished401, __ATOMIC_RELAXED)) return;
+-    const uint64_t plannedUs = nowUs + Sync401::LeadUs;
+-    if (plannedUs >= deadlineUs || deadlineUs - plannedUs < scheduleReserveUs) return;
+-    scanoutPlan401.plannedUs = plannedUs;
+-    for (unsigned i = 0; i < sizeof(scanoutPlan401.bootTag); ++i)
+-        scanoutPlan401.bootTag[i] = kZornPlatformRecordTrial[i];
+-    __atomic_store_n(&scanoutPlanPublished401, 1u, __ATOMIC_RELEASE);
+-    screenDisplayStage449(ZornScreenDisplayPlanPublished449);
+-
+-    constexpr unsigned pollMs = 250;
+-    constexpr unsigned maxPolls = unsigned(Sync401::LeadUs / (pollMs * 1000)) + 1;
+-    uint64_t windowUs = port.nowUs();
+-    for (unsigned poll = 0; windowUs < plannedUs && poll < maxPolls; ++poll) {
+-        if (__atomic_load_n(&publication, __ATOMIC_ACQUIRE) != 1) return;
+-        const auto remainingMs = unsigned((plannedUs - windowUs + 999) / 1000);
+-        port.delayMs(remainingMs < pollMs ? remainingMs : pollMs);
+-        windowUs = port.nowUs();
+-    }
+-    if (!Sync401::boardMayStart(windowUs, plannedUs, deadlineUs, scheduleReserveUs)) return;
+-    screenDisplayStage449(ZornScreenDisplayWindowTimely449);
++    if (__atomic_load_n(&scanoutPlanPublished401, __ATOMIC_RELAXED)) return;
++    const uint64_t plannedUs = ordinaryStart504(nowUs, deadlineUs, scheduleReserveUs);
++    if (!plannedUs) return;
++    if (plannedUs != nowUs) {
++        scanoutPlan401.plannedUs = plannedUs;
++        for (unsigned i = 0; i < sizeof(scanoutPlan401.bootTag); ++i)
++            scanoutPlan401.bootTag[i] = kZornPlatformRecordTrial[i];
++        __atomic_store_n(&scanoutPlanPublished401, 1u, __ATOMIC_RELEASE);
++        screenDisplayStage449(ZornScreenDisplayPlanPublished449);
++
++        constexpr unsigned pollMs = 250;
++        constexpr unsigned maxPolls = unsigned(Sync401::LeadUs / (pollMs * 1000)) + 1;
++        uint64_t windowUs = port.nowUs();
++        for (unsigned poll = 0; windowUs < plannedUs && poll < maxPolls; ++poll) {
++            if (__atomic_load_n(&publication, __ATOMIC_ACQUIRE) != 1) return;
++            const auto remainingMs = unsigned((plannedUs - windowUs + 999) / 1000);
++            port.delayMs(remainingMs < pollMs ? remainingMs : pollMs);
++            windowUs = port.nowUs();
++        }
++        if (!Sync401::boardMayStart(windowUs, plannedUs, deadlineUs, scheduleReserveUs)) return;
++        screenDisplayStage449(ZornScreenDisplayWindowTimely449);
++    }
+     if (ordinaryCopySnapshot474() < readyCopy ||
+         !ordinaryWindow474(__atomic_load_n(&publication, __ATOMIC_ACQUIRE),
+                            mach_absolute_time(), deadline, reserve)) return;

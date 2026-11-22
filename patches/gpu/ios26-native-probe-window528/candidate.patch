@@ -1,0 +1,42 @@
+--- a/ZornUiSceneService269.cpp
++++ b/ZornUiSceneService269.cpp
+@@ -489,7 +489,8 @@
+ // drain polls run with the writer locked and the display lease held.
+ template<class Port, class Wait, class Copy, class OwnsFront>
+ bool compareOrdinaryCadence524(Port &port, uint64_t deadline, Wait wait, Copy copy,
+-                               OwnsFront ownsFront, uint32_t (&out)[12], bool freshNative = false)
++                               OwnsFront ownsFront, uint32_t (&out)[12], bool freshNative = false,
++                               void (*activated)(uint64_t, unsigned) = nullptr)
+ {
+     namespace P = ZornK80AutorefreshPeriod347;
+     namespace S = ZornPostAutoRefresh479;
+@@ -529,6 +530,7 @@
+     const uint64_t budgetMs = armed < deadline && deadline - armed >= 3500000
+         ? (deadline - armed - 3500000) / 1000 : 0;
+     const unsigned holdMs = unsigned(budgetMs < 120000 ? budgetMs : 120000);
++    if (activated) activated(armed, holdMs);
+     const bool observed = holdMs >= S::SampleMs &&
+         S::sample(ordinary, fast, copy, P::Comparison, holdMs);
+     if (!ordinary.valid || !ownsFront() || P::change(port, P::Comparison, P::Inherited).state != P::State::Applied)
+@@ -881,7 +883,20 @@
+             };
+             const bool safe = compareOrdinaryCadence524(port, deadlineNs / 1000,
+                 [&](unsigned ms){ zorn26_ordinary_writer_delay524(writer, ms); },
+-                ordinaryCopySnapshot474, ownsFront, autoCadence508, true);
++                ordinaryCopySnapshot474, ownsFront, autoCadence508, true,
++                [](uint64_t armed, unsigned holdMs) {
++                    // v454 ScreenProbeWindow: 2 s warmup, 10 s measurement, 2 s exit.
++                    // Schedule the app inside the verified native interval without
++                    // delaying ordinary swaps or extending the display lease.
++                    constexpr uint64_t windowUs = 14000000;
++                    if (uint64_t(holdMs)*1000 < Sync401::LeadUs + windowUs ||
++                        __atomic_load_n(&scanoutPlanPublished401, __ATOMIC_ACQUIRE)) return;
++                    scanoutPlan401.plannedUs = armed + Sync401::LeadUs;
++                    for (unsigned i = 0; i < sizeof(scanoutPlan401.bootTag); ++i)
++                        scanoutPlan401.bootTag[i] = kZornPlatformRecordTrial[i];
++                    __atomic_store_n(&scanoutPlanPublished401, 1u, __ATOMIC_RELEASE);
++                    screenDisplayStage449(ZornScreenDisplayPlanPublished449);
++                });
+             if (!safe) {
+                 out[R::Retain] = 1;
+                 port.mmio.retainControllerMappings();

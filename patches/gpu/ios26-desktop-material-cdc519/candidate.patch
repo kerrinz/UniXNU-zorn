@@ -1,0 +1,21 @@
+--- a/ZornUfsOwner26.cpp
++++ b/ZornUfsOwner26.cpp
+@@ -1497,8 +1497,16 @@
+                 lossBytes = unsigned(count);
+         }
+     }
+-    // Keep the joint session/timing records even when the optional journal
+-    // would have used their space. The fallback retains the original wire.
++    // Give the selected desktop journal space before the final display reports.
++    // Keep the final six progress slots available for scanout diagnostics.
++    uint8_t journalByte = 0;
++    ZornJournalSnapshot248 journal{};
++    if (completedFrames < 24 &&
++        zorn26_journal_snapshot248(journalCursor248, &journalByte, 1, &journal) &&
++        journal.bytes && !journal.gaps) {
++        sustainedBytes = stageBytes = lossBytes = rgbBytes = timingBytes = gapBytes = 0;
++        cadenceBytes = longGapBytes = linkBytes = busyBytes = 0;
++    }
+     const unsigned reports = sustainedBytes + stageBytes + lossBytes + rgbBytes + timingBytes + gapBytes + cadenceBytes + longGapBytes + linkBytes + busyBytes;
+     const unsigned journalCap = gapBytes && size < cap && reports < cap - size ? cap - reports : cap;
+     const auto appendDisplay = [&](unsigned limit) {
