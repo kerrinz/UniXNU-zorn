@@ -1,0 +1,169 @@
+--- /dev/null
++++ b/ZornGen7PresentWake384.h
+@@ -0,0 +1,39 @@
++// SPDX-License-Identifier: BSD-2-Clause-Patent
++#pragma once
++#include <stdint.h>
++
++extern "C" uint64_t zorn_gen7_present_progress_epoch384(void);
++extern "C" void zorn_gen7_present_wait_progress384(uint64_t observed);
++
++// A notification requests another locked readiness check. No GPU state or
++// resource authority is carried by this ticket.
++namespace ZornPresentWake384 {
++class Event {
++public:
++    using Key = const void *;
++    uint64_t snapshot() const { return __atomic_load_n(&epoch_, __ATOMIC_SEQ_CST); }
++
++    template<class Wake>
++    void publish(Wake wake)
++    {
++        __atomic_add_fetch(&epoch_, 1, __ATOMIC_SEQ_CST);
++        if (__atomic_load_n(&waiters_, __ATOMIC_SEQ_CST)) wake(&epoch_);
++    }
++
++    template<class Arm, class Cancel, class Block>
++    void wait(uint64_t observed, Arm arm, Cancel cancel, Block block)
++    {
++        if (snapshot() != observed || !arm(&epoch_)) return;
++        // A publish before waiter registration is caught by the recheck.
++        // A later publish sees the registration and wakes the armed event.
++        __atomic_add_fetch(&waiters_, 1, __ATOMIC_SEQ_CST);
++        if (snapshot() != observed) cancel();
++        else block();
++        __atomic_sub_fetch(&waiters_, 1, __ATOMIC_SEQ_CST);
++    }
++
++private:
++    uint64_t epoch_ = 0;
++    uint32_t waiters_ = 0;
++};
++}
+--- a/ZornGen7HostRing26.cpp
++++ b/ZornGen7HostRing26.cpp
+@@ -9,6 +9,7 @@
+ #include "ZornApplicationObservation26.h"
+ #include "ZornGen7AppExecution26.h"
+ #include "ZornGen7Present26.h"
++#include "ZornGen7PresentWake384.h"
+ #include "ZornGen7TaskAdmission26.h"
+ #include "ZornGen7ProcessTables26.h"
+ #include "ZornGen7ZapOwner26.h"
+@@ -66,6 +67,7 @@
+ bool presentationIssuerHeld=false;
+ // Cached at actual successful begin;registry and issuer remain held until end.
+ uint32_t presentationTail245=0,presentationCompleted245=0;
++ZornPresentWake384::Event presentationWake384;
+ IOLock *presentationLock(){
+     auto *p=__atomic_load_n(&presentationRegistry,__ATOMIC_ACQUIRE);if(p)return p;
+     auto *fresh=IOLockAlloc();if(!fresh)return nullptr;
+@@ -167,11 +169,28 @@
+     uint32_t presentationRuntimeState=0;
+     bool runtimeAttempted=false,runtimeReady=false;ZornGen7DirectVm26 runtimeVm;
+     ZornGen7PresentProgress26 presentProgress;
++    uint32_t lastNotifiedRetirement384 = 0;
++    bool lastNotifiedFailure384 = false;
+     ZornGen7DirectSubmit26 runtimeSubmit;
+     uint32_t firstContext[25]{};NativeAdrenoRing native;uint32_t nativeFence=0,nativeObserved=0;NativeAdrenoRingFence nativeWait=NativeAdrenoRingFenceArgument;
+     // Record the actual IOLock owner. This token alone is not a GPU grant.
+     void lockIssuer(){IOLockLock(issuer);__atomic_store_n(&issuerThread,current_thread(),__ATOMIC_RELEASE);}
+-    void unlockIssuer(){__atomic_store_n(&issuerThread,THREAD_NULL,__ATOMIC_RELEASE);IOLockUnlock(issuer);}
++    void unlockIssuer()
++    {
++        // Software retirement was published under the issuer after resource
++        // return and cache visibility. Notify once per issuer batch.
++        const bool progressed = presentProgress.retiredFence != lastNotifiedRetirement384 ||
++                                presentProgress.failed != lastNotifiedFailure384;
++        if (progressed) {
++            lastNotifiedRetirement384 = presentProgress.retiredFence;
++            lastNotifiedFailure384 = presentProgress.failed;
++        }
++        __atomic_store_n(&issuerThread, THREAD_NULL, __ATOMIC_RELEASE);
++        IOLockUnlock(issuer);
++        if (progressed) presentationWake384.publish([](ZornPresentWake384::Event::Key key) {
++            thread_wakeup((event_t)key);
++        });
++    }
+     bool issuerHeld() const{return __atomic_load_n(&issuerThread,__ATOMIC_ACQUIRE)==current_thread() && current_thread()!=THREAD_NULL;}
+     bool appSerialHeld() const {
+         return appSerial && current_thread()!=THREAD_NULL &&
+@@ -2379,6 +2398,24 @@
+     if(target)(void)awaitApplicationFenceIrq299(target,timeoutNs);
+ }
+ 
++extern "C" uint64_t zorn_gen7_present_progress_epoch384(void)
++{
++    return presentationWake384.snapshot();
++}
++extern "C" void zorn_gen7_present_wait_progress384(uint64_t observed)
++{
++    // Called after the presenter has released all of its rendering locks.
++    uint64_t deadline = 0;
++    clock_interval_to_deadline(1, NSEC_PER_MSEC, &deadline);
++    presentationWake384.wait(observed, [&](ZornPresentWake384::Event::Key key) {
++        return assert_wait_deadline((event_t)key, THREAD_UNINT, deadline) == THREAD_WAITING;
++    }, [] {
++        clear_wait(current_thread(), THREAD_AWAKENED);
++    }, [] {
++        thread_block(THREAD_CONTINUE_NULL);
++    });
++}
++
+ extern "C" uint32_t zorn_gen7_present_capture_fence26(void){return ZornGen7HostRing26::capturePresentationFence();}
+ extern "C" int zorn_gen7_present_begin_frame26(uint32_t fence){return ZornGen7HostRing26::beginPresentation(fence);}
+ extern "C" void zorn_gen7_present_end26(void){ZornGen7HostRing26::endPresentation();}
+--- a/ZornPresenterScope298.h
++++ b/ZornPresenterScope298.h
+@@ -8,6 +8,7 @@
+     bool terminal = false;
+     bool copied = false;
+     bool readable = false;
++    bool waitingOnProducer = false;
+     uint32_t record[16]{};
+ };
+ 
+@@ -46,6 +47,7 @@
+         out.readable = lease.ready();
+         leaseGpu = lease.gpu();
+         out.terminal = lease.failed();
++        out.waitingOnProducer = !out.readable && !out.terminal;
+         const uint64_t leaseEnded = clock.now();
+         cost.measure(Cost::LeaseCall, leaseBegan, leaseEnded, clock);
+         cost.measure(Cost::LeaseWall, leaseObserved, leaseEnded, clock);
+--- a/MiniIOMobileFramebuffer.cpp
++++ b/MiniIOMobileFramebuffer.cpp
+@@ -67,6 +67,7 @@
+ #include "ZornKnownPresent247.h"
+ #include "ZornSerialMenu297.h"
+ #include "ZornPresenterScope298.h"
++#include "ZornGen7PresentWake384.h"
+ static ZornSerialMenu297 zornSerialShot265;
+ extern "C" bool zorn26_ui_menu_capture_ready313();
+ extern "C" unsigned zorn26_serial_shot_packet265(char *out,unsigned cap,unsigned offset,const uint8_t (&tag)[16]){return zornSerialShot265.packet(out,cap,offset,tag);}
+@@ -1760,6 +1761,9 @@
+         bool terminal = false;
+         bool copied278 = false;
+         bool stopped339 = false;
++        // Sample before entering the lease so a concurrent retirement between
++        // the readiness refusal and wait arming cannot be lost.
++        const uint64_t progressEpoch = zorn_gen7_present_progress_epoch384();
+         const ZornPresenterOutcome298 outcome298 = zorn26_present_frame298<SWAP_LAYERS, ZornGen7PresentLease26>(
+             swapWord(swap, SWAP_ID), producerFence, fWidth, fHeight, surfaces,
+             leaseObserved278, clock278, cost278,
+@@ -1849,7 +1853,14 @@
+             return; // Lease was released first;do not drop unknown frame resources.
+         }
+ #endif
+-        if (!completed) { IOSleep(1); continue; }
++        if (!completed) {
++#if defined(ZORN_IOS26)
++            if (outcome298.waitingOnProducer) zorn_gen7_present_wait_progress384(progressEpoch);
++            else
++#endif
++                IOSleep(1);
++            continue;
++        }
+ 		paced = false;
+ #else
+ 		show(swap, surfaces);

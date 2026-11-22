@@ -1,0 +1,194 @@
+diff --git a/ScreenProbePacing.h b/ScreenProbePacing.h
+new file mode 100644
+--- /dev/null
++++ b/ScreenProbePacing.h
+@@ -0,0 +1,41 @@
++// SPDX-License-Identifier: BSD-2-Clause-Patent
++#pragma once
++#include <stdint.h>
++
++namespace ScreenProbe {
++enum class SubmitResult {Submitted, Busy, NoDrawable, EncodeFailed, Deadline};
++
++struct Pacing {
++    unsigned callbacks = 0, busy = 0, noDrawable = 0, encodeFailed = 0, deadline = 0;
++    unsigned drawableCalls = 0;
++    uint64_t firstTickUs = 0, lastTickUs = 0, maxGapUs = 0;
++    uint64_t drawableTotalUs = 0, drawableMaxUs = 0;
++
++    void tick(uint64_t now)
++    {
++        if (!callbacks) firstTickUs = now;
++        else if (now >= lastTickUs && now - lastTickUs > maxGapUs) maxGapUs = now - lastTickUs;
++        ++callbacks;
++        lastTickUs = now;
++    }
++
++    void drawable(uint64_t began, uint64_t ended)
++    {
++        const uint64_t elapsed = ended >= began ? ended - began : 0;
++        ++drawableCalls;
++        drawableTotalUs += elapsed;
++        if (elapsed > drawableMaxUs) drawableMaxUs = elapsed;
++    }
++
++    void result(SubmitResult outcome)
++    {
++        switch (outcome) {
++        case SubmitResult::Submitted: break;
++        case SubmitResult::Busy: ++busy; break;
++        case SubmitResult::NoDrawable: ++noDrawable; break;
++        case SubmitResult::EncodeFailed: ++encodeFailed; break;
++        case SubmitResult::Deadline: ++deadline; break;
++        }
++    }
++};
++}
+diff --git a/ScreenProbe.mm b/ScreenProbe.mm
+--- a/ScreenProbe.mm
++++ b/ScreenProbe.mm
+@@ -8,12 +8,17 @@
+ #include <cstdio>
+ #include <memory>
+ #include <stdlib.h>
++#include "ScreenProbePacing.h"
+ #include "ScreenProbeRender.h"
+ #include "ScreenProbeWindow.h"
+ 
+ namespace {
+ using ScreenProbe::Phase;
+ using ScreenProbe::Window;
++using ScreenProbe::SubmitResult;
++
++uint64_t uptimeUs(CFTimeInterval uptime)
++{return uint64_t(uptime * 1000000);}
+ 
+ struct FrameLedger {
+     dispatch_semaphore_t slots = dispatch_semaphore_create(2);
+@@ -39,6 +44,7 @@
+     std::shared_ptr<FrameLedger> _ledger;
+     CFTimeInterval _startedAt;
+     Window _window;
++    ScreenProbe::Pacing _pacing;
+     unsigned _endAttempts;
+     uint32_t _runTag;
+     unsigned _nextFrame, _tick, _skipped;
+@@ -154,6 +160,13 @@
+                     "marker_attempts=%u marker_committed=%u marker_presented=%u\n",
+             SCREEN_PROBE_BUILD_ID, _runTag, reason, CACurrentMediaTime(), submitted, skipped,
+             _endAttempts, unsigned(_window.endCommitted()), unsigned(ledger->endPresented.load()));
++    fprintf(stderr, "ScreenProbePacing build=%s run=%08x callbacks=%u busy=%u no_drawable=%u encode_failed=%u "
++                    "deadline=%u drawable_calls=%u first_us=%llu last_us=%llu max_gap_us=%llu "
++                    "drawable_total_us=%llu drawable_max_us=%llu\n",
++            SCREEN_PROBE_BUILD_ID, _runTag, _pacing.callbacks, _pacing.busy, _pacing.noDrawable,
++            _pacing.encodeFailed, _pacing.deadline, _pacing.drawableCalls, (unsigned long long)_pacing.firstTickUs,
++            (unsigned long long)_pacing.lastTickUs, (unsigned long long)_pacing.maxGapUs,
++            (unsigned long long)_pacing.drawableTotalUs, (unsigned long long)_pacing.drawableMaxUs);
+     // Snapshot asynchronous completion without holding the app or blocking the run loop.
+     const uint32_t runTag = _runTag;
+     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+@@ -175,18 +188,24 @@
+     }
+ }
+ 
+-- (BOOL)submit:(unsigned)frame phase:(Phase)phase
++- (SubmitResult)submit:(unsigned)frame phase:(Phase)phase
+ {
+     auto ledger = _ledger;
+-    if (dispatch_semaphore_wait(ledger->slots, DISPATCH_TIME_NOW)) return NO;
++    if (dispatch_semaphore_wait(ledger->slots, DISPATCH_TIME_NOW)) return SubmitResult::Busy;
+     CAMetalLayer *layer = (CAMetalLayer *)self.layer;
++    const bool measured = phase == Phase::Measure;
++    const uint64_t began = measured ? uptimeUs(CACurrentMediaTime()) : 0;
+     id<CAMetalDrawable> drawable = [layer nextDrawable];
+-    const bool measured = phase == Phase::Measure;
++    if (measured) _pacing.drawable(began, uptimeUs(CACurrentMediaTime()));
+     if (!_window.mayCommit(phase, CACurrentMediaTime() - _startedAt)) {
+         dispatch_semaphore_signal(ledger->slots);
+-        return NO;
+-    }
+-    id<MTLCommandBuffer> command = drawable ? [_queue commandBuffer] : nil;
++        return SubmitResult::Deadline;
++    }
++    if (!drawable) {
++        dispatch_semaphore_signal(ledger->slots);
++        return SubmitResult::NoDrawable;
++    }
++    id<MTLCommandBuffer> command = [_queue commandBuffer];
+     MTLRenderPassDescriptor *pass = [MTLRenderPassDescriptor renderPassDescriptor];
+     pass.colorAttachments[0].texture = drawable.texture;
+     pass.colorAttachments[0].loadAction = MTLLoadActionClear;
+@@ -196,7 +215,7 @@
+     if (!encoder || drawable.texture.width != ScreenProbe::Side || drawable.texture.height != ScreenProbe::Side) {
+         [encoder endEncoding];
+         dispatch_semaphore_signal(ledger->slots);
+-        return NO;
++        return SubmitResult::EncodeFailed;
+     }
+     ScreenProbe::draw(encoder, _pipeline, frame, _tick, _runTag);
+     [encoder endEncoding];
+@@ -218,12 +237,12 @@
+     }];
+     if (!_window.mayCommit(phase, CACurrentMediaTime() - _startedAt)) {
+         dispatch_semaphore_signal(ledger->slots);
+-        return NO;
++        return SubmitResult::Deadline;
+     }
+     [command presentDrawable:drawable];
+     [command commit];
+     if (phase == Phase::SubmitEnd) _window.markEndCommitted();
+-    return YES;
++    return SubmitResult::Submitted;
+ }
+ 
+ - (void)draw:(CADisplayLink *)link
+@@ -231,8 +250,9 @@
+     (void)link;
+     @autoreleasepool {
+         [self stopIfFinished];
+-        if (!_link || CACurrentMediaTime() < _startedAt) return;
+-        const auto phase = _window.phase(CACurrentMediaTime() - _startedAt, _ledger->endPresented.load());
++        const auto now = CACurrentMediaTime();
++        if (!_link || now < _startedAt) return;
++        const auto phase = _window.phase(now - _startedAt, _ledger->endPresented.load());
+         if (phase == Phase::SubmitEnd) {
+             ++_endAttempts;
+             [self submit:ScreenProbe::EndCode phase:phase];
+@@ -245,10 +265,12 @@
+         }
+         const bool measured = phase == Phase::Measure;
+         ++_tick;
+-        if ([self submit:measured ? _nextFrame : ScreenProbe::WarmupCode phase:phase]) {
+-            if (measured) ++_nextFrame;
+-        } else if (measured) {
+-            ++_skipped;
++        if (measured) _pacing.tick(uptimeUs(now));
++        const auto outcome = [self submit:measured ? _nextFrame : ScreenProbe::WarmupCode phase:phase];
++        if (measured) {
++            _pacing.result(outcome);
++            if (outcome == SubmitResult::Submitted) ++_nextFrame;
++            else ++_skipped;
+         }
+     }
+ }
+diff --git a/build.py b/build.py
+--- a/build.py
++++ b/build.py
+@@ -29,7 +29,7 @@
+         'CFBundleIdentifier': 'org.unixnu.screen-probe',
+         'CFBundlePackageType': 'APPL',
+         'CFBundleShortVersionString': '1.2',
+-        'CFBundleVersion': '4',
++        'CFBundleVersion': '5',
+         'UIRequiredDeviceCapabilities': ['metal'],
+         'UIDeviceFamily': [1, 2],
+         'UILaunchScreen': {},
+@@ -50,7 +50,7 @@
+     source_library = pin(args.metallib)
+     if source_library['sha256'] != SHADER:
+         parser.error('The shader differs from the recorded v193 build')
+-    names = ('ScreenProbe.mm', 'ScreenProbeGeometry.h', 'ScreenProbeRender.h', 'ScreenProbeWindow.h', 'ZornScreenProbeSync401.h', 'build.py')
++    names = ('ScreenProbe.mm', 'ScreenProbePacing.h', 'ScreenProbeGeometry.h', 'ScreenProbeRender.h', 'ScreenProbeWindow.h', 'ZornScreenProbeSync401.h', 'build.py')
+     sources = [pin(HERE / name) for name in names]
+     build_id = hashlib.sha256(bytes.fromhex(source_library['sha256']) +
+                               b''.join(bytes.fromhex(row['sha256']) for row in sources)).hexdigest()[:32]

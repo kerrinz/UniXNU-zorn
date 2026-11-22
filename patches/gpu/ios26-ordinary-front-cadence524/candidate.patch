@@ -1,0 +1,181 @@
+--- a/ZornGopLiveSession348.h
++++ b/ZornGopLiveSession348.h
+@@ -50,7 +50,7 @@
+     bool (*enter)(Session &);
+     bool (*transfer)(Session &, uint32_t swap, uint32_t target, uint64_t queued, uint64_t ready,
+                      uint32_t &guard, void (*notice)(void *), void *noticeContext);
+-    void (*restore)(Session &, uint8_t *original);
++    void (*restore)(Session &, uint8_t *original, void *writer);
+     uint8_t *back = nullptr;
+     uint64_t deadline = 0, deadlineUs = 0, traceDeadline = 0;
+     ZornSustainedScanout400::Summary sustained{};
+--- a/MiniIOMobileFramebuffer.cpp
++++ b/MiniIOMobileFramebuffer.cpp
+@@ -852,6 +852,15 @@
+ // before withdrawing the session or touching either backing store.
+ static constexpr size_t ZornScaledStageBytes407 = ZornScaledStageTrace408::Capacity;
+ static TUNABLE(uint32_t, gScaledStage408, "fb_stage_scaled", 1);
++
++// Called only from restore after the borrowed live session has been withdrawn.
++extern "C" void zorn26_ordinary_writer_delay524(void *writer, unsigned ms)
++{
++    auto *fb = static_cast<IOMobileFramebuffer *>(writer);
++    fb->unlockExternalWriter395();
++    IOSleep(ms);
++    IOLockLock(fb->fLock);
++}
+ 
+ extern "C" bool zorn26_with_live_gop348(Live348::Session &session)
+ {
+@@ -912,7 +921,7 @@
+             s.out[Trace348::Status] = Trace348::TransferUncertain;
+             s.out[Trace348::Retain] = 1;
+         } else {
+-            s.restore(s, fb->fBase);
++            s.restore(s, fb->fBase, fb);
+         }
+         s.sustained.result = s.out[Trace348::Status];
+         s.sustained.retain = s.out[Trace348::Retain];
+--- a/ZornUiSceneService269.cpp
++++ b/ZornUiSceneService269.cpp
+@@ -36,6 +36,7 @@
+ extern "C" void zorn26_sample_apps_display_smmu336(uint32_t (&)[ZornDisplaySmmu336::Words]);
+ extern "C" void zorn26_display_live_trace348(uint32_t *);
+ extern "C" void zorn26_scanout_reservation_snapshot345(uint32_t *);
++extern "C" void zorn26_ordinary_writer_delay524(void *, unsigned);
+ extern "C" bool zorn26_with_live_gop348(ZornGopLiveSession348::Session &);
+ extern "C" bool zorn26_restore_optical486(uint8_t *, const uint8_t *, uint32_t);
+ extern "C" void zorn26_enable_gop_epoch343(bool);
+@@ -314,7 +315,7 @@
+ uint32_t qseedTrace477[ZornQseedTrace477::Words]{};
+ uint32_t postRefresh479[ZornPostAutoRefresh479::Words]{};
+ uint32_t postRefreshPublished479 = 0;
+-uint32_t autoCadence508[8]{};
++uint32_t autoCadence508[12]{};
+ uint32_t autoCadencePublished508 = 0;
+ uint32_t twoTeLive510[8]{};
+ uint32_t twoTeFault512[10]{};
+@@ -322,7 +323,7 @@
+ 
+ }
+ 
+-extern "C" bool zorn26_auto_cadence_snapshot508(uint32_t (&out)[8])
++extern "C" bool zorn26_auto_cadence_snapshot524(uint32_t (&out)[12])
+ {
+     if (!__atomic_load_n(&autoCadencePublished508, __ATOMIC_ACQUIRE)) return false;
+     memcpy(out, autoCadence508, sizeof(out));
+@@ -481,32 +482,40 @@
+     return deadline - now - reserve >= Sync401::LeadUs ? now + Sync401::LeadUs : now;
+ }
+ 
+-// The caller holds the GOP writer lock and owns both scanout slots. The
+-// same original VIG geometry and pixels are used for both observations.
+-template<class Port>
+-bool compareAutoCadence508(Port &port, uint64_t ownerDeadlineUs, uint32_t (&out)[8])
++// Only the two one-second counter intervals yield the writer lock. The
++// original front buffer remains selected. All cadence writes and their
++// drain polls run with the writer locked and the display lease held.
++template<class Port, class Wait, class Copy, class OwnsFront>
++bool compareOrdinaryCadence524(Port &port, uint64_t deadline, Wait wait, Copy copy,
++                               OwnsFront ownsFront, uint32_t (&out)[12])
+ {
+     namespace P = ZornK80AutorefreshPeriod347;
+     namespace S = ZornPostAutoRefresh479;
+-    uint32_t baseline[S::Words]{}, faster[S::Words]{};
+-    if (!S::sample(port, baseline)) return true;
++    struct OrdinaryPort {
++        Port &port;
++        Wait &wait;
++        bool lease() { return port.lease(); }
++        bool readIntf(uint32_t reg, uint32_t &value) { return port.readIntf(reg, value); }
++        uint64_t nowUs() { return port.nowUs(); }
++        void delayMs(unsigned ms) { wait(ms); }
++    } ordinary{port, wait};
++    uint32_t baseline[S::Words]{}, fast[S::Words]{};
++    const bool sampled = S::sample(ordinary, baseline, copy, P::Inherited);
++    if (!ownsFront()) return false;
+     const auto now = port.nowUs();
+-    if (now >= ownerDeadlineUs || ownerDeadlineUs - now < 2000000) return true;
++    if (!sampled || now >= deadline || deadline - now < 2000000) return true;
+     const auto entered = P::change(port, P::Inherited, P::Comparison);
+     if (entered.state != P::State::Applied) return !entered.keepResources;
+-    const bool observed = S::sample(port, faster, [] { return uint32_t(0); }, P::Comparison);
+-    // Even without a usable sample, drain and restore before allowing
+-    // ordinary writes. A failed restore must retain both slots.
+-    if (P::change(port, P::Comparison, P::Inherited).state != P::State::Applied) return false;
++    const bool observed = S::sample(ordinary, fast, copy, P::Comparison);
++    if (!ownsFront() || P::change(port, P::Comparison, P::Inherited).state != P::State::Applied)
++        return false;
+     if (observed) {
+-        out[0] = baseline[S::BeginUs];
+-        out[1] = baseline[S::EndUs];
+-        out[2] = baseline[S::InterfaceFrames];
+-        out[3] = baseline[S::MdpFrames];
+-        out[4] = faster[S::BeginUs];
+-        out[5] = faster[S::EndUs];
+-        out[6] = faster[S::InterfaceFrames];
+-        out[7] = faster[S::MdpFrames];
++        const uint32_t pair[] = {
++            baseline[S::BeginUs], baseline[S::EndUs], baseline[S::InterfaceFrames], baseline[S::MdpFrames],
++            fast[S::BeginUs], fast[S::EndUs], fast[S::InterfaceFrames], fast[S::MdpFrames],
++            baseline[S::CopiedBefore], baseline[S::CopiedAfter], fast[S::CopiedBefore], fast[S::CopiedAfter]
++        };
++        for (unsigned i = 0; i < 12; ++i) out[i] = pair[i];
+     }
+     return true;
+ }
+@@ -1001,7 +1010,7 @@
+             }
+             return transferred;
+         },
+-        [](Live::Session &s, uint8_t *original) {
++        [](Live::Session &s, uint8_t *original, void *writer) {
+             auto &c = *static_cast<Context *>(s.context);
+             auto &p = c.port;
+             namespace Q = ZornQseedRoundTrip;
+@@ -1049,7 +1058,14 @@
+                     primary == ZORN_SCANOUT_FRONT && secondary == primary) {
+                     uint64_t deadlineNs = 0;
+                     absolutetime_to_nanoseconds(c.ownerDeadline, &deadlineNs);
+-                    if (!compareAutoCadence508(p, deadlineNs / 1000, autoCadence508)) return;
++                    auto ownsFront = [&] {
++                        return p.lease() && Q::matches(p, c.original) &&
++                            p.readMdp(C::Vig0Source, primary) && primary == ZORN_SCANOUT_FRONT &&
++                            p.readMdp(C::Vig1Source, secondary) && secondary == primary;
++                    };
++                    if (!compareOrdinaryCadence524(p, deadlineNs / 1000,
++                        [&](unsigned ms) { zorn26_ordinary_writer_delay524(writer, ms); },
++                        ordinaryCopySnapshot474, ownsFront, autoCadence508)) return;
+                     if (autoCadence508[4]) __atomic_store_n(&autoCadencePublished508, 1u, __ATOMIC_RELEASE);
+                 }
+             }
+--- a/ZornUfsOwner26.cpp
++++ b/ZornUfsOwner26.cpp
+@@ -1154,7 +1154,7 @@
+ #include "ZornQseedRoundTrip.h"
+ #include "ZornQseedTrace477.h"
+ #include "ZornPostAutoRefresh479.h"
+-extern "C" bool zorn26_auto_cadence_snapshot508(uint32_t (&)[8]);
++extern "C" bool zorn26_auto_cadence_snapshot524(uint32_t (&)[12]);
+ extern "C" bool zorn26_two_te_live_snapshot510(uint32_t (&)[8]);
+ extern "C" bool zorn26_two_te_fault_snapshot512(uint32_t (&)[10]);
+ extern "C" bool zorn26_post_refresh_snapshot479(uint32_t (&)[ZornPostAutoRefresh479::Words]);
+@@ -1349,12 +1349,13 @@
+         if (count > 0 && unsigned(count) < sizeof(payload))
+             size = ZornQueueAdmission397::append(line, cap, size, payload, unsigned(count));
+     }
+-    uint32_t cadence508[8]{};
+-    if (zorn26_auto_cadence_snapshot508(cadence508)) {
+-        char payload[88];
+-        const int count = snprintf(payload, sizeof(payload), ",ar508=%x/%x/%x/%x/%x/%x/%x/%x",
++    uint32_t cadence508[12]{};
++    if (zorn26_auto_cadence_snapshot524(cadence508)) {
++        char payload[128];
++        const int count = snprintf(payload, sizeof(payload), ",ar508=%x/%x/%x/%x/%x/%x/%x/%x,cp524=%x/%x/%x/%x",
+             cadence508[0], cadence508[1], cadence508[2], cadence508[3],
+-            cadence508[4], cadence508[5], cadence508[6], cadence508[7]);
++            cadence508[4], cadence508[5], cadence508[6], cadence508[7],
++            cadence508[8], cadence508[9], cadence508[10], cadence508[11]);
+         if (count > 0 && unsigned(count) < sizeof(payload))
+             size = ZornQueueAdmission397::append(line, cap, size, payload, unsigned(count));
+     }

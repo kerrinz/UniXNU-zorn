@@ -1,0 +1,347 @@
+--- a/MiniIOMobileFramebuffer.cpp
++++ b/MiniIOMobileFramebuffer.cpp
+@@ -724,7 +724,7 @@
+ {
+     auto *live = fZornLiveScanout348;
+     if (!live || live->buffers.uncertain()) return false;
+-    if (live->out[Trace348::Attempts] < Trace348::MaxFlips && now < live->deadline)
++    if (live->canDraw(now))
+         return false;
+     IOLockWakeup(fLock, &fZornLiveScanout348, false);
+     return true;
+@@ -746,6 +746,14 @@
+ // window once, while holding the same writer lock as the frame recorder.
+ static ZornQueueAdmission397::Trace zornQueueAdmission397;
+ static uint32_t zornQueueAdmissionPublished397 = 0;
++static ZornSustainedScanout400::Summary zornSustained400;
++static uint32_t zornSustainedPublished400 = 0;
++extern "C" bool zorn26_sustained_scanout_snapshot400(ZornSustainedScanout400::Summary &out)
++{
++    if (!__atomic_load_n(&zornSustainedPublished400, __ATOMIC_ACQUIRE)) return false;
++    out = zornSustained400;
++    return true;
++}
+ extern "C" bool zorn26_queue_admission_snapshot397(ZornQueueAdmission397::Trace &out)
+ {
+     if (!__atomic_load_n(&zornQueueAdmissionPublished397, __ATOMIC_ACQUIRE)) return false;
+@@ -769,26 +777,34 @@
+         const uint64_t begin = mach_absolute_time();
+         uint64_t interval = 0;
+         nanoseconds_to_absolutetime(uint64_t(Trace348::WindowUs) * 1000, &interval);
++        s.traceDeadline = begin + interval;
++        nanoseconds_to_absolutetime(uint64_t(ZornSustainedScanout400::DurationUs) * 1000, &interval);
+         s.deadline = begin + interval;
+-        s.out[Trace348::StartUs] = uint32_t(zornDisplayUptimeUs348(begin));
++        s.out[Trace348::StartUs] = s.sustained.startUs = uint32_t(zornDisplayUptimeUs348(begin));
+         s.deadlineUs = zornDisplayUptimeUs348(s.deadline);
+-        s.out[Trace348::StopUs] = uint32_t(s.deadlineUs);
++        s.out[Trace348::StopUs] = uint32_t(zornDisplayUptimeUs348(s.traceDeadline));
+         s.out[Trace348::Status] = Trace348::Active;
+         if (!__atomic_load_n(&zornQueueAdmissionPublished397, __ATOMIC_RELAXED))
+             zornQueueAdmission397.startUs = s.out[Trace348::StartUs];
+         fb->fZornLiveScanout348 = &s;
+-        while (!s.buffers.uncertain() && s.out[Trace348::Attempts] < Trace348::MaxFlips &&
+-               mach_absolute_time() < s.deadline) {
++        while (s.canDraw(mach_absolute_time())) {
+             IOLockSleepDeadline(fb->fLock, &fb->fZornLiveScanout348, s.deadline, THREAD_UNINT);
+         }
+         if (s.out[Trace348::Attempts] >= Trace348::MaxFlips)
+             s.out[Trace348::CapReached] = 1;
+         fb->fZornLiveScanout348 = nullptr;
++        s.sustained.stopUs = uint32_t(zornDisplayUptimeUs348(mach_absolute_time()));
+         if (s.buffers.uncertain()) {
+             s.out[Trace348::Status] = Trace348::TransferUncertain;
+             s.out[Trace348::Retain] = 1;
+         } else {
+             s.restore(s, fb->fBase);
++        }
++        s.sustained.result = s.out[Trace348::Status];
++        s.sustained.retain = s.out[Trace348::Retain];
++        if (!__atomic_load_n(&zornSustainedPublished400, __ATOMIC_RELAXED)) {
++            zornSustained400 = s.sustained;
++            __atomic_store_n(&zornSustainedPublished400, 1u, __ATOMIC_RELEASE);
+         }
+         if (zornQueueAdmission397.count && zornQueueAdmission397.count == s.out[Trace348::Completed])
+             __atomic_store_n(&zornQueueAdmissionPublished397, 1u, __ATOMIC_RELEASE);
+@@ -1759,7 +1775,8 @@
+         } else {
+             Live348::seed(target, seedFrom);
+         }
+-        ++fZornLiveScanout348->out[Trace348::SeededCopies];
++        if (fZornLiveScanout348->sampleAttempt)
++            ++fZornLiveScanout348->out[Trace348::SeededCopies];
+     }
+     // Both live and ordinary GOP copies share the same row scheduler.
+     if (!fDiff && fThreads > 1) {
+@@ -1783,7 +1800,7 @@
+             IOLockSleep(fHelperLock, &fHelpersBusy, THREAD_UNINT);
+         const unsigned joins = fZornHelperJoins355;
+         IOLockUnlock(fHelperLock);
+-        if (live) {
++        if (live && live->sampleAttempt) {
+             namespace Phase = ZornScanoutPhase349;
+             ++live->phase[Phase::DynamicRowLayers];
+             live->phase[Phase::DynamicRowHelperJoins] += joins;
+@@ -2347,6 +2364,7 @@
+     uint32_t targetAddress = 0;
+     const uint8_t *previousPixels = nullptr;
+     if (live) {
++        live->sampleAttempt = live->canSample(drawStarted);
+         targetAddress = live->buffers.writableAddress();
+         if (!targetAddress) {
+             live->buffers.markUncertain();
+@@ -2501,20 +2519,23 @@
+         // Under the writer lock, the visible and newly written buffers are
+         // distinct, stable and cover the same validated K80 scanout geometry.
+         // The signature samples visible RGB only, and adds no framebuffer stores.
+-        const uint32_t visibleRgb = RuntimeFrame341::signature(previousPixels, fRowBytes);
+-        const uint32_t readyRgb = RuntimeFrame341::signature(target, fRowBytes);
++        const bool sample = live->sampleAttempt;
++        const uint32_t visibleRgb = sample ? RuntimeFrame341::signature(previousPixels, fRowBytes) : 0;
++        const uint32_t readyRgb = sample ? RuntimeFrame341::signature(target, fRowBytes) : 0;
+         if (deferLiveSwap(mach_absolute_time())) return retryAfterRestore();
+         uint32_t guard = 0;
+         wrotePixels = live->transfer(*live, swapId, targetAddress,
+             phase ? zornDisplayUptimeUs348(phase->queued) : 0, zornDisplayUptimeUs348(drawn), guard,
+             [](void *context) { static_cast<IOMobileFramebuffer *>(context)->admitDsiSuccessor396(); }, this);
+-        if (wrotePixels && visibleRgb != readyRgb && completion < Trace348::MaxFlips)
+-            live->phase[ZornScanoutPhase349::SampledRgbChanged] |= 1u << completion;
+-        if (wrotePixels && !__atomic_load_n(&zornQueueAdmissionPublished397, __ATOMIC_RELAXED))
+-            zornQueueAdmission397.note(completion, phase ? zornDisplayUptimeUs348(phase->queued) : 0, admitted);
+-        ZornScanoutPhase349::pack(live->phase + index * ZornScanoutPhase349::RecordWords, swapId,
+-            phase ? *phase : ZornSwapPhases349{}, drawStarted, drawn,
+-            live->out[Trace348::LastTransfer], guard, wrotePixels, zornDisplayUptimeUs348);
++        if (sample) {
++            if (wrotePixels && visibleRgb != readyRgb)
++                live->phase[ZornScanoutPhase349::SampledRgbChanged] |= 1u << completion;
++            if (wrotePixels && !__atomic_load_n(&zornQueueAdmissionPublished397, __ATOMIC_RELAXED))
++                zornQueueAdmission397.note(completion, phase ? zornDisplayUptimeUs348(phase->queued) : 0, admitted);
++            ZornScanoutPhase349::pack(live->phase + index * ZornScanoutPhase349::RecordWords, swapId,
++                phase ? *phase : ZornSwapPhases349{}, drawStarted, drawn,
++                live->out[Trace348::LastTransfer], guard, wrotePixels, zornDisplayUptimeUs348);
++        }
+         if (live->buffers.uncertain()) {
+             IOLockLock(fSwapLock);
+             fZornDsiPending396 = false;
+@@ -2526,13 +2547,13 @@
+         }
+         if (!wrotePixels && deferLiveSwap(mach_absolute_time())) return retryAfterRestore();
+         retireQueueHead();
+-        if (live->out[Trace348::Attempts] >= Trace348::MaxFlips)
++        if (!live->canDraw(mach_absolute_time()))
+             IOLockWakeup(fLock, &fZornLiveScanout348, false);
+         if (!wrotePixels) recorded = nullptr;
+     } else if (live) {
+         if (deferLiveSwap(drawn)) return retryAfterRestore();
+         retireQueueHead();
+-        ++live->out[Trace348::NoPixels];
++        if (live->sampleAttempt) ++live->out[Trace348::NoPixels];
+     }
+     fZornRuntimeCopied341 = wrotePixels ? drawn : 0;
+ #endif
+@@ -2660,8 +2681,7 @@
+     // completion. Preserve the software pacing used by ordinary GOP writes.
+     if (IOLockTryLock(fLock)) {
+         const auto *session = fZornLiveScanout348;
+-        const bool panelPaces = session && mach_absolute_time() < session->deadline &&
+-            !session->buffers.uncertain() && session->out[Trace348::Attempts] < Trace348::MaxFlips;
++        const bool panelPaces = session && session->canDraw(mach_absolute_time());
+         IOLockUnlock(fLock);
+         if (panelPaces) {
+             // The next ordinary frame establishes a new software phase.
+--- a/ZornGopLiveSession348.h
++++ b/ZornGopLiveSession348.h
+@@ -4,6 +4,7 @@
+ #include "ZornScanoutFlipOwnership348.h"
+ #include "ZornScanoutTrace348.h"
+ #include "ZornScanoutPhase349.h"
++#include "ZornSustainedScanout400.h"
+ 
+ namespace ZornGopLiveSession348 {
+ namespace T = ZornScanoutTrace348;
+@@ -51,7 +52,19 @@
+                      uint32_t &guard, void (*notice)(void *), void *noticeContext);
+     void (*restore)(Session &, uint8_t *original);
+     uint8_t *back = nullptr;
+-    uint64_t deadline = 0, deadlineUs = 0;
++    uint64_t deadline = 0, deadlineUs = 0, traceDeadline = 0;
++    ZornSustainedScanout400::Summary sustained{};
++    bool sampleAttempt = false;
++
++    bool canDraw(uint64_t now) const
++    {
++        return sustained.canAttempt(now, deadline) && !buffers.uncertain();
++    }
++
++    bool canSample(uint64_t now) const
++    {
++        return out[T::Attempts] < T::MaxFlips && now < traceDeadline;
++    }
+     ZornScanoutFlipOwnership348::Ownership buffers{};
+ 
+     uint8_t *visible(uint8_t *original) const
+--- a/ZornUiSceneService269.cpp
++++ b/ZornUiSceneService269.cpp
+@@ -340,7 +340,8 @@
+     }
+ 
+     uint64_t reserve = 0;
+-    nanoseconds_to_absolutetime(uint64_t(7000000) * 1000, &reserve);
++    nanoseconds_to_absolutetime(uint64_t(ZornSustainedScanout400::WatchReserveUs +
++        ZornSustainedScanout400::DurationUs) * 1000, &reserve);
+     out[R::Status] = R::ProducerDeadline;
+     bool live = false;
+     while (out[R::ReadyChecks] < 350) {
+@@ -465,22 +466,26 @@
+         [](Live::Session &s, uint32_t swap, uint32_t target, uint64_t queued, uint64_t ready,
+            uint32_t &guard, D::PendingFlushNotice notice, void *noticeContext) {
+             auto &p = static_cast<Context *>(s.context)->port;
+-            const uint32_t seq = ++s.out[R::Attempts];
++            const uint32_t seq = ++s.sustained.attempts;
++            if (s.sampleAttempt) ++s.out[R::Attempts];
+             uint32_t result[D::Words]{};
+             D::IdleWait prior;
+             const bool transferred = ZornScanoutLive348::present(p, s.buffers, seq, swap, target, queued, ready,
+                 result, s.deadlineUs, &guard, &prior, liveMode, notice, noticeContext);
+-            if (prior.attempted) {
++            if (s.sampleAttempt && prior.attempted) {
+                 namespace A = ZornScanoutPhase349;
+                 ++s.phase[A::PriorDsiWaitAttempts];
+                 s.phase[A::PriorDsiWaitIdle] += prior.idle;
+                 if (prior.elapsedUs > s.phase[A::PriorDsiWaitMaxUs]) s.phase[A::PriorDsiWaitMaxUs] = prior.elapsedUs;
+             }
+-            s.out[R::LastTransfer] = result[D::Status];
++            s.sustained.lastTransfer = result[D::Status];
++            if (s.sampleAttempt) s.out[R::LastTransfer] = result[D::Status];
+             if (transferred) {
+-                Live::record(s.out, s.buffers.shown());
++                s.sustained.noteCompletion(uint32_t(s.buffers.shown().completed));
++                if (s.sampleAttempt) Live::record(s.out, s.buffers.shown());
+             } else if (!s.buffers.uncertain()) {
+-                ++s.out[R::Refused];
++                ++s.sustained.refused;
++                if (s.sampleAttempt) ++s.out[R::Refused];
+             }
+             return transferred;
+         },
+--- a/ZornUfsOwner26.cpp
++++ b/ZornUfsOwner26.cpp
+@@ -1018,6 +1018,8 @@
+ #include "ZornKnownTask266.h"
+ #include "ZornEarlyDsiTiming381.h"
+ #include "ZornQueueAdmission397.h"
++#include "ZornSustainedScanout400.h"
++extern "C" bool zorn26_sustained_scanout_snapshot400(ZornSustainedScanout400::Summary &);
+ extern "C" bool zorn26_queue_admission_snapshot397(ZornQueueAdmission397::Trace &);
+ extern "C" bool zorn26_early_dsi_snapshot381(uint32_t (&)[ZornEarlyDsiTiming381::Words]);
+ extern "C" void zorn26_touch_smmu_report363(uint32_t *);
+@@ -1143,6 +1145,16 @@
+             char summary[Queue::MaxBytes + 1];
+             size = Queue::append(line, cap, size, summary, Queue::format(summary, queue, zorn26_base64_encode));
+         }
++    }
++    ZornSustainedScanout400::Summary sustained{};
++    if (size && zorn26_sustained_scanout_snapshot400(sustained)) {
++        char summary[100];
++        const int n = snprintf(summary, sizeof(summary), ",ls400=%x/%x/%x/%x/%x/%x/%x/%x/%x/%x",
++            sustained.startUs, sustained.stopUs, sustained.firstDoneUs, sustained.lastDoneUs,
++            sustained.attempts, sustained.completed, sustained.refused, sustained.lastTransfer,
++            sustained.result, sustained.retain);
++        if (n > 0 && unsigned(n) < sizeof(summary))
++            size = ZornQueueAdmission397::append(line, cap, size, summary, unsigned(n));
+     }
+     if(size){p->emittedPoint=point;zornCallbackEmitted222=callbackPoint;}
+     return size;
+--- a/arc-runtime/ZornDisplayRegisterResources324.inc
++++ b/arc-runtime/ZornDisplayRegisterResources324.inc
+@@ -209,7 +209,8 @@
+     zorn26_observe_scanout_alias345(state.platform, displayScanoutWords345);
+     const auto &held = displayHeldTimingWords335;
+     if (held[H::GopAddress] == 0xfc400000 && held[H::GopStride] == 5760) {
+-        clock_interval_to_deadline(R::OwnerWindowMs, NSEC_PER_MSEC, &displayRuntimeDeadline341);
++        clock_interval_to_deadline(R::OwnerWindowMs + ZornSustainedScanout400::OwnerExtensionMs,
++                                   NSEC_PER_MSEC, &displayRuntimeDeadline341);
+         retain();
+         const auto scheduled = ZornTouchStartThread26([](void *context, wait_result_t) {
+             auto *owner = static_cast<ZornGen7DarwinBoardOwner *>(context);
+--- a/ZornGen7DarwinBoardOwner.cpp
++++ b/ZornGen7DarwinBoardOwner.cpp
+@@ -55,6 +55,7 @@
+ #include "ZornRuntimeDisplayCadence344.h"
+ #include "ZornScanoutHandoff345.h"
+ #include "ZornScanoutTrace348.h"
++#include "ZornSustainedScanout400.h"
+ #include "ZornScanoutPhase349.h"
+ #include "ZornEarlyDsiTiming381.h"
+ #include "touch-source313/ZornTouchThread26.h"
+@@ -97,15 +98,31 @@
+ }
+ 
+ extern "C" void zorn26_capture_held_dpu335(IOService *, uint32_t (&)[ZornDisplayHeldTiming335::Words]);
++extern "C" bool zorn26_sustained_scanout_snapshot400(ZornSustainedScanout400::Summary &);
++
++static bool zorn26_legacy_trace_complete400()
++{
++    ZornSustainedScanout400::Summary sustained{};
++    // K80FT370 relates completed frame parity to restoration. A sampled
++    // prefix cannot describe an unsampled set of later ownership changes.
++    return !zorn26_sustained_scanout_snapshot400(sustained) ||
++        sustained.attempts == displayLiveTrace348[ZornScanoutTrace348::Attempts];
++}
++
+ extern "C" void zorn26_display_live_trace348(uint32_t *out)
+ {
+     if (__atomic_load_n(&displayLeasePhase325, __ATOMIC_ACQUIRE) != 2) return;
++    if (!zorn26_legacy_trace_complete400()) return;
+     for (unsigned i = 0; i < ZornScanoutTrace348::Words; ++i) out[i] = displayLiveTrace348[i];
+ }
+ extern "C" uint32_t zorn26_live_scanout_period381();
+ extern "C" bool zorn26_early_dsi_snapshot381(uint32_t (&out)[ZornEarlyDsiTiming381::Words])
+ {
+     if (__atomic_load_n(&displayLeasePhase325, __ATOMIC_ACQUIRE) != 2) return false;
++    ZornSustainedScanout400::Summary sustained{};
++    if (zorn26_sustained_scanout_snapshot400(sustained) &&
++        sustained.result == ZornScanoutTrace348::TransferUncertain &&
++        sustained.attempts != displayLiveTrace348[ZornScanoutTrace348::Attempts]) return false;
+     return ZornEarlyDsiTiming381::snapshot(out, zorn26_live_scanout_period381(),
+                                           displayLiveTrace348, displayLivePhase349);
+ }
+@@ -113,6 +130,7 @@
+ extern "C" void zorn26_display_live_phase349(uint32_t *out)
+ {
+     if (__atomic_load_n(&displayLeasePhase325, __ATOMIC_ACQUIRE) != 2) return;
++    if (!zorn26_legacy_trace_complete400()) return;
+     for (unsigned i = 0; i < ZornScanoutPhase349::Words; ++i) out[i] = displayLivePhase349[i];
+ }
+ extern "C" void zorn26_scanout_reservation_snapshot345(uint32_t *out)
+--- /dev/null
++++ b/ZornSustainedScanout400.h
+@@ -0,0 +1,28 @@
++// SPDX-License-Identifier: BSD-2-Clause-Patent
++#pragma once
++
++#include <stdint.h>
++
++namespace ZornSustainedScanout400 {
++constexpr uint32_t DurationUs = 12000000;
++constexpr uint32_t MaxAttempts = 1536;
++constexpr uint32_t WatchReserveUs = 7000000;
++constexpr uint32_t OwnerExtensionMs = DurationUs / 1000;
++struct Summary {
++    uint32_t startUs = 0, stopUs = 0, firstDoneUs = 0, lastDoneUs = 0;
++    uint32_t attempts = 0, completed = 0, refused = 0, lastTransfer = 0;
++    uint32_t result = 0, retain = 0;
++
++    bool canAttempt(uint64_t now, uint64_t deadline) const
++    {
++        return attempts < MaxAttempts && now < deadline;
++    }
++
++    void noteCompletion(uint32_t done)
++    {
++        if (!completed) firstDoneUs = done;
++        lastDoneUs = done;
++        ++completed;
++    }
++};
++}

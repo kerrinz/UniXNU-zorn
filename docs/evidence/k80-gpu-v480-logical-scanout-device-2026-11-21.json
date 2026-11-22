@@ -1,0 +1,69 @@
+{
+  "boot_tag": "50d10323be2244afac8cd5a801ec6468",
+  "boot_sha256": "d811bb213f08b6c0739fc58322f15e9e45210ae149da0d3c0dad027388a2903d",
+  "recovery": {
+    "identities": {
+      "before": {
+        "family": "TWRP",
+        "properties": {
+          "ro.orangefox.boot": "",
+          "ro.twrp.boot": "1",
+          "ro.twrp.version": "3.7.1_16-POCO_F7_Pro-By_Mr3333_droid"
+        },
+        "identity_scope": "property identity only;not hardware or storage authority"
+      },
+      "after": {
+        "family": "TWRP",
+        "properties": {
+          "ro.orangefox.boot": "",
+          "ro.twrp.boot": "1",
+          "ro.twrp.version": "3.7.1_16-POCO_F7_Pro-By_Mr3333_droid"
+        },
+        "identity_scope": "property identity only;not hardware or storage authority"
+      }
+    },
+    "duration_seconds": 189.88881054200465,
+    "protected_pairs": 7,
+    "adb_server_port": 5037,
+    "protected_GPT_and_root_manifest": true,
+    "BCB_before_boot_checked": true
+  },
+  "run": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v480-logical-scanout-50d10323be2244afac8cd5a801ec6468/observation-v480-local-listener/trial/run.json",
+    "bytes": 1670,
+    "sha256": "6ec038a2da45a3e17a0241e508c1213964d21ebcf6487e2a0d948299749b3ff3"
+  },
+  "serial_receipt": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v480-logical-scanout-50d10323be2244afac8cd5a801ec6468/observation-v480-local-listener/trial/serial-receipt.json",
+    "bytes": 121,
+    "sha256": "e57a0d14a33340788c5eb348fbc47133cb6a203ca6543f4765b2e839ad95fce5"
+  },
+  "cdc_raw": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v480-logical-scanout-50d10323be2244afac8cd5a801ec6468/observation-v480-local-listener/trial/cdc.raw",
+    "bytes": 174518,
+    "sha256": "b23cd4fdba1979bdc978ba666aaf57688882490573c075dfc8be56399f85afee"
+  },
+  "sole_claim": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v480-logical-scanout-50d10323be2244afac8cd5a801ec6468/observation-v480-local-listener/trial/one-shot.claim.json",
+    "bytes": 265,
+    "sha256": "0b981082c5caf3f10b537b3df93fd5eab42c64c6cedac2494ec2e597caa924b5"
+  },
+  "candidate": {
+    "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/docs/evidence/k80-gpu-v480-logical-scanout-offline-2026-11-21.json",
+    "bytes": 11109,
+    "sha256": "ba956a3b5d1006aa93d625f7331968766c827171ecdb2f5e207e358a8bb1b784"
+  },
+  "physical_screen_fps_measured": false,
+  "qseed_register_round_trip": {
+    "state": "unavailable",
+    "copies": 0
+  },
+  "version": 480,
+  "status": "kernel-panic-before-confirmed-logical-scanout",
+  "boot_attempts": 1,
+  "panic": "panic(cpu 3 caller 0xfffffff0080cab48): Unaligned kernel data abort. at pc 0xfffffff008146f04, lr 0x1ea2faf007e0a2b4 (saved state: 0xfffffff25ecbb220)",
+  "esr": "0x0000000096000061",
+  "fault_address": "0xfffffffbd2e81174",
+  "unscaled_iosurface_to_scanout_memcpy_requires_source_review": true,
+  "ordinary_qseed_and_physical_fps_hardware_qualified": false
+}

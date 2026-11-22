@@ -1,0 +1,173 @@
+--- a/ZornUiSceneService269.cpp
++++ b/ZornUiSceneService269.cpp
+@@ -8,4 +8,5 @@
+ #include "ZornPresentTrace245.h"
+ #include "ZornVigMediaGeometry.h"
++#include "ZornQseedRoundTrip.h"
+ #include "ZornScreenProbeState448.inc"
+ #include <sys/proc_private.h>
+@@ -115,4 +116,26 @@
+             storeWord(index, at, value);
+     }
++    bool writeDpuForScale(uint32_t offset, uint32_t value)
++    {
++        constexpr uint32_t pageBase = 0x4000, pageBytes = 0x4000;
++        const uint32_t withinPipe = offset & 0x1fff;
++        if (!bufferSwitch_ || !manual_ || offset < 0x5000 || offset >= 0x8000 ||
++            !(offset & 0x1000)) return false;
++        switch (withinPipe - 0x1000) {
++        case 0x00: case 0x08:
++        case 0x100: case 0x104: case 0x108:
++        case 0x110: case 0x114: case 0x118:
++        case 0x120: case 0x124: case 0x128:
++        case 0xa04: case 0xa10: case 0xa14: case 0xa18: case 0xa1c: case 0xa20:
++        case 0xa40: case 0xa44: case 0xa48: case 0xa90: case 0xa94: case 0xa98: case 0xa9c:
++            break;
++        default: return false;
++        }
++        uint32_t observed = 0;
++        const auto at = offset - pageBase;
++        return read(kVigSourcePage, {ZornDpuHandoff321::Mdp + pageBase, pageBytes}, at, observed) &&
++            storeWord(kVigSourcePage, at, value);
++    }
++
+     bool readDsi(uint32_t offset, uint32_t &value)
+     {
+@@ -281,4 +304,17 @@
+ }
+ 
++namespace {
++uint32_t qseedRoundTrip476[ZornQseedRoundTrip::Words]{};
++uint32_t qseedRoundTripPublished476 = 0;
++constexpr uint32_t QseedDwellMs476 = 750;
++}
++
++extern "C" bool zorn26_qseed_snapshot476(uint32_t (&out)[ZornQseedRoundTrip::Words])
++{
++    if (!__atomic_load_n(&qseedRoundTripPublished476, __ATOMIC_ACQUIRE)) return false;
++    memcpy(out, qseedRoundTrip476, sizeof(out));
++    return true;
++}
++
+ extern "C" bool zorn26_vig_geometry_snapshot475(uint32_t (&out)[ZornVigMediaGeometry::Words])
+ {
+@@ -428,5 +464,5 @@
+         ZornSustainedScanout400::DurationUs;
+     uint64_t reserve = 0;
+-    nanoseconds_to_absolutetime(operationUs * 1000, &reserve);
++    nanoseconds_to_absolutetime((operationUs + 2000000) * 1000, &reserve);
+     out[R::Status] = R::ProducerDeadline;
+     uint32_t firstCopy = 0, readyCopy = 0;
+@@ -472,5 +508,13 @@
+         }
+         bool readMdp(uint32_t off, uint32_t &value) { return mmio.readDpu(off, value); }
+-        bool writeMdp(uint32_t off, uint32_t value) { return lease() && mmio.writeDpuForFlip(off, value); }
++        bool (*programScale)(void *) = nullptr;
++        void *scaleContext = nullptr;
++        bool writeScale(uint32_t off, uint32_t value) { return lease() && mmio.writeDpuForScale(off, value); }
++        bool writeMdp(uint32_t off, uint32_t value) {
++            if (!lease()) return false;
++            if (off == ZornDpuCommandTransfer339::Vig0Source && programScale && !programScale(scaleContext))
++                return false;
++            return mmio.writeDpuForFlip(off, value);
++        }
+         bool readIntf(uint32_t off, uint32_t &value) {
+             return mmio(ZornDisplayTiming318::Window::Interface, off, value);
+@@ -561,4 +605,15 @@
+                 return false;
+             }
++            namespace Q = ZornQseedRoundTrip;
++            namespace Scan = ZornQseedScanout;
++            uint32_t geometry[ZornVigMediaGeometry::Words]{};
++            geometry[0] = ZornVigMediaGeometry::sample([&] { return p.lease(); },
++                [&](uint32_t offset, uint32_t &value) { return p.readMdp(offset, value); }, geometry);
++            Scan::Configuration scaled{};
++            if (!Scan::build(geometry, c.mapping->getLength(), scaled)) {
++                qseedRoundTrip476[Q::Status] = Q::SnapshotUnavailable;
++                __atomic_store_n(&qseedRoundTripPublished476, 1u, __ATOMIC_RELEASE);
++                return false;
++            }
+             screenDisplayStage449(ZornScreenDisplayWindowAdmitted449);
+             const auto entry = P::change(p, P::Inherited, liveConfig, true);
+@@ -570,4 +625,48 @@
+             }
+             s.back = reinterpret_cast<uint8_t *>(c.mapping->getVirtualAddress());
++            // A small set of distinctive regions in the logical source checks
++            // orientation, the seam, and whether the full height is scaled.
++            auto *pixels = reinterpret_cast<volatile uint32_t *>(s.back);
++            for (uint32_t y = 0; y != Scan::SourceHeight; ++y) {
++                const uint32_t row = y * ZORN_SCANOUT_WIDTH;
++                for (uint32_t x = 0; x != Scan::SourceWidth; ++x) {
++                    const uint32_t upper = x < 562 ? 0xffff381cu : 0xff2080f0u;
++                    const uint32_t lower = x < 562 ? 0xff109040u : 0xffffc020u;
++                    pixels[row + x] = (x >= 556 && x < 569) || (y >= 1212 && y < 1224)
++                        ? 0xffffffffu : y < 1218 ? upper : lower;
++                }
++            }
++            __asm__ volatile("dsb sy" ::: "memory");
++            uint64_t ownerNs = 0;
++            absolutetime_to_nanoseconds(c.ownerDeadline, &ownerNs);
++            const auto stop = ownerNs / 1000 - operationUs;
++            Q::run(p, scaled,
++                [&](uint32_t target, const auto &configure, uint32_t &status, uint32_t &duration) {
++                    struct Bridge { decltype(configure) operation; } bridge{configure};
++                    p.scaleContext = &bridge;
++                    p.programScale = [](void *context) { return static_cast<Bridge *>(context)->operation(); };
++                    C::Timing timing{};
++                    uint32_t packet[C::Words]{};
++                    const auto current = target == ZORN_SCANOUT_BACK ? ZORN_SCANOUT_FRONT : ZORN_SCANOUT_BACK;
++                    C::run(p, current, ZORN_SCANOUT_STRIDE, packet, {target, liveConfig, stop, &timing});
++                    p.programScale = nullptr;
++                    p.scaleContext = nullptr;
++                    status = packet[C::Status];
++                    duration = uint32_t(timing.completed ? timing.completed - timing.programmed : 0);
++                    return status == C::TransferObserved && !packet[C::Retain] && packet[C::FrameDelta] == 1;
++                }, [] { IOSleep(QseedDwellMs476); }, qseedRoundTrip476);
++            __atomic_store_n(&qseedRoundTripPublished476, 1u, __ATOMIC_RELEASE);
++            if (qseedRoundTrip476[Q::Retain]) {
++                s.out[R::Status] = R::TransferUncertain;
++                s.out[R::Retain] = 1;
++                return false;
++            }
++            if (qseedRoundTrip476[Q::Status] != Q::Restored) {
++                const auto restored = P::change(p, liveConfig, P::Inherited, true);
++                s.out[R::RestorePhase] = uint32_t(restored.state);
++                s.out[R::Retain] = restored.state != P::State::Applied;
++                s.out[R::Status] = s.out[R::Retain] ? R::RestoreUncertain : R::EntryRefused;
++                return false;
++            }
+             return true;
+         },
+--- a/ZornUfsOwner26.cpp
++++ b/ZornUfsOwner26.cpp
+@@ -1150,4 +1150,6 @@
+ #include "ZornScreenProbeLaunch448.h"
+ #include "ZornVigMediaGeometry.h"
++#include "ZornQseedRoundTrip.h"
++extern "C" bool zorn26_qseed_snapshot476(uint32_t (&)[ZornQseedRoundTrip::Words]);
+ extern "C" bool zorn26_vig_geometry_snapshot475(uint32_t (&)[ZornVigMediaGeometry::Words]);
+ extern "C" uint32_t zorn26_root_overlay_stage447();
+@@ -1290,4 +1292,13 @@
+             size = ZornQueueAdmission397::append(line, cap, size, summary, unsigned(n));
+     }
++    uint32_t qseed[ZornQseedRoundTrip::Words]{};
++    const bool qseedAvailable = zorn26_qseed_snapshot476(qseed);
++    if (qseedAvailable) {
++        char payload[64];
++        const int count = snprintf(payload, sizeof(payload), ",qs476=%x/%x/%x/%x/%x/%x",
++            qseed[0], qseed[1], qseed[2], qseed[3], qseed[4], qseed[5]);
++        if (count > 0 && unsigned(count) < sizeof(payload))
++            size = ZornQueueAdmission397::append(line, cap, size, payload, unsigned(count));
++    }
+     static uint32_t journalCursor248=0;
+     uint32_t touch[7]{};
+@@ -1296,5 +1307,8 @@
+     uint32_t display[Display::Words]{};
+     char displaySummary[Display::MaxBytes + 1];
+-    const unsigned displayBytes = zorn26_early_dsi_snapshot381(display) ?
++    // The QSEED transaction precedes the legacy reporting window. An abort
++    // here cannot be encoded as a started legacy transfer.
++    const bool legacyWindow = !qseedAvailable || qseed[ZornQseedRoundTrip::Status] == ZornQseedRoundTrip::Restored;
++    const unsigned displayBytes = legacyWindow && zorn26_early_dsi_snapshot381(display) ?
+         Display::format(displaySummary, display, zorn26_base64_encode) : 0;
+     char touchSummary[72];

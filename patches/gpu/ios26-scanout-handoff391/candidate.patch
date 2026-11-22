@@ -1,0 +1,192 @@
+--- a/MiniIOMobileFramebuffer.cpp
++++ b/MiniIOMobileFramebuffer.cpp
+@@ -429,6 +429,7 @@
+     ZornGopLiveSession348::Session *fZornLiveScanout348 = nullptr; // Guarded by fLock.
+     ZornGopWriterReservation350::Reservation fZornWriterRequest350;
+     void lockForPresent350();
++    bool deferLiveSwap(uint64_t now);
+     uint8_t *visiblePixels348();
+     void captureSerialFrame310();
+ #endif
+@@ -515,7 +516,7 @@
+ 	IOReturn present(const uint8_t * swap);
+ 	bool show(const uint8_t *swap, MiniIOSurface **surfaces, const ZornSwapPhases349 *phase = nullptr
+ #if defined(ZORN_IOS26)
+-	    , ZornGen7PresentLease26 *gpuReadLease = nullptr
++	    , ZornGen7PresentLease26 *gpuReadLease = nullptr, bool *deferred = nullptr
+ #endif
+ 	);
+ 	void presenter(void);
+@@ -668,6 +669,19 @@
+ namespace Live348 = ZornGopLiveSession348;
+ namespace Trace348 = Live348::T;
+ 
++// Caller holds fLock. Wake the owner and keep the queued swap until the
++// display path has been restored. An uncertain session follows the existing
++// terminal path instead of waiting for a restoration that cannot proceed.
++bool IOMobileFramebuffer::deferLiveSwap(uint64_t now)
++{
++    auto *live = fZornLiveScanout348;
++    if (!live || live->buffers.uncertain()) return false;
++    if (live->out[Trace348::Attempts] < Trace348::MaxFlips && now < live->deadline)
++        return false;
++    IOLockWakeup(fLock, &fZornLiveScanout348, false);
++    return true;
++}
++
+ uint8_t *IOMobileFramebuffer::visiblePixels348()
+ {
+     return fZornLiveScanout348 ? fZornLiveScanout348->visible(fBase) : fBase;
+@@ -702,9 +716,12 @@
+         s.out[Trace348::StopUs] = uint32_t(s.deadlineUs);
+         s.out[Trace348::Status] = Trace348::Active;
+         fb->fZornLiveScanout348 = &s;
+-        while (!s.buffers.uncertain() && mach_absolute_time() < s.deadline) {
++        while (!s.buffers.uncertain() && s.out[Trace348::Attempts] < Trace348::MaxFlips &&
++               mach_absolute_time() < s.deadline) {
+             IOLockSleepDeadline(fb->fLock, &fb->fZornLiveScanout348, s.deadline, THREAD_UNINT);
+         }
++        if (s.out[Trace348::Attempts] >= Trace348::MaxFlips)
++            s.out[Trace348::CapReached] = 1;
+         fb->fZornLiveScanout348 = nullptr;
+         if (s.buffers.uncertain()) {
+             s.out[Trace348::Status] = Trace348::TransferUncertain;
+@@ -1868,6 +1885,7 @@
+         bool terminal = false;
+         bool copied278 = false;
+         bool stopped339 = false;
++        bool deferred = false;
+         // Sample before entering the lease so a concurrent retirement between
+         // the readiness refusal and wait arming cannot be lost.
+         const uint64_t progressEpoch = zorn_gen7_present_progress_epoch384();
+@@ -1878,7 +1896,11 @@
+                 // Try once under the issuer. A blocked writer must not run
+                 // IOSurface cache operations or consume the queued frame.
+                 if (!IOLockTryLock(fLock)) return false;
+-                if (!fZornWriterRequest350.writerShouldYield(mach_absolute_time())) return true;
++                const auto now = mach_absolute_time();
++                if (!fZornWriterRequest350.writerShouldYield(now)) {
++                    deferred = deferLiveSwap(now);
++                    if (!deferred) return true;
++                }
+                 IOLockUnlock(fLock);
+                 return false;
+             },
+@@ -1888,12 +1910,13 @@
+             [](uint32_t sid) { return zorn_surface_fence246(sid); },
+             []() { return __atomic_load_n(&houji26Presents, __ATOMIC_ACQUIRE); },
+             [&](ZornGen7PresentLease26 *gpuReadLease) {
+-                stopped339 = !show(swap, surfaces, &phase349, gpuReadLease);
++                stopped339 = !show(swap, surfaces, &phase349, gpuReadLease, &deferred);
+             }, &phase349);
+-        completed = outcome298.completed && !stopped339;
++        completed = outcome298.completed && !stopped339 && !deferred;
+         terminal = outcome298.terminal || stopped339;
+         copied278 = outcome298.copied;
+-        if (outcome298.readable && !stopped339) {
++        if (deferred) paced = false; // Restore regular software pacing on the next attempt.
++        if (outcome298.readable && !stopped339 && !deferred) {
+             zornPresentTrace245.publish(outcome298.record);
+             zornKnownPresent247.complete(outcome298.record);
+             if (outcome298.copied || fZornEpochOpen343) {
+@@ -2026,7 +2049,7 @@
+ bool
+ IOMobileFramebuffer::show(const uint8_t *swap, MiniIOSurface **surfaces, const ZornSwapPhases349 *phase __unused
+ #if defined(ZORN_IOS26)
+-    , ZornGen7PresentLease26 *gpuReadLease
++    , ZornGen7PresentLease26 *gpuReadLease, bool *deferred
+ #endif
+ )
+ {
+@@ -2087,16 +2110,28 @@
+ 	began = paceSwap(began);
+ #endif
+ 	shown = began;
+-	/* its turn has come: the swap after it may be handed over */
+-	IOLockLock(fSwapLock);
+-	fSwapFirst = (fSwapFirst + 1) % SWAP_QUEUE;
+-	fSwapsWaiting--;
+-	IOLockWakeup(fSwapLock, &fSwapsWaiting, true);
+-	IOLockUnlock(fSwapLock);
++    const auto retireQueueHead = [&] {
++        IOLockLock(fSwapLock);
++        fSwapFirst = (fSwapFirst + 1) % SWAP_QUEUE;
++        fSwapsWaiting--;
++        IOLockWakeup(fSwapLock, &fSwapsWaiting, true);
++        IOLockUnlock(fSwapLock);
++    };
+ #if defined(ZORN_IOS26)
+     // GPU source protection enters with a nonblocking framebuffer lock.
+     if (!gpuReadLease) lockForPresent350();
++    const auto retryAfterRestore = [&] {
++        if (deferred) *deferred = true;
++        IOLockUnlock(fLock);
++        return true;
++    };
++    if (deferLiveSwap(mach_absolute_time())) return retryAfterRestore();
++    auto *live = fZornLiveScanout348;
++    // Ordinary drawing retains the immediate queue handoff. With live
++    // scanout, the queue head stays pinned through the bounded transfer.
++    if (!live) retireQueueHead();
+ #else
++    retireQueueHead();
+     IOLockLock(fLock);
+ #endif
+     uint8_t *target = fBase;
+@@ -2105,16 +2140,10 @@
+         IOLockUnlock(fLock);
+         return false;
+     }
+-    auto *live = fZornLiveScanout348;
+     const uint64_t drawStarted = live ? mach_absolute_time() : 0;
+     uint32_t targetAddress = 0;
+     const uint8_t *previousPixels = nullptr;
+     if (live) {
+-        if (mach_absolute_time() >= live->deadline || live->out[Trace348::Attempts] >= Trace348::MaxFlips) {
+-            if (mach_absolute_time() < live->deadline) live->out[Trace348::CapReached] = 1;
+-            IOLockUnlock(fLock);
+-            return true; // Window closed; do not modify the live scanout.
+-        }
+         targetAddress = live->buffers.writableAddress();
+         if (!targetAddress) {
+             live->buffers.markUncertain();
+@@ -2262,11 +2291,7 @@
+     if (live && wrotePixels) {
+         // Both drawRows helpers and this CPU have finished stores. Transfer
+         // uses the real DSI completion while this lock excludes all writers.
+-        if (drawn >= live->deadline) {
+-            // The writer finished after the fixed observation window.
+-            IOLockUnlock(fLock);
+-            return true;
+-        }
++        if (deferLiveSwap(drawn)) return retryAfterRestore();
+         const unsigned index = live->out[Trace348::Attempts];
+         const unsigned completion = live->out[Trace348::Completed];
+         const uint32_t swapId = swapWord(swap, SWAP_ID);
+@@ -2275,10 +2300,7 @@
+         // The signature samples visible RGB only, and adds no framebuffer stores.
+         const uint32_t visibleRgb = RuntimeFrame341::signature(previousPixels, fRowBytes);
+         const uint32_t readyRgb = RuntimeFrame341::signature(target, fRowBytes);
+-        if (mach_absolute_time() >= live->deadline) {
+-            IOLockUnlock(fLock);
+-            return true;
+-        }
++        if (deferLiveSwap(mach_absolute_time())) return retryAfterRestore();
+         uint32_t guard = 0;
+         wrotePixels = live->transfer(*live, swapId, targetAddress,
+             phase ? zornDisplayUptimeUs348(phase->queued) : 0, zornDisplayUptimeUs348(drawn), guard);
+@@ -2293,8 +2315,14 @@
+             IOLockUnlock(fLock);
+             return false;
+         }
++        if (!wrotePixels && deferLiveSwap(mach_absolute_time())) return retryAfterRestore();
++        retireQueueHead();
++        if (live->out[Trace348::Attempts] >= Trace348::MaxFlips)
++            IOLockWakeup(fLock, &fZornLiveScanout348, false);
+         if (!wrotePixels) recorded = nullptr;
+     } else if (live) {
++        if (deferLiveSwap(drawn)) return retryAfterRestore();
++        retireQueueHead();
+         ++live->out[Trace348::NoPixels];
+     }
+     fZornRuntimeCopied341 = wrotePixels ? drawn : 0;

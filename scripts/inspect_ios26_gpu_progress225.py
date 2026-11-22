@@ -32,7 +32,7 @@ def inspect_progress(data, tag, program_tag):
     result = inspect_base(b''.join(stripped), tag, program_tag)
     prior = identity = None
     for frame, trace in zip(result['frames'], traces):
-        app = frame['application']
+        app = frame['application'] or {}
         current = (app.get('native') or {}).get('unique'), len(app.get('sessions') or [])
         if trace['sequence'] and (not current[0] or not current[1]):
             raise ValueError('native return225 lacks bound native session')

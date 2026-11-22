@@ -1,0 +1,155 @@
+--- a/ScreenProbe.mm
++++ b/ScreenProbe.mm
+@@ -2,6 +2,9 @@
+ #import <QuartzCore/CAMetalLayer.h>
+ #import <UIKit/UIKit.h>
+ #include <atomic>
++#include <cerrno>
++#include <sys/sysctl.h>
++#include "ZornScreenProbeSync401.h"
+ #include <cstdio>
+ #include <memory>
+ #include <stdlib.h>
+@@ -23,6 +26,10 @@
+ - (void)start;
+ - (void)stop:(const char *)reason;
+ - (void)stopIfFinished;
++- (void)beginWindow:(CFTimeInterval)start;
++#if SCREEN_PROBE_ALIGN_K80
++- (void)waitForK80Window;
++#endif
+ @end
+ 
+ @implementation ScreenProbeView {
+@@ -36,6 +43,10 @@
+     uint32_t _runTag;
+     unsigned _nextFrame, _tick, _skipped;
+     BOOL _started;
++#if SCREEN_PROBE_ALIGN_K80
++    BOOL _waitingForK80;
++    CFTimeInterval _waitDeadline;
++#endif
+ }
+ 
+ + (Class)layerClass { return CAMetalLayer.class; }
+@@ -69,7 +80,54 @@
+     _ledger = std::make_shared<FrameLedger>();
+     _nextFrame = 1;
+     _runTag = arc4random_uniform(ScreenProbe::RunTagLimit - 1) + 1;
+-    _startedAt = CACurrentMediaTime();
++#if SCREEN_PROBE_ALIGN_K80
++    _waitingForK80 = YES;
++    _waitDeadline = CACurrentMediaTime() + 90;
++    [self waitForK80Window];
++#else
++    [self beginWindow:CACurrentMediaTime()];
++#endif
++}
++
++#if SCREEN_PROBE_ALIGN_K80
++- (void)waitForK80Window
++{
++    if (!_waitingForK80) return;
++    namespace Sync = ZornScreenProbeSync401;
++    Sync::Plan plan{};
++    size_t bytes = sizeof(plan);
++    const int result = sysctlbyname(Sync::Sysctl, &plan, &bytes, nullptr, 0);
++    const int raw = result ? errno : 0;
++    const auto now = CACurrentMediaTime();
++    const uint64_t nowUs = uint64_t(now * 1000000);
++    if (result == 0 && bytes == sizeof(plan) && Sync::valid(plan, nowUs)) {
++        _waitingForK80 = NO;
++        char boot[33]{};
++        constexpr char hex[] = "0123456789abcdef";
++        for (unsigned i = 0; i < sizeof(plan.bootTag); ++i) {
++            boot[2*i] = hex[plan.bootTag[i] >> 4];
++            boot[2*i+1] = hex[plan.bootTag[i] & 15];
++        }
++        fprintf(stderr, "ScreenProbeSync build=%s run=%08x boot=%s target_us=%llu\n",
++                SCREEN_PROBE_BUILD_ID, _runTag, boot, (unsigned long long)plan.plannedUs);
++        [self beginWindow:double(plan.plannedUs) / 1000000];
++        return;
++    }
++    if (result == 0 || raw != ENOENT || now >= _waitDeadline) {
++        _waitingForK80 = NO;
++        fprintf(stderr, "ScreenProbeSync unavailable build=%s run=%08x raw=%d\n",
++                SCREEN_PROBE_BUILD_ID, _runTag, raw);
++        return;
++    }
++    __weak ScreenProbeView *weakView = self;
++    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 10),
++                   dispatch_get_main_queue(), ^{ [weakView waitForK80Window]; });
++}
++#endif
++
++- (void)beginWindow:(CFTimeInterval)start
++{
++    _startedAt = start;
+     _link = [CADisplayLink displayLinkWithTarget:self selector:@selector(draw:)];
+     _link.preferredFrameRateRange = CAFrameRateRangeMake(30, 120, 120);
+     [_link addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
+@@ -77,12 +135,16 @@
+             SCREEN_PROBE_BUILD_ID, _runTag, _startedAt, _startedAt + Window::Warmup, _startedAt + Window::End,
+             _startedAt + Window::Deadline, ScreenProbe::Side);
+     __weak ScreenProbeView *weakView = self;
+-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, int64_t(Window::Deadline * NSEC_PER_SEC)),
++    const auto untilDeadline = _startedAt + Window::Deadline - CACurrentMediaTime();
++    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, int64_t(untilDeadline * NSEC_PER_SEC)),
+                    dispatch_get_main_queue(), ^{ [weakView stopIfFinished]; });
+ }
+ 
+ - (void)stop:(const char *)reason
+ {
++#if SCREEN_PROBE_ALIGN_K80
++    _waitingForK80 = NO;
++#endif
+     if (!_link) return;
+     [_link invalidate];
+     _link = nil;
+@@ -169,7 +231,7 @@
+     (void)link;
+     @autoreleasepool {
+         [self stopIfFinished];
+-        if (!_link) return;
++        if (!_link || CACurrentMediaTime() < _startedAt) return;
+         const auto phase = _window.phase(CACurrentMediaTime() - _startedAt, _ledger->endPresented.load());
+         if (phase == Phase::SubmitEnd) {
+             ++_endAttempts;
+--- a/build.py
++++ b/build.py
+@@ -29,7 +29,7 @@
+         'CFBundleIdentifier': 'org.unixnu.screen-probe',
+         'CFBundlePackageType': 'APPL',
+         'CFBundleShortVersionString': '1.2',
+-        'CFBundleVersion': '3',
++        'CFBundleVersion': '4',
+         'UIRequiredDeviceCapabilities': ['metal'],
+         'UIDeviceFamily': [1, 2],
+         'UILaunchScreen': {},
+@@ -50,7 +50,7 @@
+     source_library = pin(args.metallib)
+     if source_library['sha256'] != SHADER:
+         parser.error('The shader differs from the recorded v193 build')
+-    names = ('ScreenProbe.mm', 'ScreenProbeGeometry.h', 'ScreenProbeRender.h', 'ScreenProbeWindow.h', 'build.py')
++    names = ('ScreenProbe.mm', 'ScreenProbeGeometry.h', 'ScreenProbeRender.h', 'ScreenProbeWindow.h', 'ZornScreenProbeSync401.h', 'build.py')
+     sources = [pin(HERE / name) for name in names]
+     build_id = hashlib.sha256(bytes.fromhex(source_library['sha256']) +
+                               b''.join(bytes.fromhex(row['sha256']) for row in sources)).hexdigest()[:32]
+@@ -64,7 +64,7 @@
+     target = f'{args.arch}-apple-ios26.0'
+     command = [str(clang), '-target', target, '-isysroot', sdk, '-std=c++17', '-fobjc-arc',
+                '-Wall', '-Wextra', '-Werror', '-O2', '-Wl,-no_adhoc_codesign',
+-               f'-DSCREEN_PROBE_BUILD_ID="{build_id}"',
++               f'-DSCREEN_PROBE_BUILD_ID="{build_id}"', f'-DSCREEN_PROBE_ALIGN_K80={int(args.arch == "arm64e")}',
+                '-framework', 'Metal', '-framework', 'QuartzCore', '-framework', 'UIKit',
+                '-framework', 'CoreGraphics', '-framework', 'Foundation',
+                str(HERE / 'ScreenProbe.mm'), '-o', str(binary)]
+@@ -80,7 +80,7 @@
+                                             text=True).strip(),
+         'compile': command, 'metallib': bound, 'retained_metallib': source_library, 'executable': pin(binary),
+         'info_plist': pin(app / 'Info.plist'), 'signed': False, 'phone_access': False,
+-        'build_id': build_id, 'sources': sources,
++        'build_id': build_id, 'sources': sources, 'aligned_K80_schedule': args.arch == 'arm64e',
+     }
+     (args.out / 'build.json').write_text(json.dumps(receipt, indent=2) + '\n')
+     print(binary)

@@ -1,0 +1,15 @@
+--- a/ZornDpuAutoRefreshTransfer340.h
++++ b/ZornDpuAutoRefreshTransfer340.h
+@@ -109,7 +109,11 @@
+         if (frameAdvance == 1 && line >= initial && lastLine > line) {
+             const uint32_t advance = lastLine - initial;
+             if (advance < minAdvance) minAdvance = advance;
+-            if (++edges == 2) return {initial, minAdvance / 2};
++            if (++edges == 2) {
++                // Keep at least the last third of the shorter observed line
++                // advance free for TE jitter and the VIG/CTL stores.
++                return {initial, minAdvance * 2 / 3};
++            }
+         } else if (frameAdvance) {
+             edges = 0;
+             minAdvance = UINT32_MAX;

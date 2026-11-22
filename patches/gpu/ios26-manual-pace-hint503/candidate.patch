@@ -1,0 +1,87 @@
+--- a/MiniIOMobileFramebuffer.cpp
++++ b/MiniIOMobileFramebuffer.cpp
+@@ -444,6 +444,7 @@
+     uint64_t fZornRuntimeQueued341 = 0, fZornRuntimeCopied341 = 0;
+     bool fZornEpochOpen343 = false; // Actual GOP writer, guarded by fLock.
+     ZornGopLiveSession348::Session *fZornLiveScanout348 = nullptr; // Guarded by fLock.
++    uint64_t fZornManualPaceDeadline503 = 0; // Atomic pacing hint, never grants scanout access.
+     uint8_t *fZornScaledStage407 = nullptr; // Presenter-owned scratch, published under fLock.
+     ZornScaledStageTrace408::Summary fZornScaledStageTrace408; // Guarded by fLock.
+     ZornScaledStageTrace408::GapPending fZornGap470; // Presenter thread only.
+@@ -738,6 +739,7 @@
+     if (!live || live->buffers.uncertain()) return false;
+     if (live->canDraw(now))
+         return false;
++    __atomic_store_n(&fZornManualPaceDeadline503, 0, __ATOMIC_RELEASE);
+     IOLockWakeup(fLock, &fZornLiveScanout348, false);
+     return true;
+ }
+@@ -890,11 +892,13 @@
+         fb->fZornScaledStageTrace408.requested = input.requested;
+         fb->fZornScaledStageTrace408.capacity = fb->fZornScaledStage407 ? ZornScaledStageBytes407 : 0;
+         fb->fZornLiveScanout348 = &s;
++        __atomic_store_n(&fb->fZornManualPaceDeadline503, s.deadline, __ATOMIC_RELEASE);
+         while (s.canDraw(mach_absolute_time())) {
+             IOLockSleepDeadline(fb->fLock, &fb->fZornLiveScanout348, s.deadline, THREAD_UNINT);
+         }
+         if (s.out[Trace348::Attempts] >= Trace348::MaxFlips)
+             s.out[Trace348::CapReached] = 1;
++        __atomic_store_n(&fb->fZornManualPaceDeadline503, 0, __ATOMIC_RELEASE);
+         fb->fZornLiveScanout348 = nullptr;
+         // The writer lock excludes all row jobs after withdrawal. The
+         // controller never receives an address from the CPU scratch.
+@@ -2867,6 +2871,7 @@
+         if (!targetAddress) {
+             live->buffers.markUncertain();
+             __atomic_store_n(&zornGopTransferUncertain339, 1u, __ATOMIC_RELEASE);
++            __atomic_store_n(&fZornManualPaceDeadline503, 0, __ATOMIC_RELEASE);
+             IOLockWakeup(fLock, &fZornLiveScanout348, false);
+             IOLockUnlock(fLock);
+             return false;
+@@ -3123,14 +3128,17 @@
+         if (live->buffers.uncertain()) {
+             closeLiveSuccessor473();
+             __atomic_store_n(&zornGopTransferUncertain339, 1u, __ATOMIC_RELEASE);
++            __atomic_store_n(&fZornManualPaceDeadline503, 0, __ATOMIC_RELEASE);
+             IOLockWakeup(fLock, &fZornLiveScanout348, false);
+             IOLockUnlock(fLock);
+             return false;
+         }
+         if (!wrotePixels && deferLiveSwap(mach_absolute_time())) return retryAfterRestore();
+         retireQueueHead();
+-        if (!live->canDraw(mach_absolute_time()))
++        if (!live->canDraw(mach_absolute_time())) {
++            __atomic_store_n(&fZornManualPaceDeadline503, 0, __ATOMIC_RELEASE);
+             IOLockWakeup(fLock, &fZornLiveScanout348, false);
++        }
+         if (!wrotePixels) recorded = nullptr;
+     } else if (live) {
+         if (deferLiveSwap(drawn)) return retryAfterRestore();
+@@ -3259,18 +3267,15 @@
+ IOMobileFramebuffer::paceSwap(uint64_t began)
+ {
+ #if defined(ZORN_IOS26)
+-    // An admitted double-buffer session already waits for a fresh DSI
+-    // completion. Preserve the software pacing used by ordinary GOP writes.
+-    if (IOLockTryLock(fLock)) {
+-        const auto *session = fZornLiveScanout348;
+-        const bool panelPaces = session && session->canDraw(mach_absolute_time());
+-        IOLockUnlock(fLock);
+-        if (panelPaces) {
+-            // The next ordinary frame establishes a new software phase.
+-            fBeat = 0;
+-            fReady = began;
+-            return began;
+-        }
++    // Manual DSI completion supplies the pacing even while the writer lock
++    // is held. The hint carries no pointer to the borrowed session. Drawing
++    // and retirement still take the lock and validate the session again.
++    const auto manualDeadline = __atomic_load_n(&fZornManualPaceDeadline503, __ATOMIC_ACQUIRE);
++    if (began < manualDeadline) {
++        // The next ordinary frame establishes a new software phase.
++        fBeat = 0;
++        fReady = began;
++        return began;
+     }
+ #endif
+ 	if (gOnTheBeat && !fScan) {        /* (scanning out, the display's own refresh paces the frames) */

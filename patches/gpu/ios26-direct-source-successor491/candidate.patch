@@ -1,0 +1,15 @@
+--- a/MiniIOMobileFramebuffer.cpp
++++ b/MiniIOMobileFramebuffer.cpp
+@@ -3014,6 +3014,12 @@
+         // Both drawRows helpers and this CPU have finished stores. Transfer
+         // uses the real DSI completion while this lock excludes all writers.
+         if (deferLiveSwap(drawn)) return retryAfterRestore();
++        // The logical draw owns its pixels now, and the existing GPU read
++        // lease has been released unless the recorder still needs the source.
++        // Open the one successor slot while the completed image is inspected
++        // and the DSI transfer is armed. The head remains pinned to completion.
++        if (logical && gpuReadLease && !recorderReadsSource && !gpuReadLease->ready())
++            admitLiveSuccessor396();
+         const unsigned index = live->out[Trace348::Attempts];
+         const unsigned completion = live->out[Trace348::Completed];
+         const uint32_t swapId = swapWord(swap, SWAP_ID);

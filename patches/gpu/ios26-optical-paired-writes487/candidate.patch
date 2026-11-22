@@ -1,0 +1,60 @@
+--- a/ZornOpticalPresentMarkers486.h
++++ b/ZornOpticalPresentMarkers486.h
+@@ -34,24 +34,27 @@
+     return 1u | (data << 1) | (crc << 18); // white reference, 17 data bits, two check bits, black reference
+ }
+ 
++static_assert((X | Cell | Width | ZornLogicalScanout480::StridePixels) % 2 == 0);
++
+ struct Overlay {
+-    uint32_t saved[Bands][Height][Width]{};
++    uint64_t saved[Bands][Height][Width/2]{};
+     bool valid = false;
+ 
+     void draw(uint8_t *memory, uint32_t frameId, uint32_t tag)
+     {
+         constexpr auto pitch = ZornLogicalScanout480::StridePixels;
+-        auto *pixels = reinterpret_cast<volatile uint32_t *>(memory);
++        auto *pixels = reinterpret_cast<volatile uint64_t *>(memory);
+         for (unsigned band = 0; band < Bands; ++band) {
+             const auto cells = dataCells(frameId, tag, band);
+             for (unsigned y = 0; y < Height; ++y) {
+-                auto *row = pixels + (Rows[band] + y) * pitch + X;
++                auto *row = pixels + ((Rows[band] + y) * pitch + X) / 2;
+                 for (unsigned cell = 0; cell < Cells; ++cell) {
+                     const auto color = cells & (1u << cell) ? White : Black;
+-                    for (unsigned i = 0; i < Cell; ++i) {
+-                        const auto x = cell * Cell + i;
++                    const uint64_t pair = (uint64_t(color) << 32) | color;
++                    for (unsigned i = 0; i < Cell / 2; ++i) {
++                        const auto x = cell * (Cell / 2) + i;
+                         saved[band][y][x] = row[x];
+-                        row[x] = color;
++                        row[x] = pair;
+                     }
+                 }
+             }
+@@ -63,11 +66,11 @@
+     {
+         if (!valid) return;
+         constexpr auto pitch = ZornLogicalScanout480::StridePixels;
+-        auto *pixels = reinterpret_cast<volatile uint32_t *>(memory);
++        auto *pixels = reinterpret_cast<volatile uint64_t *>(memory);
+         for (unsigned band = 0; band < Bands; ++band)
+             for (unsigned y = 0; y < Height; ++y)
+-                for (unsigned x = 0; x < Width; ++x)
+-                    pixels[(Rows[band]+y)*pitch + X + x] = saved[band][y][x];
++                for (unsigned x = 0; x < Width / 2; ++x)
++                    pixels[((Rows[band]+y)*pitch + X) / 2 + x] = saved[band][y][x];
+     }
+ 
+     uint32_t pristine(const volatile uint32_t *pixels, unsigned y, unsigned x) const
+@@ -75,7 +78,7 @@
+         if (valid && x >= X && x < X + Width)
+             for (unsigned band = 0; band < Bands; ++band)
+                 if (y >= Rows[band] && y < Rows[band] + Height)
+-                    return saved[band][y-Rows[band]][x-X];
++                    return uint32_t(saved[band][y-Rows[band]][(x-X)/2] >> ((x & 1) * 32));
+         return pixels[y*ZornLogicalScanout480::StridePixels + x];
+     }
+ };

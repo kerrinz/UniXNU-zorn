@@ -1,0 +1,50 @@
+--- a/ZornGen7HostRing26.cpp
++++ b/ZornGen7HostRing26.cpp
+@@ -67,6 +67,8 @@
+ bool presentationIssuerHeld=false;
+ // Cached at actual successful begin;registry and issuer remain held until end.
+ uint32_t presentationTail245=0,presentationCompleted245=0;
++// Admission can sample the already validated tail while the presenter owns issuer.
++uint32_t presentationCopyFence394=0;
+ ZornPresentWake384::Event presentationWake384;
+ IOLock *presentationLock(){
+     auto *p=__atomic_load_n(&presentationRegistry,__ATOMIC_ACQUIRE);if(p)return p;
+@@ -2279,7 +2281,10 @@
+ }
+ uint32_t ZornGen7HostRing26::capturePresentationFence()
+ {
+-    if(!normal())return 0;auto *lock=presentationLock();if(!lock)return 0;
++    if(!normal())return 0;
++    const uint32_t captured = __atomic_load_n(&presentationCopyFence394, __ATOMIC_ACQUIRE);
++    if(captured)return captured;
++    auto *lock=presentationLock();if(!lock)return 0;
+     IOLockLock(lock);uint32_t fence=0;
+     if(presentationOwner){auto &s=*presentationOwner->storage_;s.lockIssuer();
+         if(__atomic_load_n(&s.runtimeReady,__ATOMIC_ACQUIRE) && !s.presentProgress.failed && !s.native.poisoned())fence=s.native.lastSubmitted();
+@@ -2321,7 +2326,12 @@
+     if(!tail || producer>tail || completed>tail)return refuse(-1);
+     if(completed<tail)return refuse(0);
+     presentationTail245=tail;presentationCompleted245=completed;
+-    presentationThread=current_thread();presentationIssuerHeld=true;return 2;
++    presentationThread=current_thread();presentationIssuerHeld=true;
++    // The real lease owns issuer and has validated all submitted work. A
++    // concurrent SwapEnd can capture this tail without waiting for the draw.
++    // The next frame still checks the producer and current ring under issuer.
++    __atomic_store_n(&presentationCopyFence394, tail, __ATOMIC_RELEASE);
++    return 2;
+     // Hold registry+actual issuer across cache acquisition and full CPU copy.
+     // There is no new hardware wait,poll,clock,reset or app authority operation.
+ }
+@@ -2331,7 +2341,11 @@
+     // must not unlock another thread's resource lease.
+     if(presentationThread!=current_thread())return;
+     presentationThread=THREAD_NULL;
+-    if(presentationIssuerHeld){presentationIssuerHeld=false;presentationOwner->storage_->unlockIssuer();}
++    if(presentationIssuerHeld){
++        __atomic_store_n(&presentationCopyFence394, 0u, __ATOMIC_RELEASE);
++        presentationIssuerHeld=false;
++        presentationOwner->storage_->unlockIssuer();
++    }
+     IOLockUnlock(__atomic_load_n(&presentationRegistry,__ATOMIC_ACQUIRE));
+ }
+ 

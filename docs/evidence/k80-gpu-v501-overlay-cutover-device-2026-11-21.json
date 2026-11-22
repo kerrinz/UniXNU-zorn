@@ -1,0 +1,219 @@
+{
+  "version": 501,
+  "scope": "single-92988a43-ios26-v501-25a85ca5b9-overlay-cutover-5037",
+  "boot_tag": "25a85ca5b9ce4492be7f016c86bf1dd7",
+  "boot_sha256": "ca96151335941c81426648e36ed586241d746bd6c37df1c91ac8a934f45b8a18",
+  "manual": {
+    "timing": "Messages are host receipt timestamps. Compare their order with the camera and kernel stages; reaction time, transfer and acquisition clocks introduce uncertainty.",
+    "events": {
+      "overlay": {
+        "message": "叠层消失",
+        "host_epoch": 1795241178.1353369,
+        "receipt": {
+          "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v501-overlay-cutover-25a85ca5b9ce4492be7f016c86bf1dd7/observation-v501/manual-overlay.json",
+          "bytes": 62,
+          "sha256": "c77495ed876be82b594b4bed9def35b1a18788b9621448cc1ca54270c9f6c9e7"
+        },
+        "seconds_after_fastboot": 178.054,
+        "approx_camera_pts_seconds": 110.05
+      },
+      "stutter": {
+        "message": "开始卡",
+        "host_epoch": 1795241198.726442,
+        "receipt": {
+          "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v501-overlay-cutover-25a85ca5b9ce4492be7f016c86bf1dd7/observation-v501/manual-stutter.json",
+          "bytes": 58,
+          "sha256": "a2630d3189894bb872f830f6a540ae61376f4e5f1675f9ab3c8ffacee6f86d11"
+        },
+        "seconds_after_fastboot": 198.645,
+        "approx_camera_pts_seconds": 130.642
+      },
+      "gradual": {
+        "message": "像是叠层消失后，逐渐变卡",
+        "host_epoch": 1795241269.763871,
+        "receipt": {
+          "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v501-overlay-cutover-25a85ca5b9ce4492be7f016c86bf1dd7/observation-v501/manual-gradual.json",
+          "bytes": 85,
+          "sha256": "e276314f0c580d63a4fa782441d92dd1ff882ac3e066599a5d34bc8c2a8641b7"
+        },
+        "seconds_after_fastboot": 269.683,
+        "approx_camera_pts_seconds": 201.679
+      }
+    }
+  },
+  "recovery": {
+    "identities": {
+      "before": {
+        "family": "TWRP",
+        "properties": {
+          "ro.orangefox.boot": "",
+          "ro.twrp.boot": "1",
+          "ro.twrp.version": "3.7.1_16-POCO_F7_Pro-By_Mr3333_droid"
+        },
+        "identity_scope": "property identity only;not hardware or storage authority"
+      },
+      "after": {
+        "family": "TWRP",
+        "properties": {
+          "ro.orangefox.boot": "",
+          "ro.twrp.boot": "1",
+          "ro.twrp.version": "3.7.1_16-POCO_F7_Pro-By_Mr3333_droid"
+        },
+        "identity_scope": "property identity only;not hardware or storage authority"
+      }
+    },
+    "duration_seconds": 333.66140141699,
+    "protected_pairs": 7,
+    "adb_server_port": 5037,
+    "protected_GPT_and_root_manifest": true,
+    "BCB_before_boot_checked": true
+  },
+  "known_task": {
+    "raw": 0,
+    "phase": 6,
+    "flags": 63,
+    "grant_raw": 0,
+    "ring_read": 101,
+    "ring_write": 101,
+    "fence": 2,
+    "completed_fence": 2,
+    "native_outstanding": 0,
+    "submit_outstanding": 0,
+    "VM_poisoned": 0,
+    "submit_poisoned": 0,
+    "device_references": 0,
+    "output_crc": 3896750698,
+    "first_bad": 4294967295,
+    "expected_bad_byte": 0,
+    "actual_bad_byte": 0,
+    "table_acquires": 2,
+    "table_releases": 2,
+    "ring_busy": 1895825408,
+    "ring_status": 1,
+    "io_raw": 0,
+    "task_OOB_flags": 127,
+    "task_OOB_raw": 0,
+    "available": true,
+    "task_complete": true,
+    "checks": {
+      "completed_worker": true,
+      "actual_snapshot": true,
+      "original_task_completed": true,
+      "grant_returned_success": true,
+      "ring_idle_record": true,
+      "real_fence_completed": true,
+      "no_task_outstanding": true,
+      "not_poisoned": true,
+      "unmapped_no_device_references": true,
+      "actual_RGBA_readback": true,
+      "table_lease_balance": true,
+      "native_IO_success": true,
+      "actual_task_OOB_release": true
+    },
+    "scope": "Initial retained native kernel known-image task only;not a Metal frontend/ordinary surface/physical scanout or long-term stability oracle"
+  },
+  "sustained_DSI": {
+    "start_us": 136946061,
+    "stop_us": 184947090,
+    "nominal_duration_us": 48000000,
+    "first_DSI_completion_us": 137441490,
+    "last_DSI_completion_us": 184919818,
+    "attempts": 545,
+    "completed": 545,
+    "refused": 0,
+    "last_transfer": 12,
+    "result": "restored",
+    "retain": false,
+    "attempt_limit_reached": false,
+    "DSI_completions_per_active_second": 11.353923266936631
+  },
+  "overlay_cutover": {
+    "target_us": 172946061,
+    "first_clean_completion_us": 172966621,
+    "marked_completions": 419,
+    "copies": 3,
+    "clean_completions": 126,
+    "nominal_clean_tail_us": 12001029,
+    "cutoff_to_first_clean_us": 20560,
+    "observed_clean_span_us": 11953197,
+    "post_refresh_sample_start_us": 186468534
+  },
+  "manual_stage_counter_metrics": {
+    "with_overlay_before_cutover": {
+      "covered_seconds": 12.0,
+      "first_bin": 24,
+      "last_bin": 35,
+      "completions_per_second": 6.5,
+      "sampled_rgb_changes_per_second": 6.25
+    },
+    "without_overlay_before_restore": {
+      "covered_seconds": 11.0,
+      "first_bin": 37,
+      "last_bin": 47,
+      "completions_per_second": 11.0,
+      "sampled_rgb_changes_per_second": 8.909090909090908
+    }
+  },
+  "restored_autorefresh_counters": {
+    "copies": 3,
+    "config": 2147483708,
+    "start_us": 186468534,
+    "stop_us": 187469130,
+    "interface_delta": 2,
+    "mdp_delta": 3,
+    "tear_read_delta": 3903319391
+  },
+  "post_refresh_copies": {
+    "start_us": 186468534,
+    "stop_us": 187469130,
+    "copied_before": 874,
+    "copied_after": 891,
+    "copied_delta": 17,
+    "tear_frame_delta": 59560,
+    "copies": 3,
+    "interface_delta": 2,
+    "mdp_delta": 3
+  },
+  "post_refresh_te_cadence_qualified": false,
+  "physical_screen_fps_measured": false,
+  "physical_screen_fps": null,
+  "thermal_peaks_deci_c": {
+    "cpu": 726,
+    "gpu": 602
+  },
+  "thermal_threshold_crossed": false,
+  "camera": {
+    "receipt": {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v501-overlay-cutover-25a85ca5b9ce4492be7f016c86bf1dd7/observation-v501/camera.json",
+      "bytes": 1186,
+      "sha256": "478cc87f30a93a68f10f8a6ac2c672303404f9771baa78250466f3e4b7621348"
+    },
+    "video": {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v501-overlay-cutover-25a85ca5b9ce4492be7f016c86bf1dd7/observation-v501/camera.mp4",
+      "bytes": 4305002,
+      "sha256": "7900b632df2833323b86d620d8746ccad4fd85bce2022a7b403205da6192dca1"
+    },
+    "camera_start_epoch": {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v501-overlay-cutover-25a85ca5b9ce4492be7f016c86bf1dd7/observation-v501/camera-start-epoch.txt",
+      "bytes": 18,
+      "sha256": "9affab12612dfd3b94d0aa79607f7d523454a0737f0ee9bd2efe427a7742c95b"
+    },
+    "fastboot_record": {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v501-overlay-cutover-25a85ca5b9ce4492be7f016c86bf1dd7/observation-v501/trial/fastboot.txt",
+      "bytes": 163,
+      "sha256": "3e01ee6486ec04da1edc2c2103090873d04f4f090b155b5886b6175fb9cc6cc0"
+    },
+    "launch_to_camera_seconds": 68.00363636016846,
+    "optical_fps_measured": false
+  },
+  "verified_archive": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v501-overlay-cutover-25a85ca5b9ce4492be7f016c86bf1dd7/evidence-verified.json",
+    "bytes": 51341,
+    "sha256": "10e509649790e9820cee36386d46d304074e919b1a91bb7d4f623aed3e59dae8"
+  },
+  "build": {
+    "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/docs/evidence/k80-gpu-v501-overlay-cutover-offline-2026-11-21.json",
+    "bytes": 21458,
+    "sha256": "3decee3eaa105817650c96a2500d3b7eaa86a8bf62eb02c9133f294e581309f7"
+  }
+}

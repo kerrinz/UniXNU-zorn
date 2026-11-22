@@ -1,0 +1,54 @@
+--- a/ZornUiSceneService269.cpp
++++ b/ZornUiSceneService269.cpp
+@@ -539,14 +539,23 @@
+         namespace A = ZornDpuAutoRefreshTransfer340;
+         tried = true;
+         const auto now = port.nowUs();
+-        if (now >= stopUs || stopUs - now < 120000) return true;
+-        if (!bothPipesOwned(port, buffers)) return false;
++        uint32_t initialLine = 0;
++        // Calibrate on the inherited TE source before changing QSEED/cadence;
++        // require the same initial line with both scanout slots immutable.
++        if (!arm.safeLines || now >= stopUs || stopUs - now < 120000 ||
++            !port.readIntf(A::TearCounterInit, initialLine) || initialLine != arm.initialLine) {
++            arm = {};
++            return true;
++        }
++        if (!bothPipesOwned(port, buffers)) {
++            arm = {};
++            return false;
++        }
+         const auto entered = P::change(port, P::Manual, P::Comparison, true);
+         entry = uint32_t(entered.state);
+-        if (entered.state != P::State::Applied) return !entered.keepResources;
+-        active = true;
+-        arm = A::measureTearArmWindow(port, stopUs);
+-        return arm.safeLines || stop(port, buffers);
++        active = entered.state == P::State::Applied;
++        if (!active) arm = {};
++        return active || !entered.keepResources;
+     }
+ 
+     void note(uint32_t completionUs, bool uncertain)
+@@ -805,6 +814,13 @@
+     uint64_t deadlineNs = 0;
+     absolutetime_to_nanoseconds(deadline, &deadlineNs);
+     const uint64_t deadlineUs = deadlineNs / 1000;
++    D::TearArmWindow measuredArm{};
++    uint32_t calibrationMode = 0;
++    if (port.readIntf(P::Cmd::AutoRefreshConfig, calibrationMode) && calibrationMode == P::Inherited) {
++        measuredArm = D::measureTearArmWindow(port, deadlineUs);
++        if (!port.readIntf(P::Cmd::AutoRefreshConfig, calibrationMode) || calibrationMode != P::Inherited)
++            measuredArm = {};
++    }
+     constexpr uint64_t scheduleReserveUs = operationUs + 2000000;
+     const uint64_t nowUs = port.nowUs();
+     if (__atomic_load_n(&scanoutPlanPublished401, __ATOMIC_RELAXED)) return;
+@@ -848,6 +864,7 @@
+         DsiBusyTiming498 busy{};
+         TwoTeLive510 twoTe{};
+     } context{port, publication, deadline, reserve, readyCopy};
++    context.twoTe.arm = measuredArm;
+ 
+     out[R::Status] = R::WriterUnavailable;
+     Live::Session session{

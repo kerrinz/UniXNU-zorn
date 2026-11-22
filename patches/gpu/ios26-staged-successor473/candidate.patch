@@ -1,0 +1,111 @@
+--- a/MiniIOMobileFramebuffer.cpp
++++ b/MiniIOMobileFramebuffer.cpp
+@@ -479,8 +479,9 @@
+ #if defined(ZORN_IOS26)
+     uint64_t fZornQueuedAt278[SWAP_QUEUE]{};
+     uint32_t fZornAdmitted397[SWAP_QUEUE]{}; // Protected by fSwapLock.
+-    bool fZornDsiPending396 = false; // Protected by fSwapLock, for the current queue head.
+-    void admitDsiSuccessor396();
++    bool fZornSuccessorSlot396 = false; // Protected by fSwapLock, for the current queue head.
++    void admitLiveSuccessor396();
++    void closeLiveSuccessor473();
+     bool fZornPresenterStopped=false; // fSwapLock;failed frames remain retained.
+ #endif
+ #endif
+@@ -2030,16 +2031,23 @@
+ }
+ 
+ #if defined(ZORN_IOS26)
+-void IOMobileFramebuffer::admitDsiSuccessor396()
+-{
+-    // The hardware is waiting for completion of the queue head's flush.
+-    // Keep that head pinned and use only the otherwise idle second slot.
++void IOMobileFramebuffer::admitLiveSuccessor396()
++{
++    // The current frame has a private pixel snapshot or a pending DSI
++    // transfer. Keep its head pinned and admit only one successor.
+     if (swapQueue() >= SWAP_QUEUE) return;
+     IOLockLock(fSwapLock);
+-    if (!fZornPresenterStopped && !fZornDsiPending396) {
+-        fZornDsiPending396 = true;
++    if (!fZornPresenterStopped && !fZornSuccessorSlot396) {
++        fZornSuccessorSlot396 = true;
+         IOLockWakeup(fSwapLock, &fSwapsWaiting, true);
+     }
++    IOLockUnlock(fSwapLock);
++}
++
++void IOMobileFramebuffer::closeLiveSuccessor473()
++{
++    IOLockLock(fSwapLock);
++    fZornSuccessorSlot396 = false;
+     IOLockUnlock(fSwapLock);
+ }
+ #endif
+@@ -2074,7 +2082,7 @@
+ 	fSwapTime = now;
+     const auto queueLimit = [&] {
+ #if defined(ZORN_IOS26)
+-        if (fZornDsiPending396) return unsigned(SWAP_QUEUE);
++        if (fZornSuccessorSlot396) return unsigned(SWAP_QUEUE);
+ #endif
+         return swapQueue();
+     };
+@@ -2134,7 +2142,7 @@
+     // The admission wait can increase when there is one pending slot. Keep
+     // the timestamp from present() entry so that wait remains in the trace.
+     fZornQueuedAt278[slot] = now;
+-    const bool usedExtraSlot = fZornDsiPending396 && fSwapsWaiting >= swapQueue();
++    const bool usedExtraSlot = fZornSuccessorSlot396 && fSwapsWaiting >= swapQueue();
+     fZornAdmitted397[slot] = ZornQueueAdmission397::stamp(
+         zornDisplayUptimeUs348(mach_absolute_time()), usedExtraSlot);
+ #else
+@@ -2680,7 +2688,7 @@
+     const auto retireQueueHead = [&] {
+         IOLockLock(fSwapLock);
+ #if defined(ZORN_IOS26)
+-        fZornDsiPending396 = false;
++        fZornSuccessorSlot396 = false;
+ #endif
+         fSwapFirst = (fSwapFirst + 1) % SWAP_QUEUE;
+         fSwapsWaiting--;
+@@ -2691,6 +2699,9 @@
+     // GPU source protection enters with a nonblocking framebuffer lock.
+     if (!gpuReadLease) lockForPresent350();
+     const auto retryAfterRestore = [&] {
++        // A successor already queued keeps its surface references. A
++        // deferred head stays at the front until the recovery path retries it.
++        closeLiveSuccessor473();
+         if (deferred) *deferred = true;
+         IOLockUnlock(fLock);
+         return true;
+@@ -2744,6 +2755,9 @@
+             if (live) {
+                 fZornScaledStageTrace408.noteCopy(uint32_t(bytes), zornDisplayUptimeUs348(mach_absolute_time() - began));
+                 if (deferLiveSwap(mach_absolute_time())) return retryAfterRestore();
++                // The next GPU frame may proceed while the CPU scales this
++                // frame's private snapshot into the checked scanout buffer.
++                admitLiveSuccessor396();
+             }
+         }
+     }
+@@ -2898,7 +2912,7 @@
+         uint32_t guard = 0;
+         wrotePixels = live->transfer(*live, swapId, targetAddress,
+             phase ? zornDisplayUptimeUs348(phase->queued) : 0, zornDisplayUptimeUs348(drawn), guard,
+-            [](void *context) { static_cast<IOMobileFramebuffer *>(context)->admitDsiSuccessor396(); }, this);
++            [](void *context) { static_cast<IOMobileFramebuffer *>(context)->admitLiveSuccessor396(); }, this);
+         if (wrotePixels) {
+             fZornScaledStageTrace408.noteCompletion(stagedFrame, zornDisplayUptimeUs348(drawn - drawStarted));
+             const auto &shown = live->buffers.shown();
+@@ -2926,9 +2940,7 @@
+                 live->out[Trace348::LastTransfer], guard, wrotePixels, zornDisplayUptimeUs348);
+         }
+         if (live->buffers.uncertain()) {
+-            IOLockLock(fSwapLock);
+-            fZornDsiPending396 = false;
+-            IOLockUnlock(fSwapLock);
++            closeLiveSuccessor473();
+             __atomic_store_n(&zornGopTransferUncertain339, 1u, __ATOMIC_RELEASE);
+             IOLockWakeup(fLock, &fZornLiveScanout348, false);
+             IOLockUnlock(fLock);

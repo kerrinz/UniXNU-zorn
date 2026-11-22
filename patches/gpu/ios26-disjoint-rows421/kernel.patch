@@ -1,0 +1,227 @@
+diff --git a/MiniIOMobileFramebuffer.cpp b/MiniIOMobileFramebuffer.cpp
+--- a/MiniIOMobileFramebuffer.cpp
++++ b/MiniIOMobileFramebuffer.cpp
+@@ -175,9 +175,18 @@
+ }
+ #endif
+ 
++#if defined(ZORN_IOS26)
++struct ZornCacheProbe421 {
++    HoujiCache26 &cache;
++    unsigned attribute(uintptr_t address) { return cache.attribute(address); }
++    void cleanInvalidate(uintptr_t) {}
++    void barrier() {}
++};
++#endif
++
+ static bool houji26AcquireSurface(MiniIOSurface *surface
+ #if defined(ZORN_IOS26)
+-    , uint32_t firstRow, uint32_t endRow
++    , uint32_t firstRow, uint32_t endRow, bool probeOnly = false
+ #endif
+ ) {
+     if (!surface) return false;
+@@ -205,6 +214,12 @@
+     const uintptr_t pixels = (uintptr_t)surface->pixels();
+ #endif
+     HoujiCache26 ops;
++#if defined(ZORN_IOS26)
++    if (probeOnly) {
++        ZornCacheProbe421 probe{ops};
++        return houji26AcquirePixels(base, capacity, pixels, (size_t)bytes, line, PAGE_SIZE, probe);
++    }
++#endif
+     return houji26AcquirePixels(base, capacity, pixels, (size_t)bytes, line, PAGE_SIZE, ops);
+ }
+ #endif
+@@ -2150,32 +2165,79 @@
+ #if defined(ZORN_IOS26)
+ struct ZornCacheRows {
+     uint32_t first, end;
++    unsigned layers;
+ };
+-
+-// Match drawLayer's validated source rectangles. A layer may read its next
+-// row for bilinear filtering, but the lower contributor is clamped to this
+-// rectangle. Full-row spans also cover horizontal filtering and stride.
+-static ZornCacheRows zorn26CacheRows(MiniIOSurface *surface, const uint8_t *swap,
+-                                    MiniIOSurface *const *surfaces, bool recording)
++struct ZornRowPlan421 {
++    ZornCacheRows ranges[SWAP_LAYERS]{};
++    unsigned count = 0;
++};
++
++// drawLayer clamps vertical filtering to the source rectangle. Keep
++// disjoint regions separate and combine intersecting or adjacent crops.
++static ZornRowPlan421 zorn26SourceRows421(MiniIOSurface *surface, const uint8_t *swap,
++                                        MiniIOSurface *const *surfaces, bool recording)
+ {
+     const auto &info = surface->info;
+-    const ZornCacheRows full{0, info.height};
+-    if (recording && surfaces[0] == surface) return full;
+-
+-    ZornCacheRows rows{info.height, 0};
++    ZornRowPlan421 plan;
++    unsigned layers = 0;
++    bool full = recording && surfaces[0] == surface;
+     for (unsigned i = 0; i < SWAP_LAYERS; ++i) {
+         if (surfaces[i] != surface) continue;
++        const unsigned bit = 1u << i;
++        layers |= bit;
++        if (full) continue;
+         int32_t src[4];
+         memcpy(src, swap + SWAP_SOURCE(i), sizeof(src));
+         const int32_t sx = src[0], sy = src[1], sw = src[2], sh = src[3];
+         if (sw <= 0 || sh <= 0 || sx < 0 || sy < 0 || int64_t(sx) + sw > info.width ||
+-            int64_t(sy) + sh > info.height)
+-            return full;
+-        if (uint32_t(sy) < rows.first) rows.first = uint32_t(sy);
+-        const uint32_t end = uint32_t(int64_t(sy) + sh);
+-        if (end > rows.end) rows.end = end;
+-    }
+-    return rows.first < rows.end ? rows : full;
++            int64_t(sy) + sh > info.height) {
++            // Default and invalid rectangles retain the full-surface checks.
++            full = true;
++            continue;
++        }
++        unsigned index = plan.count++;
++        while (index && plan.ranges[index - 1].first > uint32_t(sy)) {
++            plan.ranges[index] = plan.ranges[index - 1];
++            --index;
++        }
++        plan.ranges[index] = {uint32_t(sy), uint32_t(int64_t(sy) + sh), bit};
++    }
++    if (full) {
++        plan.ranges[0] = {0, info.height, layers};
++        plan.count = 1;
++        return plan;
++    }
++    unsigned merged = 0;
++    for (unsigned i = 0; i < plan.count; ++i) {
++        const auto next = plan.ranges[i];
++        if (merged && next.first <= plan.ranges[merged - 1].end) {
++            auto &previous = plan.ranges[merged - 1];
++            if (next.end > previous.end) previous.end = next.end;
++            previous.layers |= next.layers;
++        } else {
++            plan.ranges[merged++] = next;
++        }
++    }
++    plan.count = merged;
++    return plan;
++}
++
++static bool zorn26AcquireRows421(MiniIOSurface *surface, const ZornRowPlan421 &plan)
++{
++    if (!plan.count) return false;
++    // A pinned mapping stays under the issuer lease. Check every
++    // disjoint region before any cache maintenance, as for one span.
++    if (plan.count > 1) {
++        for (unsigned i = 0; i < plan.count; ++i) {
++            const auto range = plan.ranges[i];
++            if (!houji26AcquireSurface(surface, range.first, range.end, true)) return false;
++        }
++    }
++    for (unsigned i = 0; i < plan.count; ++i) {
++        const auto range = plan.ranges[i];
++        if (!houji26AcquireSurface(surface, range.first, range.end)) return false;
++    }
++    return true;
+ }
+ 
+ struct ZornStagedLayer420 {
+@@ -2191,53 +2253,49 @@
+     if (!stage) return 0;
+ 
+     struct Slice {
+-        MiniIOSurface *surface;
+         const uint8_t *pixels;
+         size_t offset, bytes;
+-        uint32_t firstRow;
++        ZornCacheRows rows;
+     };
+     Slice slices[SWAP_LAYERS];
+-    unsigned layerSlice[SWAP_LAYERS];
+     unsigned count = 0;
++    unsigned planned = 0;
+     size_t used = 0, copied = 0;
+     for (unsigned layer = 0; layer < SWAP_LAYERS; ++layer) {
+         auto *source = surfaces[layer];
+         const uint32_t sid = swapWord(swap, SWAP_SURFACE(layer));
+-        layerSlice[layer] = SWAP_LAYERS;
+         if (!sid && !source) continue;
+         if (!sid || !source || source->client || source->sid != sid) return 0;
+-
+-        unsigned slice = 0;
+-        for (; slice < count; ++slice)
+-            if (slices[slice].surface == source) break;
+-        layerSlice[layer] = slice;
+-        if (slice < count) continue;
++        if (planned & (1u << layer)) continue;
+ 
+         uintptr_t base = 0;
+         size_t mappedBytes = 0;
+         Zorn26PixelSpan span{};
+         if (!houji26SurfaceStorage(*source, base, mappedBytes) ||
+             !zorn26PackedPixelSpan(source->info, base, mappedBytes, uintptr_t(source->kpixels), span)) return 0;
+-        const auto rows = zorn26CacheRows(source, swap, surfaces, false);
++        const auto plan = zorn26SourceRows421(source, swap, surfaces, false);
+         const size_t stride = source->info.bytesPerRow;
+-        const size_t start = size_t(rows.first) * stride;
+-        const size_t bytes = size_t(rows.end - rows.first) * stride;
+-        const size_t padding = (size_t(0) - used) & 7;
+-        if (!bytes || start > span.bytes || bytes > span.bytes - start ||
+-            padding > capacity - used || bytes > capacity - used - padding) return 0;
+-
+-        used += padding;
+-        slices[count++] = {source, reinterpret_cast<const uint8_t *>(span.address + start), used, bytes, rows.first};
+-        used += bytes;
+-        copied += bytes;
+-    }
+-
+-    for (unsigned slice = 0; slice < count; ++slice)
+-        memcpy(stage + slices[slice].offset, slices[slice].pixels, slices[slice].bytes);
+-    for (unsigned layer = 0; layer < SWAP_LAYERS; ++layer) {
+-        if (layerSlice[layer] == SWAP_LAYERS) continue;
+-        const auto &slice = slices[layerSlice[layer]];
+-        layers[layer] = {stage + slice.offset, slice.firstRow};
++        for (unsigned i = 0; i < plan.count; ++i) {
++            const auto rows = plan.ranges[i];
++            const size_t start = size_t(rows.first) * stride;
++            const size_t bytes = size_t(rows.end - rows.first) * stride;
++            const size_t padding = (size_t(0) - used) & 7;
++            if (!bytes || start > span.bytes || bytes > span.bytes - start ||
++                padding > capacity - used || bytes > capacity - used - padding) return 0;
++            used += padding;
++            slices[count++] = {reinterpret_cast<const uint8_t *>(span.address + start), used, bytes, rows};
++            planned |= rows.layers;
++            used += bytes;
++            copied += bytes;
++        }
++    }
++
++    for (unsigned i = 0; i < count; ++i) {
++        const auto &slice = slices[i];
++        auto *target = stage + slice.offset;
++        memcpy(target, slice.pixels, slice.bytes);
++        for (unsigned layer = 0; layer < SWAP_LAYERS; ++layer)
++            if (slice.rows.layers & (1u << layer)) layers[layer] = {target, slice.rows.first};
+     }
+     return copied;
+ }
+@@ -2321,11 +2379,11 @@
+             [&] { IOLockUnlock(fLock); },
+             [&](MiniIOSurface *s) {
+                 // References and the issuer lease cover every source read.
+-                // Repeat objects share one union for this attempt only.
++                // Each retained object gets one plan for this attempt only.
+                 for (unsigned i = 0; i < synchronizedCount; ++i)
+                     if (synchronized[i] == s) return true;
+-                const auto rows = zorn26CacheRows(s, swap, surfaces, fRecBase && !fRecDone);
+-                if (!houji26AcquireSurface(s, rows.first, rows.end)) return false;
++                const auto plan = zorn26SourceRows421(s, swap, surfaces, fRecBase && !fRecDone);
++                if (!zorn26AcquireRows421(s, plan)) return false;
+                 synchronized[synchronizedCount++] = s;
+                 return true;
+             },

@@ -1,0 +1,228 @@
+{
+  "version": 493,
+  "scope": "single-92988a43-ios26-v493-e9a10d1024-manual-link-timing-5037",
+  "boot_tag": "e9a10d10242d4155bf2e6b8d474159a9",
+  "boot_sha256": "aea1b8c820ff37cbaf472095d88ea64930440efd8e3afcf1218e0f573afbe12f",
+  "manual_link_timing": {
+    "start_us": 123245249,
+    "count": 1120,
+    "program_to_latch_us": 106737,
+    "program_to_ctl_done_us": 13907779,
+    "program_to_dsi_done_us": 13905457,
+    "dsi_done_to_retire_us": 88524,
+    "copies": 4,
+    "means_us": {
+      "program_to_latch_us": 95.30089285714286,
+      "program_to_ctl_done_us": 12417.659821428571,
+      "program_to_dsi_done_us": 12415.586607142857,
+      "dsi_done_to_retire_us": 79.03928571428571
+    }
+  },
+  "completed_transfer_timing": {
+    "session": {
+      "start_us": 123245249,
+      "stop_us": 171246278,
+      "completed": 1120,
+      "phases": {
+        "queue_to_draw": {
+          "total_us": 17659428,
+          "mean_us": 15767.346428571429,
+          "max_us": 53247
+        },
+        "ready_to_program": {
+          "total_us": 6576075,
+          "mean_us": 5871.495535714285,
+          "max_us": 17630
+        },
+        "program_to_completion": {
+          "total_us": 13993981,
+          "mean_us": 12494.625892857142,
+          "max_us": 17781
+        }
+      },
+      "restored": true
+    },
+    "copies": 4
+  },
+  "rgb_grid_scanout": {
+    "session": {
+      "start_us": 123245249,
+      "stop_us": 171246278,
+      "sampled_transfers": 1120,
+      "changed_rgb_grid": 682,
+      "first_changed_us": 124380020,
+      "last_changed_us": 171226283,
+      "restored": true,
+      "sampled_changes_per_active_second": 14.208028748717032,
+      "physical_screen_fps": null
+    },
+    "copies": 4
+  },
+  "recovery": {
+    "identities": {
+      "before": {
+        "family": "TWRP",
+        "properties": {
+          "ro.orangefox.boot": "",
+          "ro.twrp.boot": "1",
+          "ro.twrp.version": "3.7.1_16-POCO_F7_Pro-By_Mr3333_droid"
+        },
+        "identity_scope": "property identity only;not hardware or storage authority"
+      },
+      "after": {
+        "family": "TWRP",
+        "properties": {
+          "ro.orangefox.boot": "",
+          "ro.twrp.boot": "1",
+          "ro.twrp.version": "3.7.1_16-POCO_F7_Pro-By_Mr3333_droid"
+        },
+        "identity_scope": "property identity only;not hardware or storage authority"
+      }
+    },
+    "duration_seconds": 333.51595604099566,
+    "protected_pairs": 7,
+    "adb_server_port": 5037,
+    "protected_GPT_and_root_manifest": true,
+    "BCB_before_boot_checked": true
+  },
+  "thermal_stop_confirmed": false,
+  "physical_screen_fps": null,
+  "physical_screen_fps_measured": false,
+  "sustained_DSI": {
+    "start_us": 123245249,
+    "stop_us": 171246278,
+    "nominal_duration_us": 48000000,
+    "first_DSI_completion_us": 123732535,
+    "last_DSI_completion_us": 171226283,
+    "attempts": 1120,
+    "completed": 1120,
+    "refused": 0,
+    "last_transfer": 12,
+    "result": "restored",
+    "retain": false,
+    "attempt_limit_reached": false,
+    "DSI_completions_per_active_second": 23.332833135722986
+  },
+  "known_task": {
+    "raw": 0,
+    "phase": 6,
+    "flags": 63,
+    "grant_raw": 0,
+    "ring_read": 101,
+    "ring_write": 101,
+    "fence": 2,
+    "completed_fence": 2,
+    "native_outstanding": 0,
+    "submit_outstanding": 0,
+    "VM_poisoned": 0,
+    "submit_poisoned": 0,
+    "device_references": 0,
+    "output_crc": 3896750698,
+    "first_bad": 4294967295,
+    "expected_bad_byte": 0,
+    "actual_bad_byte": 0,
+    "table_acquires": 2,
+    "table_releases": 2,
+    "ring_busy": 1895825408,
+    "ring_status": 1,
+    "io_raw": 0,
+    "task_OOB_flags": 127,
+    "task_OOB_raw": 0,
+    "available": true,
+    "task_complete": true,
+    "checks": {
+      "completed_worker": true,
+      "actual_snapshot": true,
+      "original_task_completed": true,
+      "grant_returned_success": true,
+      "ring_idle_record": true,
+      "real_fence_completed": true,
+      "no_task_outstanding": true,
+      "not_poisoned": true,
+      "unmapped_no_device_references": true,
+      "actual_RGBA_readback": true,
+      "table_lease_balance": true,
+      "native_IO_success": true,
+      "actual_task_OOB_release": true
+    },
+    "scope": "Initial retained native kernel known-image task only;not a Metal frontend/ordinary surface/physical scanout or long-term stability oracle"
+  },
+  "thermal_sample_peak_celsius": {
+    "cpu": 74.2,
+    "gpu": 61.4
+  },
+  "optical_calibration": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v493-manual-link-timing-bound-e9a10d10242d4155bf2e6b8d474159a9/observation-v493/optical-calibration.json",
+    "bytes": 65,
+    "sha256": "1612c7de8abc41908eacf4f7052a0007e879a50a47d73a81f49632e787d3068e"
+  },
+  "optical_result": "The saved video passes three-strip run identity and monotone completed frame IDs after fitting its own camera geometry. Counts establish a lock-screen marker bound; whole-screen and matched application FPS remain unmeasured.",
+  "stock_panel_config": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v493-manual-link-timing-bound-e9a10d10242d4155bf2e6b8d474159a9/observation-v493/board-stock-timing.json",
+    "bytes": 1856,
+    "sha256": "63ec103c5eeaf33f97ba3e2363f2e1e90a8a3fc289e0a89f62251c9b15af7168"
+  },
+  "stock_panel_config_scope": "The device-tree transfer target is a configuration value and does not time runtime DSI serialization or TE.",
+  "verified_archive": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v493-manual-link-timing-bound-e9a10d10242d4155bf2e6b8d474159a9/evidence-verified.json",
+    "bytes": 51016,
+    "sha256": "6eb1224d0d871779edd2d1613e3f2553b1a9ed952401a7bfcb922cafe7c0c894"
+  },
+  "build_record": {
+    "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/docs/evidence/k80-gpu-v493-manual-link-timing-offline-2026-11-21.json",
+    "bytes": 17428,
+    "sha256": "18f531ca0e3f9ca7c79091b8f30b175c8add93bfa52068fe7d8a231abd112b11"
+  },
+  "optical_recalibration": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v493-manual-link-timing-bound-e9a10d10242d4155bf2e6b8d474159a9/observation-v493/optical-calibration-aligned.json",
+    "bytes": 65,
+    "sha256": "1612c7de8abc41908eacf4f7052a0007e879a50a47d73a81f49632e787d3068e"
+  },
+  "optical_grid_calibration": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v493-manual-link-timing-bound-e9a10d10242d4155bf2e6b8d474159a9/observation-v493/optical-grid-calibration.json",
+    "bytes": 318,
+    "sha256": "2eddbbdfe73b23ef0729712e876fc9e7fdf69f75cca6e510ea4af1aab2488b74"
+  },
+  "optical_verified": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v493-manual-link-timing-bound-e9a10d10242d4155bf2e6b8d474159a9/observation-v493/optical-independent.json",
+    "bytes": 807,
+    "sha256": "a4bbe8fa7c42bc2be3639c92e7f45bf43bdf3d535b70cc130c1815bcb91fe001"
+  },
+  "optical_bounds": {
+    "boot_tag": "e9a10d10242d4155bf2e6b8d474159a9",
+    "dsi_completions": 1120,
+    "video_sha256": "e1039933632c3cb610d77ab11fef4417f9f0ae842e7e5487a20f0bc06f78b35c",
+    "video_pts_samples": 4496,
+    "valid_three_band_samples": 463,
+    "segments": [
+      [
+        199,
+        522,
+        208,
+        226
+      ],
+      [
+        542,
+        544,
+        555,
+        230
+      ],
+      [
+        930,
+        552,
+        931,
+        238
+      ]
+    ],
+    "whole_screen_fps_measured": false,
+    "matched_application_workload": false,
+    "begin_pts_s": 49.844966,
+    "end_pts_s": 98.220966,
+    "first_observed_id": 3,
+    "last_observed_id": 1120,
+    "confirmed_advances_lower_bound": 166,
+    "possible_advances_upper_bound": 1117,
+    "observed_advances_per_second_lower": 3.4314536133619975,
+    "observed_advances_per_second_upper": 23.089961964610552
+  }
+}

@@ -1,0 +1,97 @@
+diff --git a/ZornUfsOwner26.cpp b/ZornUfsOwner26.cpp
+--- a/ZornUfsOwner26.cpp
++++ b/ZornUfsOwner26.cpp
+@@ -1169,47 +1169,60 @@
+             return zorn_journal_append248(line, limit, size, journalCursor248,
+                                           zorn26_journal_snapshot248, zorn26_base64_encode);
+         });
++    namespace Queue = ZornQueueAdmission397;
++    char sustainedSummary[100], stageSummary[160], lossSummary[75];
++    unsigned sustainedBytes = 0, stageBytes = 0, lossBytes = 0;
++    ZornSustainedScanout400::Summary sustained{};
++    if (size && zorn26_sustained_scanout_snapshot400(sustained)) {
++        const int n = snprintf(sustainedSummary, sizeof(sustainedSummary), ",ls400=%x/%x/%x/%x/%x/%x/%x/%x/%x/%x",
++            sustained.startUs, sustained.stopUs, sustained.firstDoneUs, sustained.lastDoneUs,
++            sustained.attempts, sustained.completed, sustained.refused, sustained.lastTransfer,
++            sustained.result, sustained.retain);
++        if (n > 0 && unsigned(n) < sizeof(sustainedSummary))
++            sustainedBytes = unsigned(n);
++
++        ZornScaledStageTrace408::Summary stage{};
++        if (sustainedBytes && zorn26_scaled_stage_snapshot408(stage) && stage.startUs == sustained.startUs) {
++            const int count = snprintf(stageSummary, sizeof(stageSummary), ",st408=%x/%x/%x/%x/%x/%llx/%llx/%llx/%llx/%llx",
++                stage.startUs, stage.requested, stage.capacity, stage.copied, stage.stagedCompleted,
++                stage.bytes, stage.copyUs, stage.maxCopyUs, stage.stagedDrawUs, stage.directDrawUs);
++            if (count > 0 && unsigned(count) < sizeof(stageSummary))
++                stageBytes = unsigned(count);
++        }
++
++        uint32_t loss[7]{};
++        if (sustainedBytes && sustained.retain && zorn26_scanout_loss_snapshot431(loss) &&
++            loss[0] == sustained.startUs && loss[1] == sustained.attempts) {
++            const int count = snprintf(lossSummary, sizeof(lossSummary), ",lo431=%x/%x/%x/%x/%x/%x/%x",
++                loss[0], loss[1], loss[2], loss[3], loss[4], loss[5], loss[6]);
++            if (count > 0 && unsigned(count) < sizeof(lossSummary))
++                lossBytes = unsigned(count);
++        }
++    }
++    // Reserve the sustained summary and any loss reason before the optional
++    // stage breakdown and per-frame admission trace. Keep the wire field order.
++    unsigned remaining = size < cap ? cap - size - 1 : 0;
++    if (sustainedBytes > remaining) sustainedBytes = lossBytes = stageBytes = 0;
++    remaining -= sustainedBytes;
++    if (lossBytes > remaining) lossBytes = 0;
++    remaining -= lossBytes;
++    if (stageBytes > remaining) stageBytes = 0;
++    const unsigned queueCap = cap - sustainedBytes - lossBytes - stageBytes;
+     // The original formatter appends display then touch immediately before
+     // CRLF. Match the exact bytes so the companion cannot outlive its DSI field.
+     if (displayBytes && size >= 2 + displayBytes + touchBytes &&
+         memcmp(line + size - 2 - displayBytes - touchBytes, displaySummary, displayBytes) == 0) {
+-        namespace Queue = ZornQueueAdmission397;
+         Queue::Trace queue{};
+         if (zorn26_queue_admission_snapshot397(queue) && queue.startUs == display[Display::StartUs] &&
+             queue.count == display[Display::Completed]) {
+             char summary[Queue::MaxBytes + 1];
+-            size = Queue::append(line, cap, size, summary, Queue::format(summary, queue, zorn26_base64_encode));
+-        }
+-    }
+-    ZornSustainedScanout400::Summary sustained{};
+-    if (size && zorn26_sustained_scanout_snapshot400(sustained)) {
+-        char summary[100];
+-        const int n = snprintf(summary, sizeof(summary), ",ls400=%x/%x/%x/%x/%x/%x/%x/%x/%x/%x",
+-            sustained.startUs, sustained.stopUs, sustained.firstDoneUs, sustained.lastDoneUs,
+-            sustained.attempts, sustained.completed, sustained.refused, sustained.lastTransfer,
+-            sustained.result, sustained.retain);
+-        const unsigned prior = size;
+-        if (n > 0 && unsigned(n) < sizeof(summary))
+-            size = ZornQueueAdmission397::append(line, cap, size, summary, unsigned(n));
+-        ZornScaledStageTrace408::Summary stage{};
+-        if (size > prior && zorn26_scaled_stage_snapshot408(stage) && stage.startUs == sustained.startUs) {
+-            char stageSummary[160];
+-            const int count = snprintf(stageSummary, sizeof(stageSummary), ",st408=%x/%x/%x/%x/%x/%llx/%llx/%llx/%llx/%llx",
+-                stage.startUs, stage.requested, stage.capacity, stage.copied, stage.stagedCompleted,
+-                stage.bytes, stage.copyUs, stage.maxCopyUs, stage.stagedDrawUs, stage.directDrawUs);
+-            if (count > 0 && unsigned(count) < sizeof(stageSummary))
+-                size = ZornQueueAdmission397::append(line, cap, size, stageSummary, unsigned(count));
+-        }
+-        uint32_t loss[7]{};
+-        if (size > prior && sustained.retain && zorn26_scanout_loss_snapshot431(loss) &&
+-            loss[0] == sustained.startUs && loss[1] == sustained.attempts) {
+-            char summary[75];
+-            const int bytes = snprintf(summary, sizeof(summary), ",lo431=%x/%x/%x/%x/%x/%x/%x",
+-                loss[0], loss[1], loss[2], loss[3], loss[4], loss[5], loss[6]);
+-            if (bytes > 0 && unsigned(bytes) < sizeof(summary))
+-                size = ZornQueueAdmission397::append(line, cap, size, summary, unsigned(bytes));
+-        }
+-    }
++            size = Queue::append(line, queueCap, size, summary, Queue::format(summary, queue, zorn26_base64_encode));
++        }
++    }
++
++    size = Queue::append(line, cap, size, sustainedSummary, sustainedBytes);
++    size = Queue::append(line, cap, size, stageSummary, stageBytes);
++    size = Queue::append(line, cap, size, lossSummary, lossBytes);
+     if(size){p->emittedPoint=point;zornCallbackEmitted222=callbackPoint;}
+     return size;
+ }

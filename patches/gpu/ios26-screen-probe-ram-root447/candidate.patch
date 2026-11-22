@@ -1,0 +1,97 @@
+diff --git a/ZornHfsRoot26.inc b/ZornHfsRoot26.inc
+--- a/ZornHfsRoot26.inc
++++ b/ZornHfsRoot26.inc
+@@ -3,10 +3,21 @@
+ // producer state; no replacement provider, mapped address or success stub.
+ #include "ZornHfsRoot26.h"
+ #include "ZornHfsImage26.h"
++#include "ZornRootReadOverlay447.h"
++#include "ZornRootWindow26.h"
++#include "ZornRootReadPages447.inc"
+ #include "ZornPlatformRecordIo26.h"
+ #include "ZornPlatformRecordIdentity26.h"
+ #include "HoujiTerminal26.h"
+ #include <pexpert/pexpert.h>
++
++namespace {
++uint32_t zornRootOverlayStage447;
++}
++extern "C" uint32_t zorn26_root_overlay_stage447()
++{
++    return __atomic_load_n(&zornRootOverlayStage447, __ATOMIC_ACQUIRE);
++}
+ 
+ extern "C" dev_t mdevlookup(int); // actual bsd/dev/memdev.c definition
+ OSDefineMetaClassAndStructors(ZornHfsRoot26, OSObject);
+@@ -47,7 +58,9 @@
+     // panic there, so reject before publishing; the owner excludes competing
+     // publication throughout. No automatic index/default selection.
+     const uint64_t first = start >> 12;
+-    if (!ZornHfsImage26::window(index, start, bytes)) {
++    if (!ZornHfsImage26::window(index, start, bytes) ||
++        index != ZornRootWindow26::MdevIndex || start != ZornRootWindow26::AbsoluteByteStart ||
++        bytes != ZornRootWindow26::Bytes) {
+         status_.phase = Phase::RejectedInput;
+         IOLockUnlock(gate_); return readStatus();
+     }
+@@ -77,6 +90,19 @@
+         status_.phase = Phase::HeaderRejected;
+         failed_ = true; IOLockUnlock(gate_); return readStatus();
+     }
++    const auto readPage = [this, first](uint32_t block, uint8_t *scratch) {
++        const auto result = ZornUfsCore26::read4k(0, first + block, 1, scratch);
++        status_.lastDataReadReturned = true;
++        status_.lastDataReadStatus = result;
++        return result == kIOReturnSuccess;
++    };
++    if (!ZornRootReadOverlay447::CompiledPages.verify(readPage, bounce_)) {
++        __atomic_store_n(&zornRootOverlayStage447, 3u, __ATOMIC_RELEASE);
++        IOLog("K80 root RAM overlay preimage or read failed; refusing mdev publication\n");
++        status_.phase = Phase::HeaderRejected;
++        failed_ = true; IOLockUnlock(gate_); return readStatus();
++    }
++    __atomic_store_n(&zornRootOverlayStage447, 1u, __ATOMIC_RELEASE);
+     // Explicit bounded root trial only. Actual HFSX header was read and
+     // matched above;no mdev or filesystem publication has occurred yet.
+     int recordRoot = 0;
+@@ -139,7 +165,17 @@
+             root->status_.phase = Phase::ReadFailure;
+             IOLockUnlock(root->gate_); return EIO; // original K80 read mapping
+         }
+-        memcpy(out, root->bounce_ + skip, take);
++        const auto block = (absolute - root->start_) / ZornRootReadOverlay447::BlockBytes;
++        const auto *view = ZornRootReadOverlay447::CompiledPages.select(block, root->bounce_);
++        if (!view) {
++            __atomic_store_n(&zornRootOverlayStage447, 3u, __ATOMIC_RELEASE);
++            root->failed_ = true; root->ioAdmitted_ = false;
++            root->status_.phase = Phase::ReadFailure;
++            IOLockUnlock(root->gate_); return EIO;
++        }
++        memcpy(out, view + skip, take);
++        if (view != root->bounce_)
++            __atomic_store_n(&zornRootOverlayStage447, 2u, __ATOMIC_RELEASE);
+         out += take; absolute += take; bytes -= take;
+     }
+     IOLockUnlock(root->gate_);
+diff --git a/ZornUfsOwner26.cpp b/ZornUfsOwner26.cpp
+--- a/ZornUfsOwner26.cpp
++++ b/ZornUfsOwner26.cpp
+@@ -1147,6 +1147,7 @@
+     }
+ }
+ extern "C" bool zorn26_scanout_loss_snapshot431(uint32_t (&)[7]);
++extern "C" uint32_t zorn26_root_overlay_stage447();
+ extern "C" bool zorn26_scaled_stage_snapshot408(ZornScaledStageTrace408::Summary &);
+ extern "C" bool zorn26_sustained_scanout_snapshot400(ZornSustainedScanout400::Summary &);
+ extern "C" bool zorn26_queue_admission_snapshot397(ZornQueueAdmission397::Trace &);
+@@ -1254,6 +1255,10 @@
+         epssStatus == unsigned(Epss443::Status::Verified) ? static_cast<unsigned long long>(epssValue) : 0ull);
+     if (epssBytes > 0 && unsigned(epssBytes) < sizeof(epss))
+         size = ZornQueueAdmission397::append(line, cap, size, epss, unsigned(epssBytes));
++    char rootOverlay[12];
++    const int overlayBytes = snprintf(rootOverlay, sizeof(rootOverlay), ",ro447=%x", zorn26_root_overlay_stage447());
++    if (overlayBytes > 0 && unsigned(overlayBytes) < sizeof(rootOverlay))
++        size = ZornQueueAdmission397::append(line, cap, size, rootOverlay, unsigned(overlayBytes));
+     if (state == 5) {
+         char summary[112];
+         const auto &board = p->boardStartup;

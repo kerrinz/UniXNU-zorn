@@ -1,0 +1,87 @@
+diff --git a/OpenScreenProbe.mm b/OpenScreenProbe.mm
+index 9bc7634..0c3411d 100644
+--- a/OpenScreenProbe.mm
++++ b/OpenScreenProbe.mm
+@@ -24,7 +24,9 @@ - (BOOL)registerApplicationDictionary:(NSDictionary *)application;
+ + (id)containerWithIdentifier:(NSString *)identifier createIfNecessary:(BOOL)create
+                       existed:(BOOL *)existed error:(NSError **)error;
+ - (NSURL *)url;
+-- (BOOL)openApplicationWithBundleID:(NSString *)identifier;
+++ (id)optionsWithDictionary:(NSDictionary *)options;
++- (void)openApplication:(NSString *)identifier withOptions:(id)options
++              completion:(void (^)(id process, NSError *error))completion;
+ @end
+
+ namespace {
+@@ -145,6 +147,59 @@ int ramApplicationContainer(NSString *__strong &result)
+     return 0;
+ }
+
++int foregroundResult(id process, NSError *error)
++{
++    if (!error) return process ? 0 : 37;
++    for (unsigned depth = 0; error && depth != 3; ++depth) {
++        if ([error.localizedFailureReason localizedCaseInsensitiveContainsString:@"system is locked"])
++            return 36;
++        id next = error.userInfo[NSUnderlyingErrorKey];
++        error = [next isKindOfClass:NSError.class] ? next : nil;
++    }
++    return 35;
++}
++
++// Public WebKit source uses this service to receive a typed launch result.
++// Only the default options are used for the single, verified test bundle.
++int openForeground(mach_timebase_info_data_t scale, uint64_t deadlineUs)
++{
++    void *library = dlopen("/System/Library/PrivateFrameworks/SpringBoardServices.framework/SpringBoardServices",
++                           RTLD_NOW | RTLD_LOCAL);
++    if (!library) return report("foreground_service_framework_unavailable", 32);
++    using CreateService = void *(*)();
++    auto create = reinterpret_cast<CreateService>(dlsym(library, "SBSCreateOpenApplicationService"));
++    Class optionsClass = NSClassFromString(@"FBSOpenApplicationOptions");
++    if (!create || ![optionsClass respondsToSelector:@selector(optionsWithDictionary:)])
++        return report("foreground_service_unavailable", 33);
++    id service = (__bridge_transfer id)create();
++    id options = [optionsClass optionsWithDictionary:@{}];
++    if (!options || ![service respondsToSelector:@selector(openApplication:withOptions:completion:)])
++        return report("foreground_service_unavailable", 33);
++    if (microseconds(scale) >= deadlineUs)
++        return report("foreground_service_timeout", 34);
++    __block int result = -1;
++    [service openApplication:BundleID withOptions:options completion:^(id process, NSError *error) {
++        if (microseconds(scale) >= deadlineUs) return;
++        const int outcome = foregroundResult(process, error);
++        int waiting = -1;
++        __atomic_compare_exchange_n(&result, &waiting, outcome, false, __ATOMIC_RELEASE, __ATOMIC_RELAXED);
++    }];
++    int outcome;
++    for (;;) {
++        outcome = __atomic_load_n(&result, __ATOMIC_ACQUIRE);
++        if (outcome >= 0 || microseconds(scale) >= deadlineUs) break;
++        [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.01]];
++        if (__atomic_load_n(&result, __ATOMIC_ACQUIRE) < 0 && microseconds(scale) < deadlineUs) usleep(1000);
++    }
++    switch (outcome) {
++        case 0: return report("foreground_request_accepted", 0);
++        case 35: return report("foreground_service_refused", 35);
++        case 36: return report("foreground_service_reports_locked", 36);
++        case 37: return report("foreground_service_process_missing", 37);
++        default: return report("foreground_service_timeout", 34);
++    }
++}
++
+ struct Registration {
+     Class proxyClass = Nil;
+     id workspace = nil;
+@@ -202,10 +257,7 @@ int open(mach_timebase_info_data_t scale, uint64_t latestOpenUs)
+         }
+         if (microseconds(scale) >= latestOpenUs)
+             return report("registry_lookup_overran", 19);
+-        if (![workspace respondsToSelector:@selector(openApplicationWithBundleID:)])
+-            return report("foreground_request_unavailable", 9);
+-        return [workspace openApplicationWithBundleID:BundleID] ?
+-            report("foreground_request_accepted", 0) : report("foreground_request_refused", 10);
++        return openForeground(scale, latestOpenUs);
+     }
+ };
+ }

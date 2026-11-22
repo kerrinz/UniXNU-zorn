@@ -1,0 +1,48 @@
+--- a/MiniIOSurface.cpp
++++ b/MiniIOSurface.cpp
+@@ -98,6 +98,20 @@
+ 
+ static IOLock *         gSurfaceLock;
+ static MiniIOSurface *  gSurfaceTable[MINISURF_TABLE_SIZE];     /* index = surface number; [0] unused */
++// Protected by gSurfaceLock alongside gSurfaceTable. Preserve ascending SID
++// order so the backing comparison budget and ambiguous-match behavior agree.
++static uint64_t gSurfaceOccupied[(MINISURF_TABLE_SIZE + 63) / 64];
++static unsigned nextOccupiedSurface(unsigned start)
++{
++    unsigned word = start / 64;
++    if (start >= MINISURF_TABLE_SIZE) return MINISURF_TABLE_SIZE;
++    uint64_t bits = gSurfaceOccupied[word] & (~uint64_t(0) << (start % 64));
++    while (!bits) {
++        if (++word >= sizeof(gSurfaceOccupied) / sizeof(gSurfaceOccupied[0])) return MINISURF_TABLE_SIZE;
++        bits = gSurfaceOccupied[word];
++    }
++    return word * 64 + __builtin_ctzll(bits);
++}
+ static uint32_t         gSurfaceNext = 1;
+ static uint32_t         gSurfaceCount;
+ static uint64_t         gSurfaceBytes;
+@@ -757,6 +771,7 @@
+ 	s->holders = 1;
+ 	info->sid = sid;
+ 	info->traceID = sid;
++	gSurfaceOccupied[sid / 64] |= uint64_t(1) << (sid % 64);
+ 	gSurfaceTable[sid] = s;                 /* the table owns the object until the last holder goes */
+ 	gSurfaceCount++;
+ 	gSurfaceBytes += alloc;
+@@ -788,6 +803,7 @@
+ 	if (--s->holders != 0) {
+ 		return;
+ 	}
++	gSurfaceOccupied[s->sid / 64] &= ~(uint64_t(1) << (s->sid % 64));
+ 	gSurfaceTable[s->sid] = NULL;
+     zornSurfaceFence246[s->sid]=0;
+ 	gSurfaceCount--;
+@@ -821,7 +837,7 @@
+     *status=ZornSurfaceUnavailable246;
+     if(!gSurfaceLock || !IOLockTryLock(gSurfaceLock))return nullptr;
+     unsigned budget=32768;MiniIOSurface *found=nullptr;bool ambiguous=false;
+-    for(unsigned sid=1;sid<MINISURF_TABLE_SIZE;++sid) {
++    for(unsigned sid=nextOccupiedSurface(1);sid<MINISURF_TABLE_SIZE;sid=nextOccupiedSurface(sid+1)) {
+         auto *surface=gSurfaceTable[sid];
+         if(!surface || surface->info.allocSize!=backing.bytes)continue;
+         struct View {IOMemoryDescriptor *memory;uint64_t offset;} view{

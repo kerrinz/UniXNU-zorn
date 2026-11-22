@@ -1,0 +1,138 @@
+--- a/MiniIOMobileFramebuffer.cpp
++++ b/MiniIOMobileFramebuffer.cpp
+@@ -39,6 +39,8 @@
+ #include "ZornGopWriterEpoch343.h"
+ #include "ZornGopLiveSession348.h"
+ #include "ZornLogicalScanout480.h"
++#include "ZornOpticalPresentMarkers486.h"
++#include "record-identity/ZornPlatformTrialIdentity26.h"
+ #include "ZornScanoutSeconds482.h"
+ #include "ZornLongPresentGap483.h"
+ #include "ZornPanelSampling383.h"
+@@ -764,6 +766,22 @@
+     uint32_t startUs, sampled, changed, firstChangedUs, lastChangedUs;
+ };
+ static ZornRgbScanout453 zornRgbActive453, zornRgbPublished453;
++// Only the live GOP writer can touch these saved strip pixels.
++static ZornOpticalPresentMarkers486::Overlay optical486[2];
++static auto &opticalSlot486(uint32_t address)
++{
++    return optical486[address == ZORN_SCANOUT_BACK];
++}
++extern "C" bool zorn26_restore_optical486(uint8_t *target, const uint8_t *visible, uint32_t address)
++{
++    const auto &pixels = opticalSlot486(address);
++    if (!pixels.valid) return false;
++    const auto *source = reinterpret_cast<const volatile uint32_t *>(visible);
++    ZornLogicalScanout480::expandForRestoreWith(target, [&](unsigned y, unsigned x) {
++        return pixels.pristine(source, y, x);
++    });
++    return true;
++}
+ 
+ static ZornScanoutSeconds482::Trace zornActiveSeconds482, zornPublishedSeconds482;
+ static ZornLongPresentGap483::Trace activeGaps483, publishedGaps483;
+@@ -842,6 +860,7 @@
+         s.out[Trace348::StartUs] = s.sustained.startUs = uint32_t(zornDisplayUptimeUs348(begin));
+         zornRgbActive453 = {s.sustained.startUs, 0, 0, 0, 0};
+         zornActiveSeconds482 = {};
++        for (auto &slot : optical486) slot.valid = false;
+         activeGaps483 = {};
+         s.deadlineUs = zornDisplayUptimeUs348(s.deadline);
+         s.out[Trace348::StopUs] = uint32_t(zornDisplayUptimeUs348(s.traceDeadline));
+@@ -2003,6 +2022,7 @@
+                 seedLogical482(target, seedFrom, 0, 0, 0, 0);
+             else
+                 seedLogical482(target, seedFrom, cx0, cy0, cx1, cy1);
++            opticalSlot486(fZornLiveScanout348->buffers.shown().to).repaint(target);
+         } else if (!fDiff && presentWidth == ZORN_SCANOUT_WIDTH && presentHeight == ZORN_SCANOUT_HEIGHT &&
+             fRowBytes == ZORN_SCANOUT_STRIDE &&
+             ((reinterpret_cast<uintptr_t>(target) | reinterpret_cast<uintptr_t>(seedFrom)) & 7) == 0) {
+@@ -2820,8 +2840,13 @@
+         }
+         target = live->writable(fBase, targetAddress);
+         previousPixels = live->visible(fBase);
+-        if (logical && !live->logicalPresented)
+-            ZornLogicalScanout480::seedFromNative(target, previousPixels);
++        if (logical) {
++            auto &slot = opticalSlot486(targetAddress);
++            slot.repaint(target);
++            slot.valid = false;
++            if (!live->logicalPresented)
++                ZornLogicalScanout480::seedFromNative(target, previousPixels);
++        }
+     }
+     ZornStagedLayer420 stagedSources[SWAP_LAYERS]{};
+     bool stagedFrame = false;
+@@ -2997,6 +3022,13 @@
+         const uint32_t visibleRgb = !logical ? RuntimeFrame341::signature(previousPixels, fRowBytes)
+             : live->logicalPresented ? ZornLogicalScanout480::signature(previousPixels) : readyRgb;
+         if (deferLiveSwap(mach_absolute_time())) return retryAfterRestore();
++        if (logical) {
++            static_assert(ZornSustainedScanout400::MaxAttempts < (1u << 11));
++            const uint32_t tag = kZornPlatformTrial[0] | (uint32_t(kZornPlatformTrial[1]) << 8) |
++                ((uint32_t(kZornPlatformTrial[2]) & 3) << 16);
++            opticalSlot486(targetAddress).draw(target, live->sustained.completed + 1, tag);
++            __asm__ volatile("dsb sy" ::: "memory");
++        }
+         uint32_t guard = 0;
+         wrotePixels = live->transfer(*live, swapId, targetAddress,
+             phase ? zornDisplayUptimeUs348(phase->queued) : 0, zornDisplayUptimeUs348(drawn), guard,
+--- a/ZornUiSceneService269.cpp
++++ b/ZornUiSceneService269.cpp
+@@ -36,6 +36,7 @@
+ extern "C" void zorn26_display_live_trace348(uint32_t *);
+ extern "C" void zorn26_scanout_reservation_snapshot345(uint32_t *);
+ extern "C" bool zorn26_with_live_gop348(ZornGopLiveSession348::Session &);
++extern "C" bool zorn26_restore_optical486(uint8_t *, const uint8_t *, uint32_t);
+ extern "C" void zorn26_enable_gop_epoch343(bool);
+ extern "C" void zorn26_gop_diagnostics344(uint32_t *);
+ extern "C" void zorn26_visible_gop_epoch343(ZornGopWriterEpoch343::Frame &);
+@@ -746,7 +747,8 @@
+             if (s.logicalPresented) {
+                 const uint32_t target = s.buffers.writableAddress();
+                 if (!target) return;
+-                ZornLogicalScanout480::expandForRestore(s.writable(original, target), s.visible(original));
++                if (!zorn26_restore_optical486(s.writable(original, target), s.visible(original),
++                                               s.buffers.shown().to)) return;
+                 __asm__ volatile("dsb sy" ::: "memory");
+                 uint32_t transfer[C::Words]{};
+                 auto ready = p.nowUs();
+--- a/ZornLogicalScanout480.h
++++ b/ZornLogicalScanout480.h
+@@ -32,24 +32,29 @@
+ 
+ // Rebuild a native-size frame in the inactive slot before switching QSEED
+ // off. The logical slot can still be the DSI source while this runs.
+-inline void expandForRestore(uint8_t *target, const uint8_t *previous)
++template<class ReadPixel>
++inline void expandForRestoreWith(uint8_t *target, ReadPixel read)
+ {
+     auto *dst = reinterpret_cast<volatile uint32_t *>(target);
+-    auto *src = reinterpret_cast<const volatile uint32_t *>(previous);
+     for (uint32_t y = 0; y < ZORN_SCANOUT_HEIGHT; ++y) {
+         const uint32_t phaseY = y * Height * 256u / ZORN_SCANOUT_HEIGHT;
+         const uint32_t y0 = phaseY >> 8;
+-        const auto *top = src + y0 * StridePixels;
+-        const auto *bottom = y0 + 1 < Height ? top + StridePixels : top;
++        const uint32_t y1 = y0 + 1 < Height ? y0 + 1 : y0;
+         for (uint32_t x = 0; x < ZORN_SCANOUT_WIDTH; ++x) {
+             const uint32_t phaseX = x * Width * 256u / ZORN_SCANOUT_WIDTH;
+             const uint32_t x0 = phaseX >> 8;
+             const uint32_t x1 = x0 + 1 < Width ? x0 + 1 : x0;
+-            const uint32_t upper = interpolate(top[x0], top[x1], phaseX & 255u);
+-            const uint32_t lower = interpolate(bottom[x0], bottom[x1], phaseX & 255u);
++            const uint32_t upper = interpolate(read(y0, x0), read(y0, x1), phaseX & 255u);
++            const uint32_t lower = interpolate(read(y1, x0), read(y1, x1), phaseX & 255u);
+             dst[y * StridePixels + x] = interpolate(upper, lower, phaseY & 255u);
+         }
+     }
++}
++
++inline void expandForRestore(uint8_t *target, const uint8_t *previous)
++{
++    auto *src = reinterpret_cast<const volatile uint32_t *>(previous);
++    expandForRestoreWith(target, [&](unsigned y, unsigned x) { return src[y*StridePixels+x]; });
+ }
+ 
+ inline uint32_t signature(const uint8_t *memory)

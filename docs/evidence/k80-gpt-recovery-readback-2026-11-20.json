@@ -1,0 +1,185 @@
+{
+  "serial": "92988a43",
+  "product": "zorn",
+  "slot": "a",
+  "recovery": {
+    "family": "TWRP",
+    "properties": {
+      "ro.orangefox.boot": "",
+      "ro.twrp.boot": "1",
+      "ro.twrp.version": "3.7.1_16-POCO_F7_Pro-By_Mr3333_droid"
+    },
+    "identity_scope": "property identity only;not hardware or storage authority"
+  },
+  "context": "Owner reported a firmware flash that left userdata untouched.",
+  "adb_server_port": 5037,
+  "platform_tools": "37.0.1-15733141",
+  "read_only": true,
+  "boot_attempts": 0,
+  "device_writes": false,
+  "device_hold_remains": true,
+  "authorizes_boot": false,
+  "userdata_contents_read": false,
+  "unixnu_contents_read": false,
+  "android_runtime_verified": false,
+  "preflash_primary_matches_postflash_primary": true,
+  "observed_pair_agrees": true,
+  "same_userdata_and_unixnu_partition_entries_as_baseline": true,
+  "protected_partitions": {
+    "userdata": {
+      "name": "userdata",
+      "type_guid": "1b81e7e6-f50d-419b-a739-2aeef8da3335",
+      "unique_guid": "cc6ddf0b-0ed0-d42e-76e4-cd44c1a849f4",
+      "first_lba": 3112704,
+      "last_lba": 47271679,
+      "attributes": "0x0000000000000000"
+    },
+    "unixnu": {
+      "name": "unixnu",
+      "type_guid": "0fc63daf-8483-4772-8e79-3d69d8477de4",
+      "unique_guid": "b279731f-ccad-4ef5-a8b7-e7440cd08de3",
+      "first_lba": 47271680,
+      "last_lba": 64048895,
+      "attributes": "0x0000000000000000"
+    }
+  },
+  "primary": {
+    "byte_for_byte_identical": false,
+    "changed_byte_offsets": [
+      4112,
+      4113,
+      4114,
+      4115,
+      4184,
+      4185,
+      4186,
+      4187,
+      12086
+    ],
+    "checksum_verified": true,
+    "attributes_only_delta": true,
+    "entry_changes": [
+      {
+        "ordinal": 31,
+        "before": {
+          "name": "vm-bootsys_b",
+          "type_guid": "77036cd4-03d5-42bb-8ed1-37e5a88baa34",
+          "unique_guid": "745318b7-819a-b55f-53cf-82da630e733f",
+          "first_lba": 214272,
+          "last_lba": 219391,
+          "attributes": "0x003b000000000000"
+        },
+        "after": {
+          "name": "vm-bootsys_b",
+          "type_guid": "77036cd4-03d5-42bb-8ed1-37e5a88baa34",
+          "unique_guid": "745318b7-819a-b55f-53cf-82da630e733f",
+          "first_lba": 214272,
+          "last_lba": 219391,
+          "attributes": "0x00bb000000000000"
+        },
+        "changed_attribute_bits": [
+          55
+        ],
+        "attributes_only": true
+      }
+    ],
+    "before_header_crc32": "0xe8bb0228",
+    "after_header_crc32": "0x184c6997",
+    "before_array_crc32": "0xb53e1c89",
+    "after_array_crc32": "0x2a12a40d"
+  },
+  "backup": {
+    "byte_for_byte_identical": false,
+    "changed_byte_offsets": [
+      3894,
+      16400,
+      16401,
+      16402,
+      16403,
+      16472,
+      16473,
+      16474,
+      16475
+    ],
+    "checksum_verified": true,
+    "attributes_only_delta": true,
+    "entry_changes": [
+      {
+        "ordinal": 31,
+        "before": {
+          "name": "vm-bootsys_b",
+          "type_guid": "77036cd4-03d5-42bb-8ed1-37e5a88baa34",
+          "unique_guid": "745318b7-819a-b55f-53cf-82da630e733f",
+          "first_lba": 214272,
+          "last_lba": 219391,
+          "attributes": "0x003b000000000000"
+        },
+        "after": {
+          "name": "vm-bootsys_b",
+          "type_guid": "77036cd4-03d5-42bb-8ed1-37e5a88baa34",
+          "unique_guid": "745318b7-819a-b55f-53cf-82da630e733f",
+          "first_lba": 214272,
+          "last_lba": 219391,
+          "attributes": "0x00bb000000000000"
+        },
+        "changed_attribute_bits": [
+          55
+        ],
+        "attributes_only": true
+      }
+    ],
+    "before_header_crc32": "0x45601365",
+    "after_header_crc32": "0xb59778da",
+    "before_array_crc32": "0xb53e1c89",
+    "after_array_crc32": "0x2a12a40d"
+  },
+  "inputs": {
+    "reference_primary": {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/gpt-recovery-readback-20261120/reference-primary.bin",
+      "bytes": 24576,
+      "sha256": "ebe6365fefb07e8693e5f4e32e3b4e7fc065a73518becd9b0de7e16318ead967"
+    },
+    "reference_backup": {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/gpt-recovery-readback-20261120/reference-backup.bin",
+      "bytes": 20480,
+      "sha256": "c659f0aecb0f237147a8810adc540f4c26b4d31c467985471bf4179f2cb4c054"
+    },
+    "observed_primary": {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/gpt-recovery-readback-20261120/observed-primary.bin",
+      "bytes": 24576,
+      "sha256": "034b17a9fda12cde32d2af7659e881ef46e413b1789812f45bbde3478abf6b00"
+    },
+    "observed_backup": {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/gpt-recovery-readback-20261120/observed-backup.bin",
+      "bytes": 20480,
+      "sha256": "07367eb94c0ce0ffe8a2dcf4750d0bd263088c71913cbbac3665bf1a58c8fbbb"
+    }
+  },
+  "records": {
+    "read-pair.py": {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/gpt-recovery-readback-20261120/read-pair.py",
+      "bytes": 6012,
+      "sha256": "6929dfba4a1ab4ec01aa4e1a742708bb20e976e4758dc30e12b2ded60c77d409"
+    },
+    "ready.json": {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/gpt-recovery-readback-20261120/ready.json",
+      "bytes": 1545,
+      "sha256": "ab583c4272aa4f4d7a58f728ca4281f1fa24a4e5c8e5e764cb2532807cc670b3"
+    },
+    "one-shot.claim.json": {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/gpt-recovery-readback-20261120/one-shot.claim.json",
+      "bytes": 221,
+      "sha256": "60efa633ad157cb2cd075815b5cb4efc97c6dbe6c9f401cdd6f2fda14c42a7cb"
+    },
+    "capture.json": {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/gpt-recovery-readback-20261120/capture.json",
+      "bytes": 1125,
+      "sha256": "16d0147af9c3720ac43e996400b487d2bbf572b3952e6d95e65c0e556236699e"
+    },
+    "comparison.json": {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/gpt-recovery-readback-20261120/comparison.json",
+      "bytes": 4086,
+      "sha256": "b718941dc1f7e42071c679d869050ec8de60cd79e11055d14a712af449611656"
+    }
+  }
+}

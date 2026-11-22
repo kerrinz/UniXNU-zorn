@@ -1,0 +1,67 @@
+diff --git a/OpenScreenProbe.mm b/OpenScreenProbe.mm
+index 55de769..1714e13 100644
+--- a/OpenScreenProbe.mm
++++ b/OpenScreenProbe.mm
+@@ -99,26 +99,41 @@ bool isExpectedURL(NSURL *url)
+     return [url isKindOfClass:NSURL.class] && url.isFileURL && [url.path isEqualToString:BundlePath];
+ }
+
+-NSString *ramApplicationContainer()
++int ramApplicationContainer(NSString *__strong &result)
+ {
+-    if (!dlopen("/System/Library/PrivateFrameworks/MobileContainerManager.framework/MobileContainerManager",
+-                RTLD_NOW | RTLD_LOCAL))
+-        return nil;
+     Class containerClass = NSClassFromString(@"MCMAppDataContainer");
++    if (!containerClass) {
++        if (!dlopen("/System/Library/PrivateFrameworks/MobileContainerManager.framework/MobileContainerManager",
++                    RTLD_NOW | RTLD_LOCAL))
++            return report("registry_container_framework_unavailable", 24);
++        containerClass = NSClassFromString(@"MCMAppDataContainer");
++    }
+     if (![containerClass respondsToSelector:@selector(containerWithIdentifier:createIfNecessary:existed:error:)])
+-        return nil;
++        return report("registry_container_allocator_unavailable", 25);
++    NSError *error = nil;
+     id container = [containerClass containerWithIdentifier:BundleID createIfNecessary:YES
+-                                                   existed:nullptr error:nullptr];
++                                                   existed:nullptr error:&error];
++    if (!container) {
++        if ([error.domain isEqualToString:NSPOSIXErrorDomain]) {
++            if (error.code == ENOENT) return report("registry_container_namespace_missing", 30);
++            if (error.code == EACCES || error.code == EPERM)
++                return report("registry_container_access_denied", 31);
++        }
++        return report("registry_container_allocation_failed", 26);
++    }
+     NSURL *url = [container respondsToSelector:@selector(url)] ? [container url] : nil;
+-    if (![url isKindOfClass:NSURL.class] || !url.isFileURL) return nil;
++    if (![url isKindOfClass:NSURL.class] || !url.isFileURL)
++        return report("registry_container_url_invalid", 27);
+     NSString *path = url.path.stringByResolvingSymlinksInPath.stringByStandardizingPath;
+-    if (![path hasPrefix:@"/private/var/mobile/Containers/Data/Application/"]) return nil;
++    if (![path hasPrefix:@"/private/var/mobile/Containers/Data/Application/"])
++        return report("registry_container_path_mismatch", 28);
+     struct statfs var{}, target{};
+     if (statfs("/private/var", &var) || statfs(path.fileSystemRepresentation, &target) ||
+         std::strcmp(target.f_fstypename, "ramfs") ||
+         std::memcmp(&var.f_fsid, &target.f_fsid, sizeof(var.f_fsid)))
+-        return nil;
+-    return path;
++        return report("registry_container_filesystem_unverified", 29);
++    result = path;
++    return 0;
+ }
+
+ struct Registration {
+@@ -144,8 +159,8 @@ int prepare()
+         if (!volatileAppRegistry()) return report("registry_mount_unverified", 14);
+         if (![workspace respondsToSelector:@selector(registerApplicationDictionary:)])
+             return report("registry_bundle_request_unavailable", 20);
+-        NSString *container = ramApplicationContainer();
+-        if (!container) return report("registry_bundle_container_unavailable", 23);
++        NSString *container = nil;
++        if (const int failure = ramApplicationContainer(container)) return failure;
+         // Identifiers and paths describe the signed test bundle and its actual RAM container.
+         NSDictionary *application = @{
+             @"ApplicationType": @"System",

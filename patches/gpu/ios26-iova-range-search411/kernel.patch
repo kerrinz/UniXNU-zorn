@@ -1,0 +1,79 @@
+diff --git a/direct-runtime/ZornGen7DirectVm26.cpp b/direct-runtime/ZornGen7DirectVm26.cpp
+--- a/direct-runtime/ZornGen7DirectVm26.cpp
++++ b/direct-runtime/ZornGen7DirectVm26.cpp
+@@ -223,6 +223,28 @@
+         if(end>offset)offset=end;
+     }
+ }
++// Attach audits each region's disjoint, ascending ranges. Map inserts into
++// that order and unmap removes a consecutive run. Never search across the split.
++size_t ZornGen7DirectVm26::rangeLowerBound(unsigned upper, uint64_t iova) const
++{
++    size_t first = upper ? lower_count_ : 0;
++    size_t end = upper ? spanCount() : lower_count_;
++    while (first < end) {
++        const size_t middle = first + (end - first) / 2;
++        if (ranges_[middle].iova < iova) first = middle + 1;
++        else end = middle;
++    }
++    return first;
++}
++bool ZornGen7DirectVm26::rangeOverlaps(unsigned upper, uint64_t iova, size_t bytes) const
++{
++    const size_t first = upper ? lower_count_ : 0;
++    const size_t end = upper ? spanCount() : lower_count_;
++    const size_t at = rangeLowerBound(upper, iova);
++    // Compare distances to avoid wrapping at the end of the upper aperture.
++    return (at > first && iova - ranges_[at - 1].iova < ranges_[at - 1].bytes) ||
++           (at < end && ranges_[at].iova - iova < bytes);
++}
+ IOReturn ZornGen7DirectVm26::preflight(const NativeAdrenoMemory *memory,unsigned upper,uint64_t iova,
+     unsigned permissions,unsigned writeback,unsigned shareability) const
+ {
+@@ -243,11 +265,7 @@
+             first262>UINT32_MAX?UINT32_MAX:uint32_t(first262),second262>UINT32_MAX?UINT32_MAX:uint32_t(second262));
+         return kIOReturnNoResources;
+     }
+-    for(size_t i=0;i<spanCount();++i) {
+-        /* Native addresses may end at 2^64; compare offsets in the region. */
+-        if((i<lower_count_)==!upper && iova<=ranges_[i].iova+(ranges_[i].bytes-1) &&
+-            ranges_[i].iova<=iova+(memory->bytes()-1))return kIOReturnBusy;
+-    }
++    if (rangeOverlaps(upper, iova, memory->bytes())) return kIOReturnBusy;
+     if(a->config.output_bits<32 || a->config.output_bits>48)return kIOReturnBadArgument;
+     uint64_t offset=0,limit=UINT64_C(1)<<a->config.output_bits;
+     for(size_t j=0;j<memory->spanCount();++j) {
+@@ -320,7 +338,7 @@
+ void ZornGen7DirectVm26::insert(size_t n,unsigned upper)
+ {
+     const size_t count=spanCount();
+-    size_t at=0;while(at<count && ranges_[at].iova<ranges_[count].iova)++at;
++    const size_t at = rangeLowerBound(upper, ranges_[count].iova);
+     reverse(ranges_+at,ranges_+count);reverse(ranges_+count,ranges_+count+n);reverse(ranges_+at,ranges_+count+n);
+     if(upper)upper_count_+=n;else lower_count_+=n;
+ }
+@@ -413,8 +431,10 @@
+     clock.lap(1,2);
+     /* The mapping's spans are consecutive in the table; unmap them in one transaction. */
+     const size_t spans=record->spans;
+-    size_t at=0;while(at<spanCount() && ranges_[at].iova!=record->iova)++at;
+-    if(spans>spanCount()-at)return fail(ZornSmmuSparse4KStateMismatch);
++    const size_t end = upper ? spanCount() : lower_count_;
++    const size_t at = rangeLowerBound(upper, record->iova);
++    if (at == end || ranges_[at].iova != record->iova || spans > end - at)
++        return fail(ZornSmmuSparse4KStateMismatch);
+     for(size_t i=0;i<spans;++i) {
+         const auto &span=record->memory->spans()[i];
+         const ZornSmmuSparse4KRange &r=ranges_[at+i];
+diff --git a/direct-runtime/ZornGen7DirectVm26.h b/direct-runtime/ZornGen7DirectVm26.h
+--- a/direct-runtime/ZornGen7DirectVm26.h
++++ b/direct-runtime/ZornGen7DirectVm26.h
+@@ -109,6 +109,8 @@
+     void freeMetadata();
+     Mapping *find(uint64_t) const;
+     const Mapping *findAt(uint64_t handle, uint64_t iova) const;
++    size_t rangeLowerBound(unsigned upper, uint64_t iova) const;
++    bool rangeOverlaps(unsigned upper, uint64_t iova, size_t bytes) const;
+     void insert(size_t,unsigned);
+     void erase(size_t,size_t,unsigned);
+     IOReturn preflight(const NativeAdrenoMemory *,unsigned,uint64_t,unsigned,unsigned,unsigned) const;

@@ -1,0 +1,38 @@
+--- a/ZornUiSceneService269.cpp
++++ b/ZornUiSceneService269.cpp
+@@ -933,8 +933,10 @@
+         absolutetime_to_nanoseconds(deadline, &deadlineNs);
+         // Admission still uses the board probe deadline. Only an admitted
+         // native writer may continue holding the existing board resources.
++        // Reserve eight seconds beyond the owner deadline for Recovery. The
++        // owner separately reserves drain and post-restore sampling time.
+         const uint64_t activeDeadlineUs = clientMayOwn ?
+-            Sync401::BootLimitUs - 15000000 : deadlineNs / 1000;
++            Sync401::BootLimitUs - 8000000 : deadlineNs / 1000;
+         auto native = [&](void *writer) {
+             namespace G = ZornVigMediaGeometry;
+             uint32_t original[G::Words]{};
+--- a/ZornUfsOwner26.cpp
++++ b/ZornUfsOwner26.cpp
+@@ -939,8 +939,10 @@
+ }
+ extern "C" unsigned zorn26_cdc_interval262(void *context){
+     if(!zorn_serial_idle265(context))return 3;
+-    // Only the seven ready screenshot chunks use a bounded temporary3s cadence.
+-    // Actual GPU gates,normal frame completions and285s/38frame caps are intact.
++    // These slots wait for the display return and immutable screenshot.
++    // Poll/send once per second only in the final bounded part of the mux.
++    // The transport still requires completion of the preceding transfer.
++    if (zornSerialMux265.normal >= 28 && zornSerialMux265.wire < 38) return 1;
+     return zorn26_serial_shot_ready265() && zornSerialMux265.offset<ZornSerialShot265::Bytes?3:9;
+ }
+ 
+@@ -1609,7 +1611,7 @@
+ {
+     // Keep two slots for the asynchronous display result without delaying
+     // GPU gates or changing the 30-normal-frame and 38-packet limits.
+-    return idle && normal >= 28 && normal < 30 && uptimeUs < 287000000 &&
++    return idle && normal >= 28 && normal < 30 && uptimeUs < 294000000 &&
+            (!displayEnded || (displayRestored && !postRefresh));
+ }
+ 

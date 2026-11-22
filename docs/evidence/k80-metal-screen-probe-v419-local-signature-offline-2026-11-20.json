@@ -1,0 +1,99 @@
+{
+  "scope": "Local package validation for the exact ScreenProbe v419 workload on both supported ABI builds.",
+  "result": {
+    "build_id": "9588b345c6f0b5fd18af61e40c78bf91",
+    "source_pair": {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/screen-probe-20261120/frame-timing-v419/pair.json",
+      "bytes": 1573,
+      "sha256": "e50b893db3fb332f4355f629e78c0c970d60198a3a3f4235752b8259319f8b16"
+    },
+    "signed_bundles": {
+      "K80_arm64e": {
+        "signature": "local ad hoc",
+        "source_build": {
+          "path": "/Volumes/macData/projects/ios-zorn/out/zorn/screen-probe-20261120/frame-timing-v419/K80_arm64e/build.json",
+          "bytes": 4340,
+          "sha256": "15e4fb0f45ec522a13cdcad3105930015114bae9f0a4c4ec97bc86045fd2bbd7"
+        },
+        "command": [
+          "/usr/bin/codesign",
+          "--sign",
+          "-",
+          "--timestamp=none",
+          "/Volumes/macData/projects/ios-zorn/out/zorn/screen-probe-20261120/frame-timing-v419-signed-local/K80_arm64e/ScreenProbe.app"
+        ],
+        "verified_local_code_signature": true,
+        "executable": {
+          "path": "/Volumes/macData/projects/ios-zorn/out/zorn/screen-probe-20261120/frame-timing-v419-signed-local/K80_arm64e/ScreenProbe.app/ScreenProbe",
+          "bytes": 100944,
+          "sha256": "f53457e66f57259837d4219429c36739cd0f9916f7950bfd9f130970c23a047c"
+        },
+        "metallib": {
+          "path": "/Volumes/macData/projects/ios-zorn/out/zorn/screen-probe-20261120/frame-timing-v419-signed-local/K80_arm64e/ScreenProbe.app/ScreenProbe.metallib",
+          "bytes": 6922,
+          "sha256": "742a5941f50db8f0496b20c46ac01cf014f0a4bcc4944d75b1748d763a74247c"
+        },
+        "plist": {
+          "path": "/Volumes/macData/projects/ios-zorn/out/zorn/screen-probe-20261120/frame-timing-v419-signed-local/K80_arm64e/ScreenProbe.app/Info.plist",
+          "bytes": 1242,
+          "sha256": "ae6e00eb8be1e56247edd2c17b65da8ad6191a42ca60dd292cb38931113c07a0"
+        },
+        "code_resources": {
+          "path": "/Volumes/macData/projects/ios-zorn/out/zorn/screen-probe-20261120/frame-timing-v419-signed-local/K80_arm64e/ScreenProbe.app/_CodeSignature/CodeResources",
+          "bytes": 2032,
+          "sha256": "979fdf2af94c19bf44676e9cd07079f0fb5102821d2b790e7f2712331141c5a1"
+        }
+      },
+      "reference_arm64": {
+        "signature": "local ad hoc",
+        "source_build": {
+          "path": "/Volumes/macData/projects/ios-zorn/out/zorn/screen-probe-20261120/frame-timing-v419/reference_arm64/build.json",
+          "bytes": 4358,
+          "sha256": "b858c2a7b066e4e1cb1257b1533298e9139bf549b6233f74986993281f676bff"
+        },
+        "command": [
+          "/usr/bin/codesign",
+          "--sign",
+          "-",
+          "--timestamp=none",
+          "/Volumes/macData/projects/ios-zorn/out/zorn/screen-probe-20261120/frame-timing-v419-signed-local/reference_arm64/ScreenProbe.app"
+        ],
+        "verified_local_code_signature": true,
+        "executable": {
+          "path": "/Volumes/macData/projects/ios-zorn/out/zorn/screen-probe-20261120/frame-timing-v419-signed-local/reference_arm64/ScreenProbe.app/ScreenProbe",
+          "bytes": 99968,
+          "sha256": "41ec2ffb43d51501b1ff420bdbd57593b885b66a882dbe09c2a465572c4e8148"
+        },
+        "metallib": {
+          "path": "/Volumes/macData/projects/ios-zorn/out/zorn/screen-probe-20261120/frame-timing-v419-signed-local/reference_arm64/ScreenProbe.app/ScreenProbe.metallib",
+          "bytes": 6922,
+          "sha256": "742a5941f50db8f0496b20c46ac01cf014f0a4bcc4944d75b1748d763a74247c"
+        },
+        "plist": {
+          "path": "/Volumes/macData/projects/ios-zorn/out/zorn/screen-probe-20261120/frame-timing-v419-signed-local/reference_arm64/ScreenProbe.app/Info.plist",
+          "bytes": 1242,
+          "sha256": "ae6e00eb8be1e56247edd2c17b65da8ad6191a42ca60dd292cb38931113c07a0"
+        },
+        "code_resources": {
+          "path": "/Volumes/macData/projects/ios-zorn/out/zorn/screen-probe-20261120/frame-timing-v419-signed-local/reference_arm64/ScreenProbe.app/_CodeSignature/CodeResources",
+          "bytes": 2032,
+          "sha256": "979fdf2af94c19bf44676e9cd07079f0fb5102821d2b790e7f2712331141c5a1"
+        }
+      }
+    },
+    "device_install_verified": false,
+    "device_foreground_verified": false,
+    "phone_access": false,
+    "root_changed": false
+  },
+  "signed_pair": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/screen-probe-20261120/frame-timing-v419-signed-local/signed-pair.json",
+    "bytes": 4115,
+    "sha256": "240bd049de5e366b64e34f1dc55f5c8baf6fc946d3868fbe02b42d81caf95385"
+  },
+  "acceptance_pending": [
+    "Installed and launched in foreground on both exact target builds",
+    "Matching complete-panel video and time-aligned CDC"
+  ],
+  "physical_frame_rate_qualified": false
+}

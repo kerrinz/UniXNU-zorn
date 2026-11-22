@@ -1,0 +1,26 @@
+--- a/ZornUiSceneService269.cpp
++++ b/ZornUiSceneService269.cpp
+@@ -829,7 +829,12 @@
+     const uint64_t deadlineUs = deadlineNs / 1000;
+     D::TearArmWindow measuredArm{};
+     uint32_t calibrationMode = 0;
+-    if (port.readIntf(P::Cmd::AutoRefreshConfig, calibrationMode) && calibrationMode == P::Inherited) {
++    // Ordinary presentation owns each command START. Autonomous 2-TE
++    // can advance while a completed flip is being attributed to its buffer.
++    uint32_t autonomousTrial = 0;
++    if (PE_parse_boot_argn("zorn26_autonomous_scanout_trial", &autonomousTrial, sizeof(autonomousTrial)) &&
++        autonomousTrial == 1 &&
++        port.readIntf(P::Cmd::AutoRefreshConfig, calibrationMode) && calibrationMode == P::Inherited) {
+         measuredArm = D::measureTearArmWindow(port, deadlineUs);
+         if (!port.readIntf(P::Cmd::AutoRefreshConfig, calibrationMode) || calibrationMode != P::Inherited)
+             measuredArm = {};
+@@ -969,7 +974,8 @@
+                     qseedRoundTrip476[Q::ForwardUs] = result[C::DsiUs];
+                 if (transferred) {
+                     s.logicalPresented = true;
+-                    if (!c.twoTe.start(p, s.buffers, s.deadlineUs)) s.buffers.markUncertain();
++                    if (c.twoTe.arm.safeLines && !c.twoTe.start(p, s.buffers, s.deadlineUs))
++                        s.buffers.markUncertain();
+                 }
+             }
+             s.sustained.lastTransfer = result[C::Status];

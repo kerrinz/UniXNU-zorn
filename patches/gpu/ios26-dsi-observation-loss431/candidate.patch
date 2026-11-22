@@ -1,0 +1,258 @@
+--- a/ZornDpuAutoRefreshTransfer340.h
++++ b/ZornDpuAutoRefreshTransfer340.h
+@@ -14,6 +14,13 @@
+     TearIrqBase = 0x36800, TearEnable = 0, TearStatus = 4, TearClear = 8, TearBytes = 12,
+     AutoKickoff = 1, WritePointerIrq = 2, TearDoneMask = AutoKickoff | WritePointerIrq,
+     WriteLine = 0x2b0, InheritedAutoConfig = 0x8000003c, PendingFlush = 1, WriteAdvanced = 2,
++};
++enum TransferFailure : uint32_t {
++    SampleFailed = 1, UnexpectedFlush, ClockRegressed, PollGap,
++    DoneWithoutLatchedKickoff, AutoStatusUnreadable, AutoRefreshBusy,
++    FrameCounterUnreadable, LeaseLost, CompletionAckFailed, FrameDeltaMismatch,
++    SourceUnreadable, SourceMismatch, FirstSourceWrite, SecondSourceWrite,
++    FlushWrite, ProgramSampleFailed, FlushNotPending, EventsAlreadyActive, WriteLineAdvanced,
+ };
+ enum Result : uint32_t {
+     NotRun, RouteUnavailable, GopBusy, LeaseUnavailable, ReadUnavailable,
+@@ -61,6 +68,7 @@
+     uint64_t programmed = 0, completed = 0;
+     uint32_t source0 = 0, source1 = 0, guard = 0;
+     IdleWait wait;
++    TransferFailure transferFailure{};
+ };
+ inline constexpr uint32_t ObservationGapUs = 50000;
+ using PendingFlushNotice = void (*)(void *);
+@@ -258,35 +266,70 @@
+     out[StartMs] = uint32_t(began / 1000);
+     // After the first attempted source store, a refusal retains the two
+     // buffers and all controller resources. Never retry unknown scanout.
+-    if (target && (!port.writeMdp(Cmd::Vig0Source, target) ||
+-                   !port.writeMdp(Cmd::Vig1Source, target))) return;
+-    if (!port.writeMdp(Cmd::CtlFlush, Cmd::VigFlush) || !sample() || flush != Cmd::VigFlush || !clean() ||
+-        out[LastWriteLine] != out[InitialWriteLine]) return;
++    auto programFailed = [&](TransferFailure reason) {
++        if (timing) timing->transferFailure = reason;
++    };
++    if (target && !port.writeMdp(Cmd::Vig0Source, target)) {
++        programFailed(FirstSourceWrite);
++        return;
++    }
++    if (target && !port.writeMdp(Cmd::Vig1Source, target)) {
++        programFailed(SecondSourceWrite);
++        return;
++    }
++    if (!port.writeMdp(Cmd::CtlFlush, Cmd::VigFlush)) {
++        programFailed(FlushWrite);
++        return;
++    }
++    if (!sample()) {
++        programFailed(ProgramSampleFailed);
++        return;
++    }
++    if (flush != Cmd::VigFlush) {
++        programFailed(FlushNotPending);
++        return;
++    }
++    if (!clean()) {
++        programFailed(EventsAlreadyActive);
++        return;
++    }
++    if (out[LastWriteLine] != out[InitialWriteLine]) {
++        programFailed(WriteLineAdvanced);
++        return;
++    }
+     out[Evidence] = PendingFlush;
+     // The flush is confirmed and refusal from here retains both buffers.
+     // Admission may queue a successor while we still own the current scanout.
+     if (live && notice) notice(noticeContext);
+ 
++    auto lost = [&](TransferFailure reason) {
++        if (timing) timing->transferFailure = reason;
++        out[Status] = ObservationLost;
++    };
+     out[Status] = Timeout;
+     uint64_t previous = began;
+     while (out[Polls] < maxPolls && port.nowUs() - began < deadlineUs) {
+         ++out[Polls];
+-        if (!sample() || (flush & ~Cmd::VigFlush)) {
+-            out[Status] = ObservationLost;
++        if (!sample()) {
++            lost(SampleFailed);
++            return;
++        }
++        if (flush & ~Cmd::VigFlush) {
++            lost(UnexpectedFlush);
+             return;
+         }
+         const uint64_t now = port.nowUs();
+         const uint64_t elapsed = now - began;
+         if (elapsed >= deadlineUs) return;
+         if (now < previous) {
+-            out[Status] = ObservationLost;
++            lost(ClockRegressed);
+             return;
+         }
+         const uint64_t gap = now - previous;
+         previous = now;
+         if (gap > out[MaxGapUs]) out[MaxGapUs] = uint32_t(gap);
+         if (gap > ObservationGapUs) {
+-            out[Status] = ObservationLost;
++            lost(PollGap);
+             return;
+         }
+         const uint32_t observedAt = uint32_t(elapsed + 1);
+@@ -296,16 +339,51 @@
+         if ((out[LastTear] & TearDoneMask) == TearDoneMask && (out[Evidence] & WriteAdvanced) &&
+             !out[KickoffUs]) out[KickoffUs] = observedAt;
+         if (out[LastDsi] & Cmd::DsiDone) {
+-            out[Status] = ObservationLost;
+-            if (flush || !out[LatchUs] || !out[KickoffUs]) return;
++            if (flush || !out[LatchUs] || !out[KickoffUs]) {
++                lost(DoneWithoutLatchedKickoff);
++                return;
++            }
+             out[DsiUs] = observedAt;
+             uint32_t autoStatus = 0, currentFrames = 0;
+-            if (!port.readIntf(Cmd::AutoRefreshStatus, autoStatus) || autoStatus ||
+-                !port.readIntf(Cmd::InterfaceFrames, currentFrames) || !port.lease() || !acknowledge()) return;
++            if (!port.readIntf(Cmd::AutoRefreshStatus, autoStatus)) {
++                lost(AutoStatusUnreadable);
++                return;
++            }
++            if (autoStatus) {
++                lost(AutoRefreshBusy);
++                return;
++            }
++            if (!port.readIntf(Cmd::InterfaceFrames, currentFrames)) {
++                lost(FrameCounterUnreadable);
++                return;
++            }
++            if (!port.lease()) {
++                lost(LeaseLost);
++                return;
++            }
++            if (!acknowledge()) {
++                lost(CompletionAckFailed);
++                return;
++            }
+             out[FrameDelta] = currentFrames - out[InitialInterfaceFrame];
+-            if (target && (out[FrameDelta] != 1 ||
+-                           !port.readMdp(Cmd::Vig0Source, addr0) || addr0 != target ||
+-                           !port.readMdp(Cmd::Vig1Source, addr1) || addr1 != target)) return;
++            if (target) {
++                if (out[FrameDelta] != 1) {
++                    lost(FrameDeltaMismatch);
++                    return;
++                }
++                auto sourceMatches = [&](uint32_t reg, uint32_t &address) {
++                    if (!port.readMdp(reg, address)) {
++                        lost(SourceUnreadable);
++                        return false;
++                    }
++                    if (address != target) {
++                        lost(SourceMismatch);
++                        return false;
++                    }
++                    return true;
++                };
++                if (!sourceMatches(Cmd::Vig0Source, addr0) || !sourceMatches(Cmd::Vig1Source, addr1)) return;
++            }
+             if (timing) {
+                 timing->completed = now;
+                 timing->source0 = addr0;
+--- a/ZornScanoutLive348.h
++++ b/ZornScanoutLive348.h
+@@ -16,8 +16,10 @@
+              uint32_t target, uint64_t queued, uint64_t ready, uint32_t (&report)[Dpu::Words],
+              uint64_t deadline = 0, uint32_t *guard = nullptr, Dpu::IdleWait *wait = nullptr,
+              Dpu::Mode mode = Dpu::Mode::Live, Dpu::PendingFlushNotice notice = nullptr,
+-             void *noticeContext = nullptr, Dpu::CompletionDelay completionDelay = nullptr)
++             void *noticeContext = nullptr, Dpu::CompletionDelay completionDelay = nullptr,
++             Dpu::TransferFailure *transferFailure = nullptr)
+ {
++    if (transferFailure) *transferFailure = {};
+     if (guard) *guard = 0;
+     if (wait) *wait = {};
+     for (auto &word : report) word = 0;
+@@ -26,6 +28,7 @@
+     Dpu::Timing times{};
+     Dpu::run(port, current, ZORN_SCANOUT_STRIDE, report, target, mode, &times, deadline,
+              notice, noticeContext, completionDelay);
++    if (transferFailure) *transferFailure = times.transferFailure;
+     if (guard) *guard = times.guard;
+     if (wait) *wait = times.wait;
+     if (!report[Dpu::Sequence]) {
+--- a/ZornUiSceneService269.cpp
++++ b/ZornUiSceneService269.cpp
+@@ -323,6 +323,8 @@
+ namespace Sync401 = ZornScreenProbeSync401;
+ Sync401::Plan scanoutPlan401{};
+ uint32_t scanoutPlanPublished401 = 0;
++uint32_t scanoutLoss431[7]{};
++uint32_t scanoutLossPublished431 = 0;
+ 
+ int zornScreenProbeWindow401 SYSCTL_HANDLER_ARGS
+ {
+@@ -345,6 +347,13 @@
+ SYSCTL_PROC(_kern, OID_AUTO, zorn_screenprobe_window, CTLTYPE_OPAQUE | CTLFLAG_RD | CTLFLAG_LOCKED,
+             0, 0, zornScreenProbeWindow401, "S,ZornScreenProbePlan401",
+             "Planned K80 display measurement on this boot");
++
++extern "C" bool zorn26_scanout_loss_snapshot431(uint32_t (&out)[7])
++{
++    if (!__atomic_load_n(&scanoutLossPublished431, __ATOMIC_ACQUIRE)) return false;
++    memcpy(out, scanoutLoss431, sizeof(out));
++    return true;
++}
+ 
+ extern "C" uint32_t zorn26_live_scanout_period381()
+ {
+@@ -525,9 +534,21 @@
+             if (s.sampleAttempt) ++s.out[R::Attempts];
+             uint32_t result[D::Words]{};
+             D::IdleWait prior;
++            D::TransferFailure failure{};
+             const bool transferred = ZornScanoutLive348::present(p, s.buffers, seq, swap, target, queued, ready,
+                 result, s.deadlineUs, &guard, &prior, liveMode, notice, noticeContext,
+-                [](uint32_t us) { IODelay(us); });
++                [](uint32_t us) { IODelay(us); }, &failure);
++            if (s.buffers.uncertain() && failure &&
++                !__atomic_load_n(&scanoutLossPublished431, __ATOMIC_RELAXED)) {
++                scanoutLoss431[0] = s.sustained.startUs;
++                scanoutLoss431[1] = seq;
++                scanoutLoss431[2] = uint32_t(failure);
++                scanoutLoss431[3] = result[D::MaxGapUs];
++                scanoutLoss431[4] = result[D::LastTear];
++                scanoutLoss431[5] = result[D::LastDsi];
++                scanoutLoss431[6] = result[D::FrameDelta];
++                __atomic_store_n(&scanoutLossPublished431, 1u, __ATOMIC_RELEASE);
++            }
+             if (s.sampleAttempt && prior.attempted) {
+                 namespace A = ZornScanoutPhase349;
+                 ++s.phase[A::PriorDsiWaitAttempts];
+--- a/ZornUfsOwner26.cpp
++++ b/ZornUfsOwner26.cpp
+@@ -1042,6 +1042,7 @@
+ #include "ZornQueueAdmission397.h"
+ #include "ZornSustainedScanout400.h"
+ #include "ZornScaledStageTrace408.h"
++extern "C" bool zorn26_scanout_loss_snapshot431(uint32_t (&)[7]);
+ extern "C" bool zorn26_scaled_stage_snapshot408(ZornScaledStageTrace408::Summary &);
+ extern "C" bool zorn26_sustained_scanout_snapshot400(ZornSustainedScanout400::Summary &);
+ extern "C" bool zorn26_queue_admission_snapshot397(ZornQueueAdmission397::Trace &);
+@@ -1198,6 +1199,15 @@
+                 stage.bytes, stage.copyUs, stage.maxCopyUs, stage.stagedDrawUs, stage.directDrawUs);
+             if (count > 0 && unsigned(count) < sizeof(stageSummary))
+                 size = ZornQueueAdmission397::append(line, cap, size, stageSummary, unsigned(count));
++        }
++        uint32_t loss[7]{};
++        if (size > prior && sustained.retain && zorn26_scanout_loss_snapshot431(loss) &&
++            loss[0] == sustained.startUs && loss[1] == sustained.attempts) {
++            char summary[75];
++            const int bytes = snprintf(summary, sizeof(summary), ",lo431=%x/%x/%x/%x/%x/%x/%x",
++                loss[0], loss[1], loss[2], loss[3], loss[4], loss[5], loss[6]);
++            if (bytes > 0 && unsigned(bytes) < sizeof(summary))
++                size = ZornQueueAdmission397::append(line, cap, size, summary, unsigned(bytes));
+         }
+     }
+     if(size){p->emittedPoint=point;zornCallbackEmitted222=callbackPoint;}

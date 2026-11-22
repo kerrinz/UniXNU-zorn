@@ -1,0 +1,154 @@
+--- a/ZornDpuCommandTransfer339.h
++++ b/ZornDpuCommandTransfer339.h
+@@ -26,12 +26,24 @@
+     Status, Sequence, Retain, StartMs, LatchUs, CtlUs, DsiUs, Polls, FrameDelta,
+     InitialAutoConfig, InitialAutoStatus, InitialCtlEnable, InitialCtlStatus,
+     InitialDsi, LastDsi, DpuVersion, DsiVersion, PixelClock, ByteClock, ByteIntfClock,
+-    EscapeClock, InitialCtlStart, InitialCtlFlush, DsiControl, DsiClockControl, BusyUs, BusyReadFailed, Words,
++    EscapeClock, InitialCtlStart, InitialCtlFlush, DsiControl, DsiClockControl, BusyUs, BusyReadFailed, TearPhase499, Words,
+ };
+ 
+ inline constexpr uint32_t DeadlineUs = 50000;
+ constexpr uint32_t DsiHostStatus = 0x08;
+ constexpr uint32_t DsiMdpBusy = 1u << 2;
++constexpr uint32_t TearReadCounter499 = 0x298;
++
++enum class TearPhase : uint32_t { Unknown, BeforeBusy, AfterBusy, NoAdvance, Ambiguous };
++inline TearPhase tearPhase499(uint32_t before, uint32_t busy, uint32_t done)
++{
++    const auto advanceAtBusy = uint16_t((busy >> 16) - (before >> 16));
++    const auto advanceAtDone = uint16_t((done >> 16) - (before >> 16));
++    if (advanceAtBusy > 1 || advanceAtDone > 1 || advanceAtBusy > advanceAtDone)
++        return TearPhase::Ambiguous;
++    if (advanceAtBusy) return TearPhase::BeforeBusy;
++    return advanceAtDone ? TearPhase::AfterBusy : TearPhase::NoAdvance;
++}
+ 
+ struct Timing {
+     uint64_t programmed = 0, completed = 0;
+@@ -114,6 +126,9 @@
+         if (!port.readDsi(DsiHostStatus, busy) || (busy & DsiMdpBusy) ||
+             !port.readIntf(AutoRefreshConfig, config) || config != options.requiredConfig) return;
+     }
++    uint32_t tearBefore = 0, tearAtBusy = 0;
++    const bool tearBeforeValid = flip && options.timing && port.readIntf(TearReadCounter499, tearBefore);
++    bool tearAtBusyValid = false;
+     const uint64_t startUs = port.nowUs();
+     if (deadlineReached(startUs)) return;
+     out[Status] = ProgramUncertain;
+@@ -151,7 +166,11 @@
+                 out[BusyReadFailed] = 1;
+             } else if (status & DsiMdpBusy) {
+                 const auto observed = port.nowUs() - startUs;
+-                if (observed < DeadlineUs) out[BusyUs] = uint32_t(observed + 1);
++                if (observed < DeadlineUs) {
++                    out[BusyUs] = uint32_t(observed + 1);
++                    if (tearBeforeValid)
++                        tearAtBusyValid = port.readIntf(TearReadCounter499, tearAtBusy);
++                }
+             }
+         }
+         if (!flush && (ctlStatus & CtlDone) && (out[LastDsi] & DsiDone)) {
+@@ -170,6 +189,9 @@
+                 port.delayMs(1);
+                 continue;
+             }
++            uint32_t tearAtDone = 0;
++            if (tearAtBusyValid && port.readIntf(TearReadCounter499, tearAtDone))
++                out[TearPhase499] = uint32_t(tearPhase499(tearBefore, tearAtBusy, tearAtDone));
+             if (!port.writeMdp(Interrupt2Clear, CtlDone) || !port.writeDsi(DsiInterrupt, dsiEnables | DsiDone)) return;
+             if (flip && (!port.readMdp(Interrupt2Status, ctlStatus) || (ctlStatus & CtlDone) ||
+                 !port.readDsi(DsiInterrupt, out[LastDsi]) || (out[LastDsi] & (DsiDone | DsiError)) ||
+--- a/ZornUiSceneService269.cpp
++++ b/ZornUiSceneService269.cpp
+@@ -410,7 +410,8 @@
+ struct DsiBusyTiming498 {
+     uint32_t count = 0, observed = 0, readFailures = 0, toBusyUs = 0, busyToDoneUs = 0;
+ 
+-    void note(uint32_t busyPlusOne, uint32_t readFailed, uint32_t donePlusOne)
++    uint32_t tearPhases[5]{};
++    void note(uint32_t busyPlusOne, uint32_t readFailed, uint32_t donePlusOne, uint32_t phase)
+     {
+         constexpr auto maxAttempts = ZornSustainedScanout400::MaxAttempts;
+         constexpr auto maxUs = ZornDpuCommandTransfer339::DeadlineUs;
+@@ -420,13 +421,14 @@
+             ++readFailures;
+         } else if (busyPlusOne && busyPlusOne <= donePlusOne && donePlusOne <= maxUs) {
+             ++observed;
++            ++tearPhases[phase < 5 ? phase : 0];
+             toBusyUs += busyPlusOne - 1;
+             busyToDoneUs += donePlusOne - busyPlusOne;
+         }
+     }
+ };
+ uint32_t dsiBusyPublished498 = 0;
+-uint32_t dsiBusyOutput498[6]{};
++uint32_t dsiBusyOutput498[11]{};
+ 
+ 
+ // The ordinary compositor publishes this coherent record after drawing and
+@@ -535,7 +537,7 @@
+     return true;
+ }
+ 
+-extern "C" bool zorn26_dsi_busy_snapshot498(uint32_t (&out)[6])
++extern "C" bool zorn26_dsi_busy_snapshot498(uint32_t (&out)[11])
+ {
+     if (!__atomic_load_n(&dsiBusyPublished498, __ATOMIC_ACQUIRE)) return false;
+     memcpy(out, dsiBusyOutput498, sizeof(out));
+@@ -798,7 +800,7 @@
+                 const auto &shown = s.buffers.shown();
+                 s.sustained.link.note(shown.programmed, shown.completed, result[C::LatchUs],
+                                       result[C::CtlUs], result[C::DsiUs]);
+-                c.busy.note(result[C::BusyUs], result[C::BusyReadFailed], result[C::DsiUs]);
++                c.busy.note(result[C::BusyUs], result[C::BusyReadFailed], result[C::DsiUs], result[C::TearPhase499]);
+                 s.sustained.noteCompletion(uint32_t(shown.completed));
+                 if (s.sampleAttempt) Live::record(s.out, s.buffers.shown());
+             } else if (!s.buffers.uncertain()) {
+@@ -855,7 +857,9 @@
+     if (out[R::Status] == R::Restored && !out[R::Retain] && busy.count &&
+         busy.count == session.sustained.completed) {
+         const uint32_t report[] = {session.sustained.startUs, busy.count, busy.observed,
+-                                   busy.readFailures, busy.toBusyUs, busy.busyToDoneUs};
++                                   busy.readFailures, busy.toBusyUs, busy.busyToDoneUs,
++                                   busy.tearPhases[0], busy.tearPhases[1], busy.tearPhases[2],
++                                   busy.tearPhases[3], busy.tearPhases[4]};
+         memcpy(dsiBusyOutput498, report, sizeof(report));
+         __atomic_store_n(&dsiBusyPublished498, 1u, __ATOMIC_RELEASE);
+     }
+--- a/ZornUfsOwner26.cpp
++++ b/ZornUfsOwner26.cpp
+@@ -1160,7 +1160,7 @@
+ extern "C" bool zorn26_vig_geometry_snapshot475(uint32_t (&)[ZornVigMediaGeometry::Words]);
+ extern "C" uint32_t zorn26_root_overlay_stage447();
+ extern "C" bool zorn26_scaled_stage_snapshot408(ZornScaledStageTrace408::Summary &);
+-extern "C" bool zorn26_dsi_busy_snapshot498(uint32_t (&)[6]);
++extern "C" bool zorn26_dsi_busy_snapshot498(uint32_t (&)[11]);
+ extern "C" bool zorn26_sustained_scanout_snapshot400(ZornSustainedScanout400::Summary &);
+ extern "C" bool zorn26_sampled_scanout_snapshot453(uint32_t (&)[5]);
+ extern "C" bool zorn26_scanout_seconds482(ZornScanoutSeconds482::Trace &);
+@@ -1358,7 +1358,7 @@
+     unsigned longGapBytes = 0;
+     char linkSummary[64];
+     unsigned linkBytes = 0;
+-    char busySummary[64];
++    char busySummary[128];
+     unsigned busyBytes = 0;
+     ZornSustainedScanout400::Summary sustained{};
+     if (size && zorn26_sustained_scanout_snapshot400(sustained)) {
+@@ -1377,11 +1377,12 @@
+                 linkBytes = unsigned(length);
+         }
+ 
+-        uint32_t busy[6]{};
++        uint32_t busy[11]{};
+         if (linkBytes && zorn26_dsi_busy_snapshot498(busy) &&
+             busy[0] == sustained.startUs && busy[1] == sustained.completed) {
+-            const int length = snprintf(busySummary, sizeof(busySummary), ",db498=%x/%x/%x/%x/%x/%x",
+-                busy[0], busy[1], busy[2], busy[3], busy[4], busy[5]);
++            const int length = snprintf(busySummary, sizeof(busySummary), ",db498=%x/%x/%x/%x/%x/%x,te499=%x/%x/%x/%x/%x",
++                busy[0], busy[1], busy[2], busy[3], busy[4], busy[5],
++                busy[6], busy[7], busy[8], busy[9], busy[10]);
+             if (length > 0 && unsigned(length) < sizeof(busySummary))
+                 busyBytes = unsigned(length);
+         }

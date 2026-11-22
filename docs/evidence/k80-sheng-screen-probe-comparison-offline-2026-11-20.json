@@ -1,0 +1,137 @@
+{
+  "K80_hardware_capture_present": false,
+  "Sheng_hardware_capture_present": false,
+  "actual_whole_panel_fps": null,
+  "allow_boot": false,
+  "build_pair": {
+    "bytes": 3505,
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/screen-probe-20261120/run-tag-v3/pair.json",
+    "sha256": "be4d4aabba5a45d0f6aaecf882ea41c3539f706eb7bbcce19deab910efc5e8e3"
+  },
+  "comparison": {
+    "compatible_with_original_unretimed_video": true,
+    "count_ceiling": "Under ordered presentation, subtract the last valid ID at or before window start from the first at or after window end.",
+    "count_floor": "Count ID increases between adjacent matched in-window observations.",
+    "fixed_window_s": 8,
+    "requires_separate_physical_evidence": [
+      "Device and exact boot identity",
+      "Camera real-time timestamps",
+      "Whole-screen frame rate and tearing",
+      "K80 Recovery and storage protection"
+    ],
+    "settle_after_first_valid_measured_frame_s": 1,
+    "timestamp_field": "frame.pts"
+  },
+  "device_stop_reason": "RuntimeError('primary GPT differs')",
+  "phone_access": false,
+  "physical_acceptance_verified": false,
+  "prepared_K80_candidate": {
+    "bytes": 8185,
+    "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/docs/evidence/k80-gpu-v399-shared-flat-prefix-offline-2026-11-20.json",
+    "sha256": "b4d4ef8082ae7c4e526ab8037c2970eedaf1f836d9d3dadc0d10fc2ed1f55f3f"
+  },
+  "regressions": {
+    "clips_and_logs": [
+      {
+        "bytes": 221609,
+        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/screen-probe-20261120/paired-fps-verified/ambiguous.mkv",
+        "sha256": "0ebfcda2d609e78174e36d2d05251b3bbebe921c7774f046c09bd8efc00f69b9"
+      },
+      {
+        "bytes": 221814,
+        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/screen-probe-20261120/paired-fps-verified/fast.mkv",
+        "sha256": "4cb6f2f7db2a60cf68734ba94da58bdcd26f664549586fd000a12587f988cf18"
+      },
+      {
+        "bytes": 222544,
+        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/screen-probe-20261120/paired-fps-verified/slow.mkv",
+        "sha256": "6e789084168ef463952ab359d542713ac963dc263ac70d652abc941607da4086"
+      },
+      {
+        "bytes": 221562,
+        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/screen-probe-20261120/paired-fps-verified/wrong_order.mkv",
+        "sha256": "7137ecc6b2bfa12cac71e5f2d24277e1017a6472d1afcae9c0d62682aea9fbae"
+      },
+      {
+        "bytes": 475,
+        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/screen-probe-20261120/paired-fps-verified/ambiguous.stderr",
+        "sha256": "b9c142ee8d6b1c6b315f178091b3d076aa65901a0acdb961e25d4fb277bc30bf"
+      },
+      {
+        "bytes": 475,
+        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/screen-probe-20261120/paired-fps-verified/fast.stderr",
+        "sha256": "694ba9168ad9ffb9072aaba03345dfe36acec26a9259ffdf01cc7f6c5b31c4d1"
+      },
+      {
+        "bytes": 475,
+        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/screen-probe-20261120/paired-fps-verified/slow.stderr",
+        "sha256": "b5757e761225611ae41720c4464668dd8c51ff704ca0064932659a8b19c3ad65"
+      },
+      {
+        "bytes": 475,
+        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/screen-probe-20261120/paired-fps-verified/wrong_order.stderr",
+        "sha256": "d376ce6d6ac29ea5ba4eb3ab281290a91ec973e06d24dd0bd0e5ee42807610e2"
+      }
+    ],
+    "command": [
+      "python3",
+      "-B",
+      "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/scripts/check-ios26-screen-fps-comparison.py",
+      "--pair",
+      "/Volumes/macData/projects/ios-zorn/out/zorn/screen-probe-20261120/run-tag-v3/pair.json",
+      "--out",
+      "/Volumes/macData/projects/ios-zorn/out/zorn/screen-probe-20261120/paired-fps-verified"
+    ],
+    "ffmpeg": "ffmpeg version 7.1 Copyright (c) 2000-2024 the FFmpeg developers",
+    "ffprobe": "ffprobe version 7.1 Copyright (c) 2007-2024 the FFmpeg developers",
+    "inherited_short_clip": {
+      "bytes": 58413,
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/screen-probe-20261120/run-tag-v3/replay-check/run-b.mkv",
+      "sha256": "70e107617531a5d0657317262cdbcbca77d8c0fe8835730d95ecafaa3a460b4d"
+    },
+    "inherited_short_log": {
+      "bytes": 472,
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/screen-probe-20261120/run-tag-v3/replay-check/matching-b.stderr",
+      "sha256": "9709e30e9a1dbe19ab556523255fbcfba2cc3680c3dab14abe7a60d74740ec09"
+    },
+    "report": {
+      "bytes": 13445,
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/screen-probe-20261120/paired-fps-verified/result.json",
+      "sha256": "815a4240141d4b7733d29c7661180ce13f74b02349a0a624a719ccbc75a21277"
+    },
+    "synthetic_clips_and_logs": true
+  },
+  "screen_probe_v3": {
+    "bytes": 6424,
+    "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/docs/evidence/k80-metal-screen-probe-run-v3-offline-2026-11-20.json",
+    "sha256": "66d60f901a8fb95d7fe99f58a1efa30571012238b9deae4651684f28038f142c"
+  },
+  "status": "paired_optical_replay_verified_offline",
+  "tools": [
+    {
+      "bytes": 9736,
+      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/scripts/compare-ios26-screen-fps.py",
+      "sha256": "6ec5ac8e905c46812b072ec582821f41108aa29e959ce87c6878b7d50bc16fb8"
+    },
+    {
+      "bytes": 7146,
+      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/scripts/check-ios26-screen-fps-comparison.py",
+      "sha256": "215a81aa0008d215c2bb416e33fe5429306b6f5dd471850d50fc37cd617b9327"
+    },
+    {
+      "bytes": 6502,
+      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/scripts/inspect-ios26-screen-probe-window.py",
+      "sha256": "2d76aa122d6ecc2eab519942b556b2b9d2642720839cced92e132488fbd468cf"
+    },
+    {
+      "bytes": 7026,
+      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/scripts/inspect-ios26-screen-probe.py",
+      "sha256": "6047540f2634214f48fe56865382e6f3644ed640da61690037a7537a10348c14"
+    },
+    {
+      "bytes": 3014,
+      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/patches/gpu/ios26-screen-probe-run-tag3/inspect-run.py",
+      "sha256": "e485de4cfeb82e1efa6f48365beaa01be11eae66787f472caa711c6b5119788b"
+    }
+  ]
+}

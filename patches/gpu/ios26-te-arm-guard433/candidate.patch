@@ -1,0 +1,68 @@
+--- a/ZornDpuAutoRefreshTransfer340.h
++++ b/ZornDpuAutoRefreshTransfer340.h
+@@ -13,7 +13,7 @@
+ enum : uint32_t {
+     TearIrqBase = 0x36800, TearEnable = 0, TearStatus = 4, TearClear = 8, TearBytes = 12,
+     AutoKickoff = 1, WritePointerIrq = 2, TearDoneMask = AutoKickoff | WritePointerIrq,
+-    WriteLine = 0x2b0, InheritedAutoConfig = 0x8000003c, PendingFlush = 1, WriteAdvanced = 2,
++    TearReadCounter = 0x298, WriteLine = 0x2b0, InheritedAutoConfig = 0x8000003c, PendingFlush = 1, WriteAdvanced = 2,
+ };
+ enum TransferFailure : uint32_t {
+     SampleFailed = 1, UnexpectedFlush, ClockRegressed, PollGap,
+@@ -48,6 +48,7 @@
+ enum Refusal : uint32_t {
+     CtlBusy = 1, AutoBusy = 2, TearOwned = 4, DsiOwnedOrError = 8,
+     ArmLease = 16, ArmAck = 32, ArmRead = 64, ArmDirty = 128, ArmDeadline = 256,
++    ArmTearAdvanced = 512, ArmSamplingGap = 1024,
+ };
+ // Bits are interpreted in the context of the result. WrongTopology uses
+ // these bits; ExistingActivity and ArmFailed retain their refusal masks.
+@@ -60,6 +61,7 @@
+ constexpr uint32_t DsiStatus = 0x08, DsiCmdMdpBusy = 1u << 2;
+ constexpr uint32_t PriorDsiWaitUs = 16667;
+ constexpr uint32_t MaxIdlePolls = (PriorDsiWaitUs + 999) / 1000;
++constexpr uint32_t ArmSampleBudgetUs = 250;
+ struct IdleWait {
+     uint32_t elapsedUs = 0;
+     bool attempted = false, idle = false;
+@@ -246,16 +248,39 @@
+             return ArmRead;
+         return autoStatus || (activity & DsiCmdMdpBusy) ? ArmDirty : 0u;
+     };
+-    const uint32_t beforeAck = !port.lease() ? ArmLease : wireIdle();
++    // Capture the 16-bit external-TE frame count before arming. A new
++    // edge during ACK/idle sampling belongs to the pre-programming epoch.
++    const uint64_t armStart = live ? port.nowUs() : 0;
++    uint32_t tearBefore = 0;
++    uint32_t beforeAck = !port.lease() ? ArmLease : wireIdle();
++    if (!beforeAck && live && !port.readIntf(TearReadCounter, tearBefore)) beforeAck = ArmRead;
+     const uint32_t refusal = beforeAck ? beforeAck : !acknowledge() ? ArmAck :
+         !sample() ? ArmRead : (flush || !clean()) ? ArmDirty : wireIdle();
+     if (refusal) {
+         if (timing) timing->guard = refusal;
+         return;
+     }
++    if (live) {
++        uint32_t tear = 0, dsi = 0, latestFlush = 0, tearAfter = 0;
++        if (!port.readTear(TearStatus, tear) || !port.readDsi(Cmd::DsiInterrupt, dsi) ||
++            !port.readMdp(Cmd::CtlFlush, latestFlush) || !port.readIntf(TearReadCounter, tearAfter)) {
++            if (timing) timing->guard = ArmRead;
++            return;
++        }
++        if ((tearAfter >> 16) != (tearBefore >> 16) ||
++            (tear & TearDoneMask) || (dsi & (Cmd::DsiDone | Cmd::DsiError)) ||
++            (dsi & Cmd::DsiEnableMask) != initialDsiEnables || latestFlush) {
++            if (timing) timing->guard = ArmTearAdvanced;
++            return;
++        }
++    }
+     out[InitialWriteLine] = out[LastWriteLine];
+ 
+     const uint64_t began = port.nowUs();
++    if (live && (began < armStart || began - armStart > ArmSampleBudgetUs)) {
++        if (timing) timing->guard = ArmSamplingGap;
++        return;
++    }
+     if (deadline && began >= deadline) {
+         if (timing) timing->guard = ArmDeadline;
+         return;

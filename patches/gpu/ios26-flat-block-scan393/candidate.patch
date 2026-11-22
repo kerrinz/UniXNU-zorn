@@ -1,0 +1,20 @@
+--- a/MiniIOMobileFramebuffer.cpp
++++ b/MiniIOMobileFramebuffer.cpp
+@@ -1195,6 +1195,17 @@
+     const uint32_t pixel = from[first];
+     if (pixel != from[last] || pixel != from[column[n / 2]]) return 0;
+     uint32_t different = first + 1;
++    // Scan complete groups within the checked contributors, then locate the
++    // first differing pixel with the scalar tail. The source may be 4-byte aligned.
++    const uint64_t pattern = uint64_t(pixel) | (uint64_t(pixel) << 32);
++    while (different <= last && last - different >= 7) {
++        uint64_t words[4];
++        __builtin_memcpy(words, from + different, sizeof(words));
++        if (((words[0] ^ pattern) | (words[1] ^ pattern) |
++             (words[2] ^ pattern) | (words[3] ^ pattern)) != 0)
++            break;
++        different += 8;
++    }
+     while (different <= last && from[different] == pixel) ++different;
+     uint32_t prefix = n;
+     if (different <= last) {

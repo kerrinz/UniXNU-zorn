@@ -1,0 +1,12 @@
+diff --git a/MiniIOMobileFramebuffer.cpp b/MiniIOMobileFramebuffer.cpp
+--- a/MiniIOMobileFramebuffer.cpp
++++ b/MiniIOMobileFramebuffer.cpp
+@@ -775,7 +775,7 @@
+ // callback share fLock. Sleep releases that lock; teardown reacquires it
+ // before withdrawing the session or touching either backing store.
+ static constexpr size_t ZornScaledStageBytes407 = ZornScaledStageTrace408::Capacity;
+-static TUNABLE(uint32_t, gScaledStage408, "fb_stage_scaled", 1);
++static TUNABLE(uint32_t, gScaledStage408, "fb_stage_scaled", 0);
+ 
+ extern "C" bool zorn26_with_live_gop348(Live348::Session &session)
+ {

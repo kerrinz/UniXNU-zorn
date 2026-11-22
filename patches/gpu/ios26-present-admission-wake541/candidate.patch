@@ -1,0 +1,88 @@
+--- a/MiniIOMobileFramebuffer.cpp
++++ b/MiniIOMobileFramebuffer.cpp
+@@ -83,6 +83,24 @@
+ extern "C" int zorn26_known_present_snapshot247(uint32_t (&out)[16]) {return zornKnownPresent247.trace.snapshot(out)?1:0;}
+ #include "ZornSurfaceBacking246.h"
+ static ZornPresentTrace245 zornPresentTrace245;
++static ZornPresentWake384::Event ordinaryCopyEvent541;
++static bool watchingOrdinaryCopies541;
++extern "C" uint64_t zorn26_watch_ordinary_copies541()
++{
++    __atomic_store_n(&watchingOrdinaryCopies541, true, __ATOMIC_SEQ_CST);
++    return ordinaryCopyEvent541.snapshot();
++}
++extern "C" void zorn26_stop_watching_copies541()
++{
++    __atomic_store_n(&watchingOrdinaryCopies541, false, __ATOMIC_SEQ_CST);
++}
++extern "C" void zorn26_wait_ordinary_copy541(uint64_t observed, uint64_t deadline)
++{
++    ordinaryCopyEvent541.wait(observed, [&](ZornPresentWake384::Event::Key key) {
++        return assert_wait_deadline((event_t)key, THREAD_UNINT, deadline) == THREAD_WAITING;
++    }, [] { clear_wait(current_thread(), THREAD_AWAKENED); },
++       [] { thread_block(THREAD_CONTINUE_NULL); });
++}
+ #include "ZornPresentCost278.h"
+ static ZornPresentTrace245 zornPresentCostTrace278;
+ extern "C" int zorn26_present_cost_snapshot278(uint32_t (&out)[16]){return zornPresentCostTrace278.snapshot(out)?1:0;}
+@@ -2707,6 +2725,10 @@
+         if (deferred) paced = false; // Restore regular software pacing on the next attempt.
+         if (outcome298.readable && !stopped339 && !deferred) {
+             zornPresentTrace245.publish(outcome298.record);
++            if (outcome298.copied && __atomic_load_n(&watchingOrdinaryCopies541, __ATOMIC_SEQ_CST))
++                ordinaryCopyEvent541.publish([](ZornPresentWake384::Event::Key key) {
++                    thread_wakeup((event_t)key);
++                });
+             zornKnownPresent247.complete(outcome298.record);
+             if (outcome298.copied || fZornEpochOpen343) {
+                 IOLockLock(fLock);
+--- a/ZornUiSceneService269.cpp
++++ b/ZornUiSceneService269.cpp
+@@ -36,6 +36,9 @@
+ extern "C" void zorn26_sample_apps_display_smmu336(uint32_t (&)[ZornDisplaySmmu336::Words]);
+ extern "C" void zorn26_display_live_trace348(uint32_t *);
+ extern "C" void zorn26_scanout_reservation_snapshot345(uint32_t *);
++extern "C" uint64_t zorn26_watch_ordinary_copies541();
++extern "C" void zorn26_stop_watching_copies541();
++extern "C" void zorn26_wait_ordinary_copy541(uint64_t, uint64_t);
+ extern "C" bool zorn26_display_client_active533();
+ extern "C" void zorn26_begin_native_scan535(void *, bool (*)(void *, uint32_t &), uint32_t);
+ extern "C" void zorn26_end_native_scan535();
+@@ -790,7 +793,11 @@
+     nanoseconds_to_absolutetime((operationUs + 2000000) * 1000, &reserve);
+     out[R::Status] = R::ProducerDeadline;
+     uint32_t firstCopy = 0, readyCopy = 0;
+-    while (out[R::ReadyChecks] < 350) {
++    // A single board worker admits the ordinary writer. Keep the original
++    // wall-time budget even if new copies wake it between polling deadlines.
++    uint64_t admissionLimit = 0;
++    clock_interval_to_deadline(350 * 250, NSEC_PER_MSEC, &admissionLimit);
++    while ((!autonomous || out[R::ReadyChecks] < 350) && mach_absolute_time() < admissionLimit) {
+         const auto now = mach_absolute_time();
+-        if (now >= deadline || deadline - now < reserve) break;
++        if (now >= deadline || deadline - now <= reserve) break;
+         const auto ready = __atomic_load_n(&publication, __ATOMIC_ACQUIRE);
+@@ -800,12 +807,23 @@
+         }
+         ++out[R::ReadyChecks];
+         if (ready == 1) {
++            const uint64_t epoch = autonomous ? 0 : zorn26_watch_ordinary_copies541();
+             const auto copy = ordinaryCopySnapshot474();
+             if (firstCopy && copy > firstCopy) {
++                if (!autonomous) zorn26_stop_watching_copies541();
+                 readyCopy = copy;
+                 break;
+             }
+             if (copy) firstCopy = copy;
++            if (!autonomous) {
++                uint64_t wake = 0;
++                clock_interval_to_deadline(250, NSEC_PER_MSEC, &wake);
++                if (wake > admissionLimit) wake = admissionLimit;
++                if (wake > deadline - reserve) wake = deadline - reserve;
++                zorn26_wait_ordinary_copy541(epoch, wake);
++                zorn26_stop_watching_copies541();
++                continue;
++            }
+         }
+         IOSleep(250);
+     }

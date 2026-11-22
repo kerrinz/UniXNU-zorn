@@ -1,0 +1,186 @@
+{
+  "architecture": "arm64e",
+  "cpu_page_bytes": 16384,
+  "os_profile": "iOS 26.6.2 (23G90)",
+  "live_te": 2,
+  "retained_gpt_host_policy": {
+    "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/scripts/inspect-ios26-gpt-storage.py",
+    "bytes": 4915,
+    "sha256": "357acaaa82b7d084342937c5093af1bdf2f001866e71924aea923835431ffad7"
+  },
+  "cdc_decoder": {
+    "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/scripts/inspect-ios26-gmu-startup428.py",
+    "bytes": 4005,
+    "sha256": "beda6d679984be29a8874dc75ecf14a2bd4a560f8807d0c7019fa9a7560a8cb7"
+  },
+  "dsi_decoder": {
+    "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/scripts/inspect-ios26-dsi-observation431.py",
+    "bytes": 3239,
+    "sha256": "d3b02a69829b28160f8a70ece9896dd3b6c6f0767f2cbaf5564fc80cee81428d"
+  },
+  "cadence_decoder": {
+    "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/scripts/inspect-ios26-v426-recovery.py",
+    "bytes": 6413,
+    "sha256": "3ec8543e68a42c80fb066ac655c977a2fab683d766f9c546648ac5753002e3df"
+  },
+  "boot_attempt_limit": 1,
+  "watchdog_seconds": 300,
+  "host_recovery_timeout_seconds": 600,
+  "thermal_decoder": {
+    "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/scripts/inspect-ios26-tsens441.py",
+    "bytes": 3330,
+    "sha256": "660313a4c14dc418994d9564c93e79a5113a0f748b1f60fbd1d0039689914053"
+  },
+  "reference_sources": [
+    {
+      "path": "/Volumes/macData/projects/ios-zorn/zorn-kernel/drivers/thermal/qcom/tsens-v2.c",
+      "bytes": 4458,
+      "sha256": "5bda8442c0093ad431eab49a5cab7dfb691c8acb67d0a6c1d0833767d758925d",
+      "revision": "d9e81e6bcc4ac43c247dcbd382d1d8ff1e5f22d9",
+      "relative_path": "drivers/thermal/qcom/tsens-v2.c"
+    },
+    {
+      "path": "/Volumes/macData/projects/ios-zorn/zorn-kernel/drivers/thermal/qcom/tsens.c",
+      "bytes": 37424,
+      "sha256": "5f1318520e38f4d250a08d37c202d078f0af7ace4a52107a881700b736f4eb1a",
+      "revision": "d9e81e6bcc4ac43c247dcbd382d1d8ff1e5f22d9",
+      "relative_path": "drivers/thermal/qcom/tsens.c"
+    },
+    {
+      "path": "/Volumes/macData/projects/ios-zorn/references/k80-gpu-upstreams-20261104/micode-k80-devicetree/qcom/pineapple-thermal.dtsi",
+      "bytes": 37079,
+      "sha256": "57dc74fff02c45c9a1b7c35177956fcc867e79c446e79ccb0afd25b6cf7b0843",
+      "revision": "e6826f9350752ebceebee4d1d4ed20e0edf4d3a4",
+      "relative_path": "qcom/pineapple-thermal.dtsi"
+    },
+    {
+      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-houji/kernel/overlay/iokit/Kernel/arm/HoujiThermalPolicy.h",
+      "bytes": 2411,
+      "sha256": "e91a028c3796aaf7db82d5273c26521cbf781087d45e77cf671322aa7a1e73b6",
+      "revision": "98bc0960f96076de8e8d16efcfb0c0603b166b85",
+      "relative_path": "kernel/overlay/iokit/Kernel/arm/HoujiThermalPolicy.h"
+    }
+  ],
+  "boot": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v442-tsens-guard-f74a6831fd4247ff84d1cdbe06a5d416/release/ios-26.6.2-23G90/zorn_ios26/boot/boot.img",
+    "bytes": 11927552,
+    "sha256": "02361fd9cafda56defe1231722afe857241dff2031db7add4eb88726ea647fd5"
+  },
+  "kernel": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v442-tsens-guard-f74a6831fd4247ff84d1cdbe06a5d416/release/ios-26.6.2-23G90/zorn_ios26/kernel/kernel.macho",
+    "bytes": 31200896,
+    "sha256": "81a02736a348e664103046975c1cd18f9f39cbd1259477b47a0d1c933fccb56b"
+  },
+  "fat": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v442-tsens-guard-f74a6831fd4247ff84d1cdbe06a5d416/release/ios-26.6.2-23G90/zorn_ios26/payload/payload.img",
+    "bytes": 201326592,
+    "sha256": "508b798797ec346afaecce5900ac7d8ba46360590fb4f7c33f8cfe4d949b0ab0"
+  },
+  "package_manifest": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v442-tsens-guard-f74a6831fd4247ff84d1cdbe06a5d416/release/ios-26.6.2-23G90/zorn_ios26/package.manifest.json",
+    "bytes": 1728,
+    "sha256": "ade3bc987988ecb1b0212fe8f23da378b0389dfd55fee874ee08dc9a05c6f5c7"
+  },
+  "exact_FAT_and_boot_inputs": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v442-tsens-guard-f74a6831fd4247ff84d1cdbe06a5d416/release/ios-26.6.2-23G90/zorn_ios26/payload/payload.json",
+    "bytes": 1946,
+    "sha256": "6ea311d8e770bbdf486bdf0bb33cf227c307bde66eb01eac44799edcf92613ed"
+  },
+  "verify_result": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v442-tsens-guard-f74a6831fd4247ff84d1cdbe06a5d416/verified-offline.json",
+    "bytes": 1130,
+    "sha256": "40cb58ccdcc91019d9cd279ae89f138f34645442f33b8d5789d55d7a5cea6793"
+  },
+  "link_command": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v442-tsens-guard-f74a6831fd4247ff84d1cdbe06a5d416/link-command.json",
+    "bytes": 18106,
+    "sha256": "b8495fca8f21c6525692ac3c9791a970a6faac265364aa2a40c3736654b42414"
+  },
+  "link_filelist": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v442-tsens-guard-f74a6831fd4247ff84d1cdbe06a5d416/link.filelist",
+    "bytes": 238031,
+    "sha256": "3b09595f11cfb515f3635c9b6681372de0ecad0dc5b4f1f0a78d4f58b26a4a52"
+  },
+  "link_receipt": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v442-tsens-guard-f74a6831fd4247ff84d1cdbe06a5d416/release/ios-26.6.2-23G90/zorn_ios26/kernel/native-inputs.json",
+    "bytes": 357133,
+    "sha256": "5f40c5e0fb4fb419279cc560bb3faec22f63b8da0082e8ef25746d2001302178"
+  },
+  "source_binding": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v442-tsens-guard-f74a6831fd4247ff84d1cdbe06a5d416/inputs.json",
+    "bytes": 3991,
+    "sha256": "102806f51cae0e668c9185cfd66ede33810264b23864097fda531df809a8f2d7"
+  },
+  "source_delta": {
+    "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/patches/gpu/ios26-tsens-guard442/candidate.patch",
+    "bytes": 3722,
+    "sha256": "63a44167c041bb2cf002767781fccc27565e257aaf77fcd9321632a7a3193783"
+  },
+  "thermal_guard": {
+    "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/patches/gpu/ios26-tsens-guard442/ZornTsensGuard442.h",
+    "bytes": 930,
+    "sha256": "e7f44728249003e66f58d2d21050424afc37c03d8f16c1ed973f12824e950992"
+  },
+  "native_link_replay": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v442-tsens-guard-f74a6831fd4247ff84d1cdbe06a5d416/replay.py",
+    "bytes": 14267,
+    "sha256": "486ae148282d4bdf580dfb701cff2f14b3c098bdf9c1a234358cbb948db9fbdd"
+  },
+  "actual_linked_gpt_header": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v442-tsens-guard-f74a6831fd4247ff84d1cdbe06a5d416/source/ZornPlatformGptPins26.h",
+    "bytes": 3122,
+    "sha256": "0dbd77e5681523e846747f84de573fef80db3e71b66372e48e70bf32afdff4f9"
+  },
+  "baseline": {
+    "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/docs/evidence/k80-gpu-v441-tsens-probe-offline-2026-11-20.json",
+    "bytes": 9603,
+    "sha256": "f1494a991bd5d65bfcc3d97656f3b63f9691b2edfaa35ca27bfc3b222ec83475"
+  },
+  "actual_before": {
+    "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/docs/evidence/k80-gpu-v441-tsens-probe-device-2026-11-20.json",
+    "bytes": 12507,
+    "sha256": "5cd3c35c2ad5013d1c2b396631ee40ed264df91a04966e73a3301145a1211851"
+  },
+  "host_test": {
+    "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/patches/gpu/ios26-tsens-guard442/check.cpp",
+    "bytes": 1553,
+    "sha256": "cf9303258188d06425d3f75ef7716b29a4acee340d4cc608273db55e86f486d5"
+  },
+  "version": 442,
+  "boot_tag": "f74a6831fd4247ff84d1cdbe06a5d416",
+  "phone_access": false,
+  "device_ready": false,
+  "hardware_qualified": false,
+  "scope": "Gate normal GPU activation on recent valid TSENS data and request the prearmed Recovery reset on overtemperature or expired readings after GPU scheduling.",
+  "policy": {
+    "stop_deci_c": 800,
+    "valid_cpu_sensors": 19,
+    "valid_gpu_sensors": 8,
+    "maximum_sample_age_ms": 1000,
+    "sample_period_ms": 250,
+    "firmware_watchdog_remains": true
+  },
+  "host_checks": [
+    {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v442-tsens-guard-f74a6831fd4247ff84d1cdbe06a5d416/host-tests/tsens-guard",
+      "bytes": 33976,
+      "sha256": "7689b8d6fdc2eb439bab0a38bb0adff9bcb2de68303e6ba613fcf8720687a698"
+    },
+    {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v442-tsens-guard-f74a6831fd4247ff84d1cdbe06a5d416/host-tests/package-readback.json",
+      "bytes": 1080,
+      "sha256": "2b4ae9e0b858a24969fad277e47432b25dd1aa5b3dea4c945abc52c7569d2e19"
+    }
+  ],
+  "host_test_result": "PASS for no sample, cool admission, transient invalid sample, exact expiry, late valid sample after expiry, and high temperature on a partial sample.",
+  "replay_arguments": [
+    "--baseline",
+    "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/docs/evidence/k80-gpu-v441-tsens-probe-offline-2026-11-20.json",
+    "--patch",
+    "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/patches/gpu/ios26-tsens-guard442/candidate.patch",
+    "--patch-target",
+    "ZornUfsOwner26.cpp",
+    "--label",
+    "v442-tsens-guard"
+  ]
+}

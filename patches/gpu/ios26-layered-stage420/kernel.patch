@@ -1,0 +1,187 @@
+diff --git a/MiniIOMobileFramebuffer.cpp b/MiniIOMobileFramebuffer.cpp
+--- a/MiniIOMobileFramebuffer.cpp
++++ b/MiniIOMobileFramebuffer.cpp
+@@ -544,7 +544,8 @@
+ 	static void presenterMain(void * self, wait_result_t result);
+ 	void reportFrameTimes(void);
+ 	bool drawLayer(MiniIOSurface *s, const int32_t *src, const int32_t *dst,
+-	    uint8_t *target, const uint8_t *seedFrom = nullptr, const uint8_t *sourceOverride = nullptr);
++	    uint8_t *target, const uint8_t *seedFrom = nullptr, const uint8_t *sourceOverride = nullptr,
++        uint32_t sourceFirstRow = 0);
+ 	void drawRows(const struct RowJob * job, int32_t y0, int32_t y1, uint32_t * blendRow);
+ 	static void helperMain(void * self, wait_result_t result);
+ 	/* the scaling shared out (fb_threads): fThreads drawers, the presenter and fThreads - 1 helpers */
+@@ -1766,7 +1767,8 @@
+  */
+ bool
+ IOMobileFramebuffer::drawLayer(MiniIOSurface *s, const int32_t *src, const int32_t *dst,
+-    uint8_t *target, const uint8_t *seedFrom __unused, const uint8_t *sourceOverride)
++    uint8_t *target, const uint8_t *seedFrom __unused, const uint8_t *sourceOverride,
++    uint32_t sourceFirstRow)
+ {
+ 	int32_t sx = src[0], sy = src[1], sw = src[2], sh = src[3];
+ 	int32_t dx = dst[0], dy = dst[1], dw = dst[2], dh = dst[3];
+@@ -1786,7 +1788,8 @@
+ 	}
+ #if defined(ZORN_IOS26)
+ 	if (sw <= 0 || sh <= 0 || sx < 0 || sy < 0 || int64_t(sx) + sw > s->info.width ||
+-	    int64_t(sy) + sh > s->info.height) {
++	    int64_t(sy) + sh > s->info.height ||
++        (sourceOverride && uint32_t(sy) < sourceFirstRow)) {
+ 		return false;
+ 	}
+ 	Zorn26PanelAxis x, y;
+@@ -1885,7 +1888,7 @@
+ 	job.target = target;
+ 	job.stride = s->info.bytesPerRow;
+ 	job.sx = sx;
+-	job.sy = sy;
++	job.sy = sourceOverride ? sy - int32_t(sourceFirstRow) : sy;
+ 	job.sw = sw;
+ 	job.sh = sh;
+ 	job.px0 = px0;
+@@ -2153,7 +2156,7 @@
+ // row for bilinear filtering, but the lower contributor is clamped to this
+ // rectangle. Full-row spans also cover horizontal filtering and stride.
+ static ZornCacheRows zorn26CacheRows(MiniIOSurface *surface, const uint8_t *swap,
+-                                    MiniIOSurface *const (&surfaces)[SWAP_LAYERS], bool recording)
++                                    MiniIOSurface *const *surfaces, bool recording)
+ {
+     const auto &info = surface->info;
+     const ZornCacheRows full{0, info.height};
+@@ -2175,37 +2178,68 @@
+     return rows.first < rows.end ? rows : full;
+ }
+ 
+-static bool zorn26FullRect407(const int32_t (&rect)[4], uint32_t width, uint32_t height)
+-{
+-    // drawLayer normalizes either nonpositive extent to the full rectangle.
+-    return rect[2] <= 0 || rect[3] <= 0 ||
+-        (!rect[0] && !rect[1] && uint32_t(rect[2]) == width && uint32_t(rect[3]) == height);
+-}
++struct ZornStagedLayer420 {
++    const uint8_t *pixels;
++    uint32_t firstRow;
++};
+ 
+ // Caller owns both the writer and GPU read leases, and has acquired caches.
+-static size_t zorn26StageScaledSource407(uint8_t *stage, size_t capacity, const uint8_t *swap,
+-                                         MiniIOSurface *const *surfaces, uint32_t width, uint32_t height)
+-{
+-    auto *source = surfaces[0];
+-    if (!stage || !source || source->client || !source->sid || swapWord(swap, SWAP_SURFACE(0)) != source->sid ||
+-        source->info.width != width || source->info.height != height) return 0;
+-    for (unsigned layer = 1; layer < SWAP_LAYERS; ++layer)
+-        if (surfaces[layer] || swapWord(swap, SWAP_SURFACE(layer))) return 0;
+-
+-    int32_t src[4], dst[4];
+-    memcpy(src, swap + SWAP_SOURCE(0), sizeof(src));
+-    memcpy(dst, swap + SWAP_DEST(0), sizeof(dst));
+-    if (!zorn26FullRect407(src, width, height) || !zorn26FullRect407(dst, width, height)) return 0;
+-
+-    uintptr_t base = 0;
+-    size_t mappedBytes = 0;
+-    Zorn26PixelSpan span{};
+-    if (!houji26SurfaceStorage(*source, base, mappedBytes) ||
+-        !zorn26PackedPixelSpan(source->info, base, mappedBytes, uintptr_t(source->kpixels), span) ||
+-        span.bytes > capacity) return 0;
+-    // Preserve the original row stride, including all checked padding.
+-    memcpy(stage, reinterpret_cast<const void *>(span.address), span.bytes);
+-    return span.bytes;
++// Commit the snapshot only after every source rectangle fits the scratch.
++static size_t zorn26StageScaledLayers420(uint8_t *stage, size_t capacity, const uint8_t *swap,
++                                       MiniIOSurface *const *surfaces, ZornStagedLayer420 (&layers)[SWAP_LAYERS])
++{
++    if (!stage) return 0;
++
++    struct Slice {
++        MiniIOSurface *surface;
++        const uint8_t *pixels;
++        size_t offset, bytes;
++        uint32_t firstRow;
++    };
++    Slice slices[SWAP_LAYERS];
++    unsigned layerSlice[SWAP_LAYERS];
++    unsigned count = 0;
++    size_t used = 0, copied = 0;
++    for (unsigned layer = 0; layer < SWAP_LAYERS; ++layer) {
++        auto *source = surfaces[layer];
++        const uint32_t sid = swapWord(swap, SWAP_SURFACE(layer));
++        layerSlice[layer] = SWAP_LAYERS;
++        if (!sid && !source) continue;
++        if (!sid || !source || source->client || source->sid != sid) return 0;
++
++        unsigned slice = 0;
++        for (; slice < count; ++slice)
++            if (slices[slice].surface == source) break;
++        layerSlice[layer] = slice;
++        if (slice < count) continue;
++
++        uintptr_t base = 0;
++        size_t mappedBytes = 0;
++        Zorn26PixelSpan span{};
++        if (!houji26SurfaceStorage(*source, base, mappedBytes) ||
++            !zorn26PackedPixelSpan(source->info, base, mappedBytes, uintptr_t(source->kpixels), span)) return 0;
++        const auto rows = zorn26CacheRows(source, swap, surfaces, false);
++        const size_t stride = source->info.bytesPerRow;
++        const size_t start = size_t(rows.first) * stride;
++        const size_t bytes = size_t(rows.end - rows.first) * stride;
++        const size_t padding = (size_t(0) - used) & 7;
++        if (!bytes || start > span.bytes || bytes > span.bytes - start ||
++            padding > capacity - used || bytes > capacity - used - padding) return 0;
++
++        used += padding;
++        slices[count++] = {source, reinterpret_cast<const uint8_t *>(span.address + start), used, bytes, rows.first};
++        used += bytes;
++        copied += bytes;
++    }
++
++    for (unsigned slice = 0; slice < count; ++slice)
++        memcpy(stage + slices[slice].offset, slices[slice].pixels, slices[slice].bytes);
++    for (unsigned layer = 0; layer < SWAP_LAYERS; ++layer) {
++        if (layerSlice[layer] == SWAP_LAYERS) continue;
++        const auto &slice = slices[layerSlice[layer]];
++        layers[layer] = {stage + slice.offset, slice.firstRow};
++    }
++    return copied;
+ }
+ #endif
+ 
+@@ -2549,14 +2583,15 @@
+         target = live->writable(fBase, targetAddress);
+         previousPixels = live->visible(fBase);
+     }
+-    const uint8_t *stagedSource = nullptr;
++    ZornStagedLayer420 stagedSources[SWAP_LAYERS]{};
++    bool stagedFrame = false;
+     if (live && fZornScaledStage407 && gpuReadLease && (!fRecBase || fRecDone) &&
+         (fPanelWidth != fWidth || fPanelHeight != fHeight)) {
+         const uint64_t began = mach_absolute_time();
+-        const size_t bytes = zorn26StageScaledSource407(fZornScaledStage407, ZornScaledStageBytes407,
+-                                                       swap, surfaces, fWidth, fHeight);
++        const size_t bytes = zorn26StageScaledLayers420(fZornScaledStage407, ZornScaledStageBytes407,
++                                                        swap, surfaces, stagedSources);
+         if (bytes) {
+-            stagedSource = fZornScaledStage407;
++            stagedFrame = true;
+             // Source reads are complete. Helpers receive only the private
+             // snapshot; the writer lock still protects it and the target.
+             gpuReadLease->release();
+@@ -2674,7 +2709,7 @@
+ #endif
+ #if defined(ZORN_IOS26)
+ 			if (!drawLayer(s, src, dst, target, wrotePixels ? nullptr : previousPixels,
+-                           layer == 0 ? stagedSource : nullptr)) {
++                           stagedSources[layer].pixels, stagedSources[layer].firstRow)) {
+ 				continue;
+ 			}
+ 			wrotePixels = true;
+@@ -2717,7 +2752,7 @@
+             phase ? zornDisplayUptimeUs348(phase->queued) : 0, zornDisplayUptimeUs348(drawn), guard,
+             [](void *context) { static_cast<IOMobileFramebuffer *>(context)->admitDsiSuccessor396(); }, this);
+         if (wrotePixels)
+-            fZornScaledStageTrace408.noteCompletion(stagedSource != nullptr, zornDisplayUptimeUs348(drawn - drawStarted));
++            fZornScaledStageTrace408.noteCompletion(stagedFrame, zornDisplayUptimeUs348(drawn - drawStarted));
+         if (sample) {
+             if (wrotePixels && visibleRgb != readyRgb)
+                 live->phase[ZornScanoutPhase349::SampledRgbChanged] |= 1u << completion;

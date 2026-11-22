@@ -1,0 +1,21 @@
+--- a/direct-runtime/ZornGen7DirectVm26.cpp
++++ b/direct-runtime/ZornGen7DirectVm26.cpp
+@@ -345,7 +345,17 @@
+ {
+     const size_t count=spanCount();
+     const size_t at = rangeLowerBound(upper, ranges_[count].iova);
+-    reverse(ranges_+at,ranges_+count);reverse(ranges_+count,ranges_+count+n);reverse(ranges_+at,ranges_+count+n);
++    if (at < count) {
++        if (n == 1) {
++            const auto added = ranges_[count];
++            memmove(ranges_ + at + 1, ranges_ + at, (count - at) * sizeof(*ranges_));
++            ranges_[at] = added;
++        } else {
++            reverse(ranges_ + at, ranges_ + count);
++            reverse(ranges_ + count, ranges_ + count + n);
++            reverse(ranges_ + at, ranges_ + count + n);
++        }
++    }
+     if(upper)upper_count_+=n;else lower_count_+=n;
+ }
+ void ZornGen7DirectVm26::erase(size_t at,size_t n,unsigned upper)

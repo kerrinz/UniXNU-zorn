@@ -1,0 +1,36 @@
+--- a/direct-runtime/ZornGen7DirectVm26.cpp
++++ b/direct-runtime/ZornGen7DirectVm26.cpp
+@@ -404,12 +404,28 @@
+     alias_class_spans_[aliasClass(permissions, writeback, shareability)] += spans;
+     clock.lap(0,4);clock.done(0,memory->bytes());
+     if(memory->imported()) {
+-        ZornSurfaceBacking246 backing{memory,memory->bytes(),[](void *p,uint64_t at,uint64_t *pa,uint64_t *n)->bool {
+-            const auto &memory=*static_cast<NativeAdrenoMemory *>(p);
+-            for(size_t i=0;i<memory.spanCount();++i){const auto &s=memory.spans()[i];
+-                if(at>=s.offset && at-s.offset<s.bytes){*pa=s.physical+(at-s.offset);*n=s.bytes-(at-s.offset);return true;}}
++        // The matcher walks offsets in order and starts at zero for each candidate.
++        struct SpanCursor { NativeAdrenoMemory *memory; size_t index; } cursor{memory, 0};
++        ZornSurfaceBacking246 backing{&cursor, memory->bytes(), [](void *cookie, uint64_t at,
++                uint64_t *physical, uint64_t *remaining) -> bool {
++            auto &cursor = *static_cast<SpanCursor *>(cookie);
++            const auto *spans = cursor.memory->spans();
++            const size_t count = cursor.memory->spanCount();
++            if (cursor.index >= count || at < spans[cursor.index].offset)
++                cursor.index = 0;
++            for (; cursor.index < count; ++cursor.index) {
++                const auto &span = spans[cursor.index];
++                if (at < span.offset) return false;
++                const uint64_t delta = at - span.offset;
++                if (delta < span.bytes) {
++                    *physical = span.physical + delta;
++                    *remaining = span.bytes - delta;
++                    return true;
++                }
++            }
+             return false;
+-        }};unsigned match=ZornSurfaceInvalid246;
++        }};
++        unsigned match=ZornSurfaceInvalid246;
+         record->surface246=zorn_surface_copy_backing246(backing,&match);
+     }
+     record->handle = next_handle_++;

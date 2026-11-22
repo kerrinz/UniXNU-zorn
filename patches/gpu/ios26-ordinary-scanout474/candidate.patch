@@ -1,0 +1,161 @@
+--- a/ZornUiSceneService269.cpp
++++ b/ZornUiSceneService269.cpp
+@@ -5,6 +5,7 @@
+ #include "ZornGopLiveSession348.h"
+ #include "ZornK80PassiveDsi343.h"
+ #include "ZornScreenProbeSync401.h"
++#include "ZornPresentTrace245.h"
+ #include "ZornScreenProbeState448.inc"
+ #include <sys/proc_private.h>
+ #include "record-identity/ZornPlatformRecordIdentity26.h"
+@@ -30,7 +31,6 @@
+ extern "C" void zorn26_display_live_trace348(uint32_t *);
+ extern "C" void zorn26_scanout_reservation_snapshot345(uint32_t *);
+ extern "C" bool zorn26_with_live_gop348(ZornGopLiveSession348::Session &);
+-extern "C" bool zorn26_ui_desktop_ready272();
+ extern "C" void zorn26_enable_gop_epoch343(bool);
+ extern "C" void zorn26_gop_diagnostics344(uint32_t *);
+ extern "C" void zorn26_visible_gop_epoch343(ZornGopWriterEpoch343::Frame &);
+@@ -331,11 +331,31 @@
+ uint32_t scanoutLoss431[7]{};
+ uint32_t scanoutLossPublished431 = 0;
+ 
+-uint64_t zornScreenProbeUptime401()
+-{
+-    uint64_t nanos = 0;
+-    absolutetime_to_nanoseconds(mach_absolute_time(), &nanos);
+-    return nanos / 1000;
++// The ordinary compositor publishes this coherent record after drawing and
++// releasing the source lease. This checks readiness, not panel completion.
++uint32_t ordinaryCopy474(const uint32_t (&record)[16])
++{
++    const auto producer = record[2];
++    const auto tail = record[4];
++    const auto copied = record[12];
++    if (record[0] != 2 || !record[1] || !producer || record[3] != 2 || !tail ||
++        record[5] != tail || producer > tail || !record[6] || !record[7] ||
++        record[8] != 1 || record[9] != 1 || record[10] != 1 || !copied ||
++        copied - 1 != record[11] || record[13] != 1125 || record[14] != 2436 ||
++        record[15] < producer || record[15] > tail) return 0;
++    return copied;
++}
++
++bool ordinaryWindow474(uint32_t publication, uint64_t now, uint64_t deadline,
++                       uint64_t reserve)
++{
++    return publication == 1 && now < deadline && reserve <= deadline - now;
++}
++
++uint32_t ordinaryCopySnapshot474()
++{
++    uint32_t record[16]{};
++    return zorn26_present_snapshot245(record) ? ordinaryCopy474(record) : 0;
+ }
+ }
+ 
+@@ -389,10 +409,9 @@
+     constexpr uint64_t operationUs = ZornSustainedScanout400::WatchReserveUs +
+         ZornSustainedScanout400::DurationUs;
+     uint64_t reserve = 0;
+-    nanoseconds_to_absolutetime((operationUs + Sync401::LeadUs) * 1000, &reserve);
++    nanoseconds_to_absolutetime(operationUs * 1000, &reserve);
+     out[R::Status] = R::ProducerDeadline;
+-    screenDisplayStage449(ZornScreenDisplayWaiting449);
+-    bool live = false;
++    uint32_t firstCopy = 0, readyCopy = 0;
+     while (out[R::ReadyChecks] < 350) {
+         const auto now = mach_absolute_time();
+         if (now >= deadline || deadline - now < reserve) break;
+@@ -402,14 +421,17 @@
+             return;
+         }
+         ++out[R::ReadyChecks];
+-        if (ready == 1 && zorn26_ui_desktop_ready272()) {
+-            live = true;
+-            break;
++        if (ready == 1) {
++            const auto copy = ordinaryCopySnapshot474();
++            if (firstCopy && copy > firstCopy) {
++                readyCopy = copy;
++                break;
++            }
++            if (copy) firstCopy = copy;
+         }
+         IOSleep(250);
+     }
+-    if (!live) return;
+-    screenDisplayStage449(ZornScreenDisplayReady449);
++    if (!readyCopy) return;
+ 
+     struct Port {
+         DisplayRead318 mmio{true, true, true};
+@@ -474,47 +496,25 @@
+                 route[S::S2cr] != 3 || route[S::Slot] != 3) return;
+         }
+     }
+-    uint64_t deadlineNs = 0;
+-    absolutetime_to_nanoseconds(deadline, &deadlineNs);
+     namespace D = ZornDpuAutoRefreshTransfer340;
+     namespace P = ZornK80AutorefreshPeriod347;
+     uint32_t vsync = 0;
+     if (!port.lease() || !port.readIntf(P::TearSyncVsync, vsync) || !(vsync & P::ExternalTe)) return;
+-    screenDisplayStage449(ZornScreenDisplayPlanEligible449);
+-    // Publish from this owner only. Userspace can learn the time, but cannot
+-    // move it, perform a mode change, or create a second measurement.
+-    const uint64_t nowUs = zornScreenProbeUptime401();
+-    const uint64_t plannedUs = nowUs + Sync401::LeadUs;
+-    const uint64_t deadlineUs = deadlineNs / 1000;
+     out[R::Status] = R::ProducerDeadline;
+-    if (plannedUs >= Sync401::BootLimitUs || plannedUs >= deadlineUs ||
+-        deadlineUs - plannedUs < operationUs ||
+-        __atomic_load_n(&scanoutPlanPublished401, __ATOMIC_RELAXED)) return;
+-    scanoutPlan401.plannedUs = plannedUs;
+-    for (unsigned i = 0; i < sizeof(scanoutPlan401.bootTag); ++i)
+-        scanoutPlan401.bootTag[i] = kZornPlatformRecordTrial[i];
+-    __atomic_store_n(&scanoutPlanPublished401, 1u, __ATOMIC_RELEASE);
+-    screenDisplayStage449(ZornScreenDisplayPlanPublished449);
+-
+-    uint64_t currentUs = zornScreenProbeUptime401();
+-    for (unsigned polls = 0; currentUs < plannedUs && polls < 3; ++polls) {
+-        IOSleep(unsigned((plannedUs - currentUs + 999) / 1000));
+-        currentUs = zornScreenProbeUptime401();
+-    }
+-    if (!Sync401::boardMayStart(currentUs, plannedUs, deadlineUs, operationUs)) return;
+-    screenDisplayStage449(ZornScreenDisplayWindowTimely449);
+-    if (__atomic_load_n(&publication, __ATOMIC_ACQUIRE) != 1) return;
+-    screenDisplayStage449(ZornScreenDisplayPublicationLive449);
+-    if (!zorn26_ui_desktop_ready272()) return;
+-    screenDisplayStage449(ZornScreenDisplayWindowAdmitted449);
++    if (ordinaryCopySnapshot474() < readyCopy ||
++        !ordinaryWindow474(__atomic_load_n(&publication, __ATOMIC_ACQUIRE),
++                           mach_absolute_time(), deadline, reserve)) return;
+     namespace Live = ZornGopLiveSession348;
+     namespace Manual = ZornK80ManualLive445;
+     namespace C = Manual::Cmd;
+     static constexpr uint32_t liveConfig = P::Manual;
+     struct Context {
+         Port &port;
++        const uint32_t &publication;
++        uint64_t ownerDeadline, reserve;
++        uint32_t readyCopy;
+         IOMemoryMap *mapping = nullptr;
+-    } context{port};
++    } context{port, publication, deadline, reserve, readyCopy};
+ 
+     out[R::Status] = R::WriterUnavailable;
+     Live::Session session{
+@@ -535,6 +535,14 @@
+             uint32_t map[ZornScanoutAlias345::Words]{};
+             ZornScanoutAlias345::observe(map, &c.mapping, &s.phase[A::SecondBufferCacheOption]);
+             if (!c.mapping) return false;
++            // The GOP lock and second-buffer mapping may consume the reserve.
++            if (ordinaryCopySnapshot474() < c.readyCopy ||
++                !ordinaryWindow474(__atomic_load_n(&c.publication, __ATOMIC_ACQUIRE),
++                                   mach_absolute_time(), c.ownerDeadline, c.reserve)) {
++                s.out[R::Status] = R::ProducerDeadline;
++                return false;
++            }
++            screenDisplayStage449(ZornScreenDisplayWindowAdmitted449);
+             const auto entry = P::change(p, P::Inherited, liveConfig, true);
+             s.out[R::EntryPhase] = uint32_t(entry.state);
+             if (entry.state != P::State::Applied) {

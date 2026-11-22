@@ -1,0 +1,44 @@
+--- a/MiniIOMobileFramebuffer.cpp
++++ b/MiniIOMobileFramebuffer.cpp
+@@ -2017,6 +2017,15 @@
+ 	}
+ #endif
+ #if defined(ZORN_IOS26)
++    if (logical && seedFrom) {
++        // A validated full layer overwrites the old target. A partial layer
++        // seeds the complement from the confirmed slot below before drawing.
++        // Difference tracing still needs the original writable-slot pixels.
++        auto &slot = opticalSlot486(fZornLiveScanout348->buffers.writableAddress());
++        if (fDiff || fRowBytes != ZORN_SCANOUT_STRIDE)
++            slot.repaint(target);
++        slot.valid = false;
++    }
+     if (seedFrom && (cx0 != 0 || cy0 != 0 || uint32_t(cx1) != presentWidth || uint32_t(cy1) != presentHeight)) {
+         if (logical && fRowBytes == ZORN_SCANOUT_STRIDE) {
+             if (fDiff)
+@@ -2841,12 +2850,11 @@
+         }
+         target = live->writable(fBase, targetAddress);
+         previousPixels = live->visible(fBase);
+-        if (logical) {
++        if (logical && !live->logicalPresented) {
+             auto &slot = opticalSlot486(targetAddress);
+             slot.repaint(target);
+             slot.valid = false;
+-            if (!live->logicalPresented)
+-                ZornLogicalScanout480::seedFromNative(target, previousPixels);
++            ZornLogicalScanout480::seedFromNative(target, previousPixels);
+         }
+     }
+     ZornStagedLayer420 stagedSources[SWAP_LAYERS]{};
+@@ -2938,6 +2946,10 @@
+ 		if (sid == 0) {
+ 			/* the bottom layer taken away: nothing is shown, the screen is black */
+ 			if (layer == 0 && (set & 1) && fGraphics) {
++#if defined(ZORN_IOS26)
++                // All logical pixels, including the overlay, are about to be black.
++                if (logical) opticalSlot486(targetAddress).valid = false;
++#endif
+ 				/*
+ 				 * Plain aligned stores, not bzero: the panel's memory is device memory under the phone's
+ 				 * hypervisor, and bzero's DC ZVA and unaligned stores fault there ("Unaligned kernel data

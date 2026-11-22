@@ -1,0 +1,23 @@
+--- a/ZornUfsOwner26.cpp
++++ b/ZornUfsOwner26.cpp
+@@ -1598,6 +1598,20 @@
+     unsigned enabled=0;
+     const bool selected=PE_parse_boot_argn("zorn26_gpu_cdc",&enabled,sizeof(enabled)) && enabled==1;
+     const bool idle=selected && zorn_serial_idle265(cookie);
++    // At most one pause, only after the GPU and callback gates have finished.
++    // Two previously empty packets at slots 17 and 18 cost the tail of the
++    // second backboardd timing report. Leave both final display slots intact.
++    if (idle && zornSerialMux265.normal == 17 && !zorn26_serial_shot_ready265()) {
++        static uint64_t firstPollUs = 0; // This CDC mux has one consumer.
++        const uint64_t now = zornTsensTimeUS441();
++        if (!firstPollUs) firstPollUs = now;
++        uint8_t byte = 0;
++        ZornJournalSnapshot248 journal{};
++        const bool available = zorn26_journal_snapshot248(0, &byte, 1, &journal);
++        if (now && now >= firstPollUs && now - firstPollUs < 18000000 && now < 130000000 &&
++            (!available || (!journal.gaps && !journal.exited && journal.published < 1536)))
++            return ZORN_CDC_PENDING270;
++    }
+     if (idle && !zorn26_serial_shot_ready265()) {
+         uint32_t refresh[ZornPostAutoRefresh479::Words]{};
+         if (zorn26_post_refresh_snapshot479(refresh)) {

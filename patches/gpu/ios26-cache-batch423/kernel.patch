@@ -1,0 +1,154 @@
+diff --git a/MiniIOMobileFramebuffer.cpp b/MiniIOMobileFramebuffer.cpp
+--- a/MiniIOMobileFramebuffer.cpp
++++ b/MiniIOMobileFramebuffer.cpp
+@@ -176,52 +176,38 @@
+ #endif
+ 
+ #if defined(ZORN_IOS26)
+-struct ZornCacheProbe421 {
+-    HoujiCache26 &cache;
+-    unsigned attribute(uintptr_t address) { return cache.attribute(address); }
+-    void cleanInvalidate(uintptr_t) {}
+-    void barrier() {}
++struct ZornSurfaceCache423 {
++    uintptr_t base;
++    size_t capacity;
++    Zorn26PixelSpan span;
+ };
+-#endif
+-
+-static bool houji26AcquireSurface(MiniIOSurface *surface
+-#if defined(ZORN_IOS26)
+-    , uint32_t firstRow, uint32_t endRow, bool probeOnly = false
+-#endif
+-) {
++
++static bool zorn26SurfaceCache423(const MiniIOSurface &surface, unsigned line, ZornSurfaceCache423 &cache)
++{
++    if (!houji26SurfaceStorage(surface, cache.base, cache.capacity) ||
++        !zorn26PackedPixelSpan(surface.info, cache.base, cache.capacity, uintptr_t(surface.kpixels), cache.span))
++        return false;
++    // Retain the full-surface cache range and size admission checks.
++    HoujiSurfaceCacheRange full;
++    return cache.span.bytes <= 256U * 1024 * 1024 &&
++        houji_surface_cache_range(cache.base, cache.capacity, cache.span.address, cache.span.bytes, line, &full);
++}
++#else
++static bool houji26AcquireSurface(MiniIOSurface *surface)
++{
+     if (!surface) return false;
+-#if !defined(ZORN_IOS26)
+     const uint64_t bytes = (uint64_t)surface->info.bytesPerRow * surface->info.height;
+     if (surface->info.bytesPerElement != 4 || surface->info.planeCount != 0 ||
+         !surface->info.width || !surface->info.height ||
+         surface->info.bytesPerRow < (uint64_t)surface->info.width * 4 || bytes > SIZE_MAX) return false;
+-#endif
+     uintptr_t base;
+     size_t capacity;
+     if (!houji26SurfaceStorage(*surface, base, capacity)) return false;
+-    unsigned line = 4U << ((__builtin_arm_rsr64("CTR_EL0") >> 16) & 15);
+-#if defined(ZORN_IOS26)
+-    Zorn26PixelSpan span;
+-    if (!zorn26PackedPixelSpan(surface->info, base, capacity, (uintptr_t)surface->kpixels, span)) return false;
+-    // Keep the previous full-surface cache range and size admission checks.
+-    HoujiSurfaceCacheRange full;
+-    if (span.bytes > 256U * 1024 * 1024 ||
+-        !houji_surface_cache_range(base, capacity, span.address, span.bytes, line, &full) ||
+-        firstRow >= endRow || endRow > surface->info.height) return false;
+-    const uintptr_t pixels = span.address + size_t(firstRow) * surface->info.bytesPerRow;
+-    const size_t bytes = size_t(endRow - firstRow) * surface->info.bytesPerRow;
+-#else
+-    const uintptr_t pixels = (uintptr_t)surface->pixels();
+-#endif
++    const unsigned line = 4U << ((__builtin_arm_rsr64("CTR_EL0") >> 16) & 15);
+     HoujiCache26 ops;
+-#if defined(ZORN_IOS26)
+-    if (probeOnly) {
+-        ZornCacheProbe421 probe{ops};
+-        return houji26AcquirePixels(base, capacity, pixels, (size_t)bytes, line, PAGE_SIZE, probe);
+-    }
+-#endif
+-    return houji26AcquirePixels(base, capacity, pixels, (size_t)bytes, line, PAGE_SIZE, ops);
+-}
++    return houji26AcquirePixels(base, capacity, (uintptr_t)surface->pixels(), (size_t)bytes, line, PAGE_SIZE, ops);
++}
++#endif
+ #endif
+ 
+ extern "C" void redwood_tl(const char * format, ...) __printflike(1, 2);
+@@ -2224,19 +2210,64 @@
+ 
+ static bool zorn26AcquireRows421(MiniIOSurface *surface, const ZornRowPlan421 &plan)
+ {
+-    if (!plan.count) return false;
+-    // A pinned mapping stays under the issuer lease. Check every
+-    // disjoint region before any cache maintenance, as for one span.
+-    if (plan.count > 1) {
+-        for (unsigned i = 0; i < plan.count; ++i) {
+-            const auto range = plan.ranges[i];
+-            if (!houji26AcquireSurface(surface, range.first, range.end, true)) return false;
++    if (!surface || !plan.count) return false;
++    const unsigned line = 4U << ((__builtin_arm_rsr64("CTR_EL0") >> 16) & 15);
++    const size_t page = PAGE_SIZE;
++    ZornSurfaceCache423 cache;
++    if (!zorn26SurfaceCache423(*surface, line, cache) ||
++        page < line || page > 65536 || (page & (page - 1)) || page % line) return false;
++
++    const size_t stride = surface->info.bytesPerRow;
++    if (plan.count == 1) {
++        const auto rows = plan.ranges[0];
++        if (rows.first >= rows.end || rows.end > surface->info.height) return false;
++        HoujiCache26 ops;
++        return houji26AcquirePixels(cache.base, cache.capacity, cache.span.address + rows.first * stride,
++                                   (rows.end - rows.first) * stride, line, page, ops);
++    }
++
++    HoujiSurfaceCacheRange regions[SWAP_LAYERS];
++    unsigned count = 0;
++    for (unsigned i = 0; i < plan.count; ++i) {
++        const auto rows = plan.ranges[i];
++        if (rows.first >= rows.end || rows.end > surface->info.height) return false;
++        HoujiSurfaceCacheRange region;
++        if (!houji_surface_cache_range(cache.base, cache.capacity, cache.span.address + rows.first * stride,
++                                       (rows.end - rows.first) * stride, line, &region)) return false;
++        if (count && region.begin <= regions[count - 1].end) {
++            if (region.end > regions[count - 1].end) regions[count - 1].end = region.end;
++        } else {
++            regions[count++] = region;
+         }
+     }
+-    for (unsigned i = 0; i < plan.count; ++i) {
+-        const auto range = plan.ranges[i];
+-        if (!houji26AcquireSurface(surface, range.first, range.end)) return false;
+-    }
++
++    HoujiCache26 ops;
++
++    // As in houji26AcquirePixels, validate every CPU page before maintenance.
++    // Both passes run under the issuer lease and the retained surface mapping.
++    const auto walk = [&](bool maintain) {
++        uintptr_t previousPage = UINTPTR_MAX;
++        unsigned attribute = 0;
++        for (unsigned i = 0; i < count; ++i) {
++            const auto region = regions[i];
++            for (uintptr_t cursor = region.begin; cursor < region.end;) {
++                const uintptr_t pageBase = cursor & ~(uintptr_t(page) - 1);
++                if (pageBase != previousPage) {
++                    attribute = ops.attribute(cursor);
++                    if (attribute != 0xff && attribute != 0x44) return false;
++                    previousPage = pageBase;
++                }
++                const size_t room = page - (cursor - pageBase);
++                const uintptr_t end = room < region.end - cursor ? cursor + room : region.end;
++                if (maintain && attribute == 0xff)
++                    for (uintptr_t address = cursor; address < end; address += line) ops.cleanInvalidate(address);
++                cursor = end;
++            }
++        }
++        return true;
++    };
++    if (!walk(false) || !walk(true)) return false;
++    ops.barrier();
+     return true;
+ }
+ 

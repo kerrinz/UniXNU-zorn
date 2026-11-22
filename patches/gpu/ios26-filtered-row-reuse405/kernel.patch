@@ -1,0 +1,96 @@
+--- a/MiniIOMobileFramebuffer.cpp
++++ b/MiniIOMobileFramebuffer.cpp
+@@ -1260,6 +1260,24 @@
+ }
+ 
+ #if defined(ZORN_IOS26)
++static inline void
++copyFilteredRow(const uint32_t *from, uint32_t *out, uint32_t n)
++{
++    // The target may use a Device or write-combining alias. Issue only
++    // naturally aligned stores, including a clipped odd start or end.
++    uint32_t i = 0;
++    if (n && (reinterpret_cast<uintptr_t>(out) & 7)) {
++        *static_cast<volatile uint32_t *>(out) = from[0];
++        ++i;
++    }
++    for (; n - i >= 2; i += 2) {
++        uint64_t pair;
++        __builtin_memcpy(&pair, from + i, sizeof(pair));
++        *reinterpret_cast<volatile uint64_t *>(out + i) = pair;
++    }
++    if (i < n) static_cast<volatile uint32_t *>(out)[i] = from[i];
++}
++
+ static __attribute__((noinline)) uint32_t
+ renderFlatPrefix(const uint32_t *from, const uint32_t *column, const uint16_t *weights,
+                  uint32_t *out, uint32_t n)
+@@ -1400,6 +1418,7 @@
+ #if defined(ZORN_IOS26)
+     bool dynamicRows = false;
+     const int64_t *rowOffsets = nullptr;
++    uint32_t repeatRowOffset = 0;
+ #endif
+ };
+ 
+@@ -1414,6 +1433,10 @@
+     const int64_t *rowOffsets = nullptr;
+ #if defined(ZORN_IOS26)
+     rowOffsets = job->rowOffsets;
++    uint32_t *repeat = job->repeatRowOffset ? blendRow + job->repeatRowOffset : nullptr;
++    const uint32_t *lastUnmixed = nullptr;
++    uint32_t lastPrefix = 0;
++    bool repeatReady = false;
+ #endif
+ 
+ 	for (int32_t y = y0; y < y1; y++) {
+@@ -1498,9 +1521,32 @@
+ 
+ #if defined(ZORN_IOS26)
+             const uint32_t n = uint32_t(cx1 - cx0);
++            // Reuse only an unmixed row, and only after comparing every
++            // source pixel reachable by the fixed column table. Scratch is
++            // private to this worker and the source lease spans this draw.
++            const bool canRepeat = repeat && from != blendRow;
++            if (canRepeat && lastUnmixed) {
++                const uint32_t first = column[0];
++                const uint32_t last = column[n - 1] + (weights[n - 1] != 0);
++                if (from == lastUnmixed || (from[last] == lastUnmixed[last] &&
++                    from[first] == lastUnmixed[first] &&
++                    memcmp(from + first, lastUnmixed + first, (size_t(last) - first + 1) * sizeof(*from)) == 0)) {
++                    if (!repeatReady) {
++                        for (uint32_t x = 0; x < lastPrefix; ++x) repeat[x] = from[first];
++                        renderFilteredSpan(from, column + lastPrefix, weights + lastPrefix,
++                                           repeat + lastPrefix, n - lastPrefix);
++                        repeatReady = true;
++                    }
++                    copyFilteredRow(repeat, out, n);
++                    continue;
++                }
++            }
+             // Use the same table for the suffix after the checked prefix.
+             if (!prefix && !fDiff && n >= 64)
+                 prefix = renderFlatPrefix(from, column, weights, out, n);
++            lastUnmixed = canRepeat && prefix != n ? from : nullptr;
++            lastPrefix = prefix;
++            repeatReady = false;
+             renderFilteredSpan(from, column + prefix, weights + prefix, out + prefix, n - prefix);
+ #else
+ 			for (uint32_t i = 0, n = (uint32_t) (cx1 - cx0); i < n; i++) {
+@@ -1690,7 +1736,15 @@
+ #if defined(ZORN_IOS26)
+     // A single source row or an exact-height mapping has no vertical blend.
+     const bool needsBlendRows = sh > 1 && py1 - py0 != sh;
+-    filter = filter && (!needsBlendRows || ensureBlendRows(uint32_t(sw)));
++    const uint32_t outputWidth = uint32_t(cx1 - cx0);
++    // Avoid extra scratch for an exact-width copy or short spans. If the
++    // larger allocation fails, preserve the existing bilinear fallback.
++    if (filter && !fDiff && needsBlendRows && outputWidth >= 64 && px1 - px0 != sw &&
++        uint64_t(sw) + outputWidth <= UINT32_MAX - 15u && ensureBlendRows(uint32_t(sw) + outputWidth)) {
++        job.repeatRowOffset = uint32_t(sw);
++    } else if (filter && needsBlendRows) {
++        filter = ensureBlendRows(uint32_t(sw));
++    }
+ #else
+ 	/* (blending, a row of the picture mixed from two: room for it, for every one who draws rows) */
+ 	if (filter && fBlendRowSize < (uint32_t) sw) {

@@ -1,0 +1,54 @@
+diff --git a/OpenScreenProbe.mm b/OpenScreenProbe.mm
+--- a/OpenScreenProbe.mm
++++ b/OpenScreenProbe.mm
+@@ -18,9 +18,7 @@
+ + (id)defaultWorkspace;
+ + (id)applicationProxyForIdentifier:(NSString *)identifier;
+ - (NSURL *)bundleURL;
+-- (BOOL)_LSPrivateRebuildApplicationDatabasesForSystemApps:(BOOL)system
+-                                                 internal:(BOOL)internal
+-                                                     user:(BOOL)user;
++- (BOOL)registerApplication:(NSURL *)applicationURL;
+ - (BOOL)openApplicationWithBundleID:(NSString *)identifier;
+ @end
+ 
+@@ -101,7 +99,7 @@
+ struct Registration {
+     Class proxyClass = Nil;
+     id workspace = nil;
+-    bool rebuilt = false;
++    bool registered = false;
+ 
+     int prepare()
+     {
+@@ -119,12 +117,13 @@
+         if (actual) return report("registry_url_conflict", 12);
+         if (!bundleOnReadOnlyRoot()) return report("registry_bundle_unverified", 13);
+         if (!volatileAppRegistry()) return report("registry_mount_unverified", 14);
+-        if (![workspace respondsToSelector:@selector(_LSPrivateRebuildApplicationDatabasesForSystemApps:internal:user:)])
+-            return report("registry_rebuild_unavailable", 15);
+-        // Same system/internal scope as UniXNU-houji. No user app rebuild.
+-        if (![workspace _LSPrivateRebuildApplicationDatabasesForSystemApps:YES internal:YES user:NO])
+-            return report("registry_rebuild_refused", 16);
+-        rebuilt = true;
++        if (![workspace respondsToSelector:@selector(registerApplication:)])
++            return report("registry_bundle_request_unavailable", 20);
++        // Register the one verified filesystem URL through LaunchServices.
++        NSURL *url = [NSURL fileURLWithPath:BundlePath isDirectory:YES];
++        if (![workspace registerApplication:url])
++            return report("registry_bundle_request_refused", 21);
++        registered = true;
+         return 0;
+     }
+ 
+@@ -137,8 +136,8 @@
+             if (isExpectedURL(url)) break;
+             if (url) return report("registry_url_conflict", 12);
+             const uint64_t now = microseconds(scale);
+-            if (!rebuilt || now >= latestOpenUs || latestOpenUs - now < PollUs)
+-                return rebuilt ? report("registry_lookup_after_rebuild_failed", 17) :
++            if (!registered || now >= latestOpenUs || latestOpenUs - now < PollUs)
++                return registered ? report("registry_bundle_lookup_unavailable", 22) :
+                     report("bundle_registration_mismatch", 8);
+             usleep(PollUs);
+         }

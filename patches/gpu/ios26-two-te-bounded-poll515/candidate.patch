@@ -1,0 +1,46 @@
+--- a/ZornDpuAutoRefreshTransfer340.h
++++ b/ZornDpuAutoRefreshTransfer340.h
+@@ -169,7 +169,8 @@
+     const bool live = liveMode(mode);
+     if (mode != Mode::Inherited && (!live || !target)) return;
+     const uint32_t deadlineUs = live ? LiveDeadlineUs : DeadlineUs;
+-    const bool quickCompletion = mode == Mode::LiveOneTe && completionDelay;
++    const bool quickCompletion = completionDelay &&
++        (mode == Mode::LiveOneTe || (mode == Mode::Live && armWindow && armWindow->safeLines));
+     uint32_t maxPolls = live ? LiveDeadlineUs / 1000 : MaxPolls;
+     out[Status] = LeaseUnavailable;
+     if (!port.lease()) return;
+@@ -482,7 +483,12 @@
+                 }
+                 waitingForIdle = true;
+                 if (timing) timing->transferFailure = AutoRefreshBusy;
+-                port.delayMs(1);
++                if (quickCompletion) {
++                    const uint32_t remaining = deadlineUs - uint32_t(elapsed);
++                    completionDelay(remaining < OneTeCompletionIntervalUs ? remaining : OneTeCompletionIntervalUs);
++                } else {
++                    port.delayMs(1);
++                }
+                 continue;
+             }
+             if (!port.lease()) {
+@@ -526,7 +532,7 @@
+             // Once the latch and both tear events with a write-line advance
+             // are owned, observe DSI completion more closely. Keep the
+             // existing absolute transfer budget and MMIO/ownership checks.
+-            maxPolls = LiveDeadlineUs / OneTeCompletionIntervalUs;
++            if (mode == Mode::LiveOneTe) maxPolls = LiveDeadlineUs / OneTeCompletionIntervalUs;
+             const uint32_t remaining = deadlineUs - uint32_t(elapsed);
+             completionDelay(remaining < OneTeCompletionIntervalUs ? remaining : OneTeCompletionIntervalUs);
+         } else {
+--- a/ZornUiSceneService269.cpp
++++ b/ZornUiSceneService269.cpp
+@@ -940,7 +940,7 @@
+                 A::TransferFailure fault{};
+                 transferred = ZornScanoutLive348::present(p, s.buffers, seq, swap, target, queued, ready,
+                     refresh, s.deadlineUs, &guard, nullptr, A::Mode::Live, notice, noticeContext,
+-                    nullptr, &fault, &c.twoTe.arm);
++                    [](uint32_t us) { IODelay(us); }, &fault, &c.twoTe.arm);
+                 if (!transferred && s.buffers.uncertain()) {
+                     const uint32_t words[] = {seq, refresh[A::Status], uint32_t(fault), refresh[A::Evidence],
+                         refresh[A::LastDsi], refresh[A::LastTear], refresh[A::LastWriteLine],

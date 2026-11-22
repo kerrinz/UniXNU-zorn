@@ -6,7 +6,7 @@ UniXNU device repository for the Redmi K80 (`zorn`, SM8650-AB, 12 GB + 256 GB). 
 
 ## Current evidence
 
-v366 completed the known native GPU task and measured display transfers during a bounded lock-screen window. v371 is a complete offline candidate that reports the FT3683 SMMU outcome earlier over CDC. The latest v366 manual acceptance was stopped before boot when the primary GPT differed from the protected baseline. End-to-end acceptance remains pending. [Current status and limits](docs/ios26-mainline.md)
+On iOS 26.6.2, v572 sustained ordinary presentation at 2‑TE for 552.84 seconds after the operator cue. Each of 552 consecutive windows recorded 60–61 display interface scans. The operator reported stable responsiveness and returned to TWRP. Physical UI FPS and full Metal and touch acceptance remain open. [Device receipt](docs/evidence/k80-gpu-v572-manual-end-device-2026-11-22.json)
 
 ## Repository layout
 

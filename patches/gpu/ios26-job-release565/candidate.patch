@@ -1,0 +1,137 @@
+--- a/direct-runtime/ZornGen7DirectSubmit26.cpp
++++ b/direct-runtime/ZornGen7DirectSubmit26.cpp
+@@ -79,8 +79,10 @@
+     vm_=vm;ring_=ring;present_=present;attached_=true;stats_={};
+     return kIOReturnSuccess;
+ }
++extern "C" void zorn26_job_release_stamp565(uint32_t fence, unsigned phase);
+ IOReturn ZornGen7DirectSubmit26::release(Job &job, bool &importsAcquired)
+ {
++    zorn26_job_release_stamp565(job.fence, 0);
+     IOReturn status=kIOReturnSuccess;
+     for(size_t i=0;i<job.count;++i) {
+         IOReturn retired=vm_->retireJobAfterCompletion(job.handles[i]);
+@@ -90,7 +92,9 @@
+     // All jobs in this group were covered by one real CP timestamp.
+     // The VM gate keeps the same imported mappings until the group ends.
+     if (!importsAcquired) {
++        zorn26_job_release_stamp565(job.fence, 1);
+         if (vm_->acquireImported()) return poison();
++        zorn26_job_release_stamp565(job.fence, 2);
+         importsAcquired = true;
+     }
+     if(vm_->retireSubmissionResourcesAfterCompletion())return poison();
+--- a/ZornGen7HostRing26.cpp
++++ b/ZornGen7HostRing26.cpp
+@@ -73,6 +73,7 @@
+ // A stale or missing slot never contributes a sample or authorizes a read.
+ uint64_t observedFence561[32]{}, retiredFence563[32]{};
+ uint32_t watchFences561 = 0;
++uint64_t releasePhases565[32][3]{};
+ ZornPresentWake384::Event presentationWake384;
+ enum class PresentWait550 : unsigned { Issuer, Startup, CpuState, Submission, Fence, CpuWake, Count };
+ uint32_t presentWaitCounts550[unsigned(PresentWait550::Count)]{};
+@@ -2605,6 +2606,23 @@
+     return zorn26_await_fence_unlocked299(fence,timeoutNs,preflight,readHwFence,isStopped,nowNs,sleepIrqNs);
+ }
+
++// The issuer serializes job release. Each observation includes its fence
++// so that a reused slot cannot contribute a timestamp from a different job.
++extern "C" void zorn26_job_release_stamp565(uint32_t fence, unsigned phase)
++{
++    if (!fence || phase >= 3 || !__atomic_load_n(&watchFences561, __ATOMIC_RELAXED)) return;
++    uint64_t ns = 0;
++    absolutetime_to_nanoseconds(mach_absolute_time(), &ns);
++    const uint64_t stamp = (uint64_t(fence) << 32) | uint32_t(ns / 1000);
++    __atomic_store_n(&releasePhases565[fence % 32][phase], stamp, __ATOMIC_RELAXED);
++}
++extern "C" void zorn26_read_release565(uint32_t fence, uint32_t (&out)[3])
++{
++    for (unsigned phase = 0; phase < 3; ++phase) {
++        const auto stamp = __atomic_load_n(&releasePhases565[fence % 32][phase], __ATOMIC_RELAXED);
++        out[phase] = uint32_t(stamp >> 32) == fence ? uint32_t(stamp) : 0;
++    }
++}
+ extern "C" void zorn26_watch_fences561(bool enabled)
+ {
+     __atomic_store_n(&watchFences561, uint32_t(enabled), __ATOMIC_RELAXED);
+--- a/MiniIOMobileFramebuffer.cpp
++++ b/MiniIOMobileFramebuffer.cpp
+@@ -905,6 +905,7 @@
+ // Only accessed with the ordinary writer's fLock. The board's register reader
+ // is borrowed for the native callback and withdrawn before that callback exits.
+ extern "C" uint32_t zorn26_retired_fence_us563(uint32_t);
++extern "C" void zorn26_read_release565(uint32_t, uint32_t (&)[3]);
+ extern "C" void zorn26_watch_fences561(bool);
+ extern "C" uint32_t zorn26_observed_fence_us561(uint32_t);
+ namespace {
+@@ -922,7 +923,7 @@
+     } candidate{};
+     // Among changed and scan-qualified swaps with an exact fence read before
+     // cache acquisition, select the longest observed ready-to-readable delay.
+-    uint32_t retirementUs = 0;
++    uint32_t retirementUs = 0, releasePhases[3]{};
+     uint32_t matched[8]{}; // count, swap, fence, queue, CP observation, readable, copy, scan delta
+     uint32_t frame[10]{}; // count, candidate fields, next scan, observation time, RGB
+     void sample(void *fb, const uint8_t *pixels, bool after,
+@@ -981,6 +982,7 @@
+                                 matched[5] = candidate.readableUs;
+                                 matched[6] = candidate.copiedUs;
+                                 matched[7] = elapsed;
++                                zorn26_read_release565(candidate.fence, releasePhases);
+                                 retirementUs = zorn26_retired_fence_us563(candidate.fence);
+                             }
+                         }
+@@ -1007,7 +1009,7 @@
+ };
+ NativeScan535 nativeScan535;
+ uint32_t publishedScan535[10]{}, publishedFrame555[10]{};
+-uint32_t publishedRetirement563 = 0;
++uint32_t publishedRetirement563 = 0, publishedRelease565[3]{};
+ uint32_t publishedMatched561[8]{}, scanReady535 = 0;
+ void NativeScan535::publish() const
+ {
+@@ -1016,6 +1018,7 @@
+     if (__atomic_load_n(&scanReady535, __ATOMIC_ACQUIRE)) return;
+     zorn26_watch_fences561(false);
+     publishedRetirement563 = retirementUs;
++    memcpy(publishedRelease565, releasePhases, sizeof(releasePhases));
+     memcpy(publishedMatched561, matched, sizeof(matched));
+     memcpy(publishedScan535, row, sizeof(publishedScan535));
+     memcpy(publishedFrame555, frame, sizeof(frame));
+@@ -1036,6 +1039,12 @@
+     nativeScan535.read = nullptr;
+     nativeScan535.cookie = nullptr;
+     nativeScan535.publish();
++}
++extern "C" bool zorn26_snapshot_release565(uint32_t (&out)[3])
++{
++    if (!__atomic_load_n(&scanReady535, __ATOMIC_ACQUIRE)) return false;
++    memcpy(out, publishedRelease565, sizeof(out));
++    return true;
+ }
+ extern "C" uint32_t zorn26_snapshot_retired563()
+ {
+--- a/ZornUfsOwner26.cpp
++++ b/ZornUfsOwner26.cpp
+@@ -1159,6 +1159,7 @@
+ #include "ZornQseedTrace477.h"
+ #include "ZornPostAutoRefresh479.h"
+ extern "C" uint32_t zorn26_snapshot_retired563();
++extern "C" bool zorn26_snapshot_release565(uint32_t (&)[3]);
+ extern "C" bool zorn26_snapshot_matched561(uint32_t (&)[8]);
+ extern "C" bool zorn26_snapshot_frame555(uint32_t (&)[10]);
+ extern "C" bool zorn26_snapshot_native_scan535(uint32_t (&)[10]);
+@@ -1719,6 +1720,12 @@
+         const int n = snprintf(stamp,sizeof(stamp),",rr563=%x",zorn26_snapshot_retired563());
+         if (n > 0 && unsigned(n) < sizeof(stamp))
+             size = Queue::append(line, cap, size, stamp, unsigned(n));
++        uint32_t phases[3]{};
++        if (zorn26_snapshot_release565(phases)) {
++            char payload[7+16+1] = ",jr565=";
++            zorn26_base64_encode(payload+7, reinterpret_cast<const uint8_t *>(phases), sizeof(phases));
++            size = Queue::append(line, cap, size, payload, sizeof(payload)-1);
++        }
+     }
+     return size;
+ }

@@ -1,0 +1,164 @@
+--- a/MiniIOMobileFramebuffer.cpp
++++ b/MiniIOMobileFramebuffer.cpp
+@@ -437,6 +437,8 @@
+     uint64_t fZornRuntimeQueued341 = 0, fZornRuntimeCopied341 = 0;
+     bool fZornEpochOpen343 = false; // Actual GOP writer, guarded by fLock.
+     ZornGopLiveSession348::Session *fZornLiveScanout348 = nullptr; // Guarded by fLock.
++    uint8_t *fZornScaledStage407 = nullptr; // Borrowed CPU scratch for the active session.
++    bool fZornScaledStageReported407 = false;
+     ZornGopWriterReservation350::Reservation fZornWriterRequest350;
+     ZornPresentWake384::Event fZornWriterProgress395;
+     void signalWriterProgress395();
+@@ -541,7 +543,7 @@
+ 	static void presenterMain(void * self, wait_result_t result);
+ 	void reportFrameTimes(void);
+ 	bool drawLayer(MiniIOSurface *s, const int32_t *src, const int32_t *dst,
+-	    uint8_t *target, const uint8_t *seedFrom = nullptr);
++	    uint8_t *target, const uint8_t *seedFrom = nullptr, const uint8_t *sourceOverride = nullptr);
+ 	void drawRows(const struct RowJob * job, int32_t y0, int32_t y1, uint32_t * blendRow);
+ 	static void helperMain(void * self, wait_result_t result);
+ 	/* the scaling shared out (fb_threads): fThreads drawers, the presenter and fThreads - 1 helpers */
+@@ -764,10 +766,17 @@
+ // The borrowed session is visible only while the present worker and this
+ // callback share fLock. Sleep releases that lock; teardown reacquires it
+ // before withdrawing the session or touching either backing store.
++static constexpr size_t ZornScaledStageBytes407 = 12u * 1024 * 1024;
++
+ extern "C" bool zorn26_with_live_gop348(Live348::Session &session)
+ {
+-    return zorn26_with_gop_writer350(ZORN_SCANOUT_FRONT, ZORN_SCANOUT_STRIDE, session.phase, [](void *cookie) {
+-        auto &s = *static_cast<Live348::Session *>(cookie);
++    struct Input {
++        Live348::Session &session;
++        uint8_t *stage;
++    } input{session, gFilter ? IONewData(uint8_t, ZornScaledStageBytes407) : nullptr};
++    const bool retain = zorn26_with_gop_writer350(ZORN_SCANOUT_FRONT, ZORN_SCANOUT_STRIDE, session.phase, [](void *cookie) {
++        auto &input = *static_cast<Input *>(cookie);
++        auto &s = input.session;
+         auto *fb = gFramebuffer;
+         s.phase[Phase350::AdmitStatus] = Phase350::WriterInactive;
+         s.phase[Phase350::WriterFlags] = (fb->fGraphics ? 1u : 0u) | (fb->fDiff ? 2u : 0u) |
+@@ -786,6 +795,8 @@
+         s.out[Trace348::Status] = Trace348::Active;
+         if (!__atomic_load_n(&zornQueueAdmissionPublished397, __ATOMIC_RELAXED))
+             zornQueueAdmission397.startUs = s.out[Trace348::StartUs];
++        fb->fZornScaledStage407 = input.stage;
++        fb->fZornScaledStageReported407 = false;
+         fb->fZornLiveScanout348 = &s;
+         while (s.canDraw(mach_absolute_time())) {
+             IOLockSleepDeadline(fb->fLock, &fb->fZornLiveScanout348, s.deadline, THREAD_UNINT);
+@@ -793,6 +804,9 @@
+         if (s.out[Trace348::Attempts] >= Trace348::MaxFlips)
+             s.out[Trace348::CapReached] = 1;
+         fb->fZornLiveScanout348 = nullptr;
++        fb->fZornScaledStage407 = nullptr;
++        // The writer lock excludes all row jobs after withdrawal. The
++        // controller never receives an address from the CPU scratch.
+         s.sustained.stopUs = uint32_t(zornDisplayUptimeUs348(mach_absolute_time()));
+         if (s.buffers.uncertain()) {
+             s.out[Trace348::Status] = Trace348::TransferUncertain;
+@@ -809,7 +823,9 @@
+         if (zornQueueAdmission397.count && zornQueueAdmission397.count == s.out[Trace348::Completed])
+             __atomic_store_n(&zornQueueAdmissionPublished397, 1u, __ATOMIC_RELEASE);
+         return s.out[Trace348::Retain] != 0;
+-    }, &session);
++    }, &input);
++    if (input.stage) IODeleteData(input.stage, uint8_t, ZornScaledStageBytes407);
++    return retain;
+ }
+ static uint32_t zornDisplayUptimeUs341(uint64_t absolute)
+ {
+@@ -1680,7 +1696,7 @@
+  */
+ bool
+ IOMobileFramebuffer::drawLayer(MiniIOSurface *s, const int32_t *src, const int32_t *dst,
+-    uint8_t *target, const uint8_t *seedFrom __unused)
++    uint8_t *target, const uint8_t *seedFrom __unused, const uint8_t *sourceOverride)
+ {
+ 	int32_t sx = src[0], sy = src[1], sw = src[2], sh = src[3];
+ 	int32_t dx = dst[0], dy = dst[1], dw = dst[2], dh = dst[3];
+@@ -1795,7 +1811,7 @@
+ 		}
+ 	}
+ #endif
+-	job.pixels = s->pixels();
++	job.pixels = sourceOverride ? sourceOverride : s->pixels();
+ 	job.target = target;
+ 	job.stride = s->info.bytesPerRow;
+ 	job.sx = sx;
+@@ -2087,6 +2103,39 @@
+         if (end > rows.end) rows.end = end;
+     }
+     return rows.first < rows.end ? rows : full;
++}
++
++static bool zorn26FullRect407(const int32_t (&rect)[4], uint32_t width, uint32_t height)
++{
++    // drawLayer normalizes either nonpositive extent to the full rectangle.
++    return rect[2] <= 0 || rect[3] <= 0 ||
++        (!rect[0] && !rect[1] && uint32_t(rect[2]) == width && uint32_t(rect[3]) == height);
++}
++
++// Caller owns both the writer and GPU read leases, and has acquired caches.
++static size_t zorn26StageScaledSource407(uint8_t *stage, size_t capacity, const uint8_t *swap,
++                                         MiniIOSurface *const *surfaces, uint32_t width, uint32_t height)
++{
++    auto *source = surfaces[0];
++    if (!stage || !source || source->client || !source->sid || swapWord(swap, SWAP_SURFACE(0)) != source->sid ||
++        source->info.width != width || source->info.height != height) return 0;
++    for (unsigned layer = 1; layer < SWAP_LAYERS; ++layer)
++        if (surfaces[layer] || swapWord(swap, SWAP_SURFACE(layer))) return 0;
++
++    int32_t src[4], dst[4];
++    memcpy(src, swap + SWAP_SOURCE(0), sizeof(src));
++    memcpy(dst, swap + SWAP_DEST(0), sizeof(dst));
++    if (!zorn26FullRect407(src, width, height) || !zorn26FullRect407(dst, width, height)) return 0;
++
++    uintptr_t base = 0;
++    size_t mappedBytes = 0;
++    Zorn26PixelSpan span{};
++    if (!houji26SurfaceStorage(*source, base, mappedBytes) ||
++        !zorn26PackedPixelSpan(source->info, base, mappedBytes, uintptr_t(source->kpixels), span) ||
++        span.bytes > capacity) return 0;
++    // Preserve the original row stride, including all checked padding.
++    memcpy(stage, reinterpret_cast<const void *>(span.address), span.bytes);
++    return span.bytes;
+ }
+ #endif
+ 
+@@ -2430,6 +2479,25 @@
+         target = live->writable(fBase, targetAddress);
+         previousPixels = live->visible(fBase);
+     }
++    const uint8_t *stagedSource = nullptr;
++    if (live && fZornScaledStage407 && gpuReadLease && (!fRecBase || fRecDone) &&
++        (fPanelWidth != fWidth || fPanelHeight != fHeight)) {
++        const uint64_t began = mach_absolute_time();
++        const size_t bytes = zorn26StageScaledSource407(fZornScaledStage407, ZornScaledStageBytes407,
++                                                       swap, surfaces, fWidth, fHeight);
++        if (bytes) {
++            stagedSource = fZornScaledStage407;
++            // Source reads are complete. Helpers receive only the private
++            // snapshot; the writer lock still protects it and the target.
++            gpuReadLease->release();
++            if (!fZornScaledStageReported407) {
++                fZornScaledStageReported407 = true;
++                IOLog("zorn: scaled source staged %zu bytes swap %u in %llu us\n", bytes,
++                      swapWord(swap, SWAP_ID), zornDisplayUptimeUs348(mach_absolute_time() - began));
++            }
++            if (deferLiveSwap(mach_absolute_time())) return retryAfterRestore();
++        }
++    }
+     // Invalidate the CPU-copy view before the first store to the target.
+     fZornLastShownRecord310[9] = 0;
+     fZornEpochOpen343 = !live && __atomic_load_n(&zornVisibilityObserver343, __ATOMIC_ACQUIRE) != 0;
+@@ -2539,7 +2607,8 @@
+ 			}
+ #endif
+ #if defined(ZORN_IOS26)
+-			if (!drawLayer(s, src, dst, target, wrotePixels ? nullptr : previousPixels)) {
++			if (!drawLayer(s, src, dst, target, wrotePixels ? nullptr : previousPixels,
++                           layer == 0 ? stagedSource : nullptr)) {
+ 				continue;
+ 			}
+ 			wrotePixels = true;

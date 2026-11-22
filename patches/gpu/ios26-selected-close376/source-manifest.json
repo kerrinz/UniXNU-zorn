@@ -1,0 +1,78 @@
+{
+  "base_boot_tag": "18b097903b444cbd82f68b8afd22d38a",
+  "boot_tag": "c7361dd884344840a193d540caa96f92",
+  "bounded_close_reference": {
+    "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/docs/evidence/k80-gpu-v259-bounded-close-offline-2026-11-16.json",
+    "sha256": "8a849c19356f54095b5d1e58a24123b78bb7d9afd696e69f8554d663f618b150"
+  },
+  "candidate_patch": {
+    "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/patches/gpu/ios26-selected-close376/candidate.patch",
+    "sha256": "ba1934d6cd3ab2bd0deadd13a41b290115606f93e65cfaf9e110453f430a0749"
+  },
+  "change": "Thread a pre-cleanup, proven pending fence through selected direct-ring close and normal scope exit. Keep the selected application context while healthy, release the operation locks and let the existing one-second client close loop observe completion. A failure or an ambiguous timeout cannot request a continuation.",
+  "existing_bounded_client_close": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v376-selected-close-c7361dd884344840a193d540caa96f92/source/direct-runtime/ZornGen7AppIo26.cpp",
+    "sha256": "0d930ebc4ce8aba02ea14541a2483ece3f9a7092202314cb0ad11aa4b14a2ede"
+  },
+  "native_dependency_records": {
+    "1245-ZornGen7RegisterMaps26.d": {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v376-selected-close-c7361dd884344840a193d540caa96f92/objects/1245-ZornGen7RegisterMaps26.d",
+      "sha256": "c697d54bbf1e1ea6daa6d0caa3f0472d506b70031337afdd88e81002291789b5"
+    },
+    "1250-ZornGen7SmmuDomain26.d": {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v376-selected-close-c7361dd884344840a193d540caa96f92/objects/1250-ZornGen7SmmuDomain26.d",
+      "sha256": "1167964084e557e8202171f79742347a144575a56003de7e0dfadd23d7f33ca3"
+    },
+    "1271-ZornGen7DirectHfi26.d": {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v376-selected-close-c7361dd884344840a193d540caa96f92/objects/1271-ZornGen7DirectHfi26.d",
+      "sha256": "a193e3d431a001736f783ff0e62aec27e43a9d06e18e4ebb2966ca520dcc96ab"
+    },
+    "1279-ZornGen7HwschedHfi26.d": {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v376-selected-close-c7361dd884344840a193d540caa96f92/objects/1279-ZornGen7HwschedHfi26.d",
+      "sha256": "14837da161af6aff8dd36f10838d269256a547385b6fb2eef7b803123f061fb2"
+    },
+    "1295-ZornGen7HostRing26.d": {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v376-selected-close-c7361dd884344840a193d540caa96f92/objects/1295-ZornGen7HostRing26.d",
+      "sha256": "97e5ba6bdf9ad73072a5944d8c81b51adacd0896b58dd2ac33c08dbf7095c3f2"
+    },
+    "1296-ZornGen7ZapOwner26.d": {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v376-selected-close-c7361dd884344840a193d540caa96f92/objects/1296-ZornGen7ZapOwner26.d",
+      "sha256": "fd8f9d71b19eda7c00a50600dd12abd7db31f45c85af51690eb87be8b6a7df8c"
+    },
+    "1309-ZornGen7AppExecution26.d": {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v376-selected-close-c7361dd884344840a193d540caa96f92/objects/1309-ZornGen7AppExecution26.d",
+      "sha256": "630635ffc9377275452faa07e0996765c5ab1ed41cb8e3691b9b2e18e1e29bf0"
+    },
+    "1310-ZornGen7AppIo26.d": {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v376-selected-close-c7361dd884344840a193d540caa96f92/objects/1310-ZornGen7AppIo26.d",
+      "sha256": "465231ef9e3f612a8d79643f81f4058fa24b94415b0f556e959478c04386e75c"
+    },
+    "1374-ZornGen7DarwinBoardOwner.d": {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v376-selected-close-c7361dd884344840a193d540caa96f92/objects/1374-ZornGen7DarwinBoardOwner.d",
+      "sha256": "d73faa970e403df4fa01a67b21b9239fdc22a8a7c65cdcc5186bf382002d5e8d"
+    }
+  },
+  "runtime_entry_point": "ZornGen7AppIoClient26::clientClose -> ZornGen7HostRing26::closeApplicationProcess -> closeProcessClient",
+  "sources": {
+    "ZornGen7HostRing26.cpp": {
+      "base": {
+        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v375-dsi-wire-idle-18b097903b444cbd82f68b8afd22d38a/source/ZornGen7HostRing26.cpp",
+        "sha256": "c4cd33061251a8331e5ffa323de1d9b891e87c8bff4220086f421c63edf916cd"
+      },
+      "new": {
+        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v376-selected-close-c7361dd884344840a193d540caa96f92/source/ZornGen7HostRing26.cpp",
+        "sha256": "e4895b45226dfd9a9b749db360671eb243599472f4d86d6203f2cdd301b4bd6e"
+      }
+    },
+    "ZornGen7HostRing26.h": {
+      "base": {
+        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v375-dsi-wire-idle-18b097903b444cbd82f68b8afd22d38a/source/ZornGen7HostRing26.h",
+        "sha256": "0ac99353292d0306b16bd9852c9b174ba5105af9416d9889b2e06d44c6fabd24"
+      },
+      "new": {
+        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v376-selected-close-c7361dd884344840a193d540caa96f92/source/ZornGen7HostRing26.h",
+        "sha256": "50434b5dc06a1b1fffee5f641020c4fb6ced4e034194fe2a2bba2ace921569c9"
+      }
+    }
+  }
+}

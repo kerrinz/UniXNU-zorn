@@ -1,0 +1,61 @@
+--- a/MiniIOMobileFramebuffer.cpp
++++ b/MiniIOMobileFramebuffer.cpp
+@@ -1549,29 +1549,29 @@
+     return prefix;
+ }
+ 
+-// If both contributors are flat over the same prefix, vertical blending
+-// cannot change those pixels. Leave the first contributing suffix pixel
+-// to the regular two-pass filter so both stages keep their rounding.
+-static inline uint32_t
++// Each input row can have its own uniform color. Blend that pair once,
++// then fill only the destination prefix whose contributors were checked.
++static __attribute__((noinline)) uint32_t
+ renderSharedFlatPrefix(const uint32_t *upper, const uint32_t *lower, const uint32_t *column,
+-                       const uint16_t *weights, uint32_t *out, uint32_t n)
++                       const uint16_t *weights, uint32_t *out, uint32_t n, uint32_t weight)
+ {
+     const uint32_t first = column[0], middle = column[n / 2];
+-    const uint32_t pixel = upper[first];
+-    if (lower[first] != pixel || upper[middle] != pixel || lower[middle] != pixel) return 0;
++    const uint32_t top = upper[first], bottom = lower[first];
++    if (upper[middle] != top || lower[middle] != bottom) return 0;
+     const uint32_t last = column[n - 1] + (weights[n - 1] != 0);
+-    const uint64_t pattern = uint64_t(pixel) | (uint64_t(pixel) << 32);
++    const uint64_t topPair = uint64_t(top) | (uint64_t(top) << 32);
++    const uint64_t bottomPair = uint64_t(bottom) | (uint64_t(bottom) << 32);
+     uint32_t different = first + 1;
+     while (different <= last && last - different >= 7) {
+         uint64_t a[4], b[4];
+         __builtin_memcpy(a, upper + different, sizeof(a));
+         __builtin_memcpy(b, lower + different, sizeof(b));
+-        if (((a[0] ^ pattern) | (a[1] ^ pattern) | (a[2] ^ pattern) | (a[3] ^ pattern) |
+-             (b[0] ^ pattern) | (b[1] ^ pattern) | (b[2] ^ pattern) | (b[3] ^ pattern)) != 0)
++        if (((a[0] ^ topPair) | (a[1] ^ topPair) | (a[2] ^ topPair) | (a[3] ^ topPair) |
++             (b[0] ^ bottomPair) | (b[1] ^ bottomPair) | (b[2] ^ bottomPair) | (b[3] ^ bottomPair)) != 0)
+             break;
+         different += 8;
+     }
+-    while (different <= last && upper[different] == pixel && lower[different] == pixel) ++different;
++    while (different <= last && upper[different] == top && lower[different] == bottom) ++different;
+     uint32_t prefix = n;
+     if (different <= last) {
+         uint32_t low = 0, high = n;
+@@ -1583,7 +1583,7 @@
+         }
+         prefix = low;
+     }
+-    for (uint32_t i = 0; i < prefix; ++i) out[i] = pixel;
++    fillFlatSpan(out, top == bottom ? top : blend(top, bottom, weight), prefix);
+     return prefix;
+ }
+ 
+@@ -1726,7 +1726,7 @@
+                     const uint32_t n = uint32_t(cx1 - cx0);
+                     if (!fDiff && n >= 64) {
+                         prefix = renderSharedFlatPrefix(upper, lower, fColumn + cx0,
+-                                                        fColumnWeight + cx0, to + cx0, n);
++                                                        fColumnWeight + cx0, to + cx0, n, weight);
+                         if (prefix == n) continue;
+                         if (prefix) first = fColumn[cx0 + prefix];
+                     }

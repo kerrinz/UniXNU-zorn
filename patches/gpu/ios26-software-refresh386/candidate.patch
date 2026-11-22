@@ -1,0 +1,21 @@
+--- a/MiniIOMobileFramebuffer.cpp
++++ b/MiniIOMobileFramebuffer.cpp
+@@ -254,5 +254,10 @@
+ #define kFBNotifyVSync          5
+ #define kFBNotifyTypes          8
++#if defined(ZORN_IOS26) && defined(ZORN_IOS26_FB_DEFAULT_HZ)
++#define kFBRefreshHz            ZORN_IOS26_FB_DEFAULT_HZ
++static_assert(kFBRefreshHz == 120, "unsupported K80 comparison refresh");
++#else
+ #define kFBRefreshHz            60                      /* unless boot-arg fb_hz says otherwise */
++#endif
+ 
+ #define FRAME_TIMES             64                      /* milliseconds told apart between two frames */
+@@ -885,4 +890,7 @@
+ 	setNumber(refresh, "displayRefreshStepMachTime", 0);
+ 	setProperty("IOMFBDisplayRefresh", refresh);
++#if defined(ZORN_IOS26) && defined(ZORN_IOS26_FB_DEFAULT_HZ)
++    IOLog("MiniIOMobileFramebuffer: software refresh %u Hz\n", hz);
++#endif
+ 	OSSafeReleaseNULL(timings);
+ 	OSSafeReleaseNULL(colors);

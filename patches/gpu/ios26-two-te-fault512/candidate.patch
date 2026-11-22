@@ -1,0 +1,84 @@
+--- a/ZornUiSceneService269.cpp
++++ b/ZornUiSceneService269.cpp
+@@ -317,6 +317,7 @@
+ uint32_t autoCadence508[8]{};
+ uint32_t autoCadencePublished508 = 0;
+ uint32_t twoTeLive510[8]{};
++uint32_t twoTeFault512[10]{};
+ uint32_t twoTeLivePublished510 = 0;
+ 
+ }
+@@ -332,6 +333,13 @@
+ {
+     if (!__atomic_load_n(&twoTeLivePublished510, __ATOMIC_ACQUIRE)) return false;
+     memcpy(out, twoTeLive510, sizeof(out));
++    return true;
++}
++
++extern "C" bool zorn26_two_te_fault_snapshot512(uint32_t (&out)[10])
++{
++    if (!__atomic_load_n(&twoTeLivePublished510, __ATOMIC_ACQUIRE) || !twoTeFault512[0]) return false;
++    memcpy(out, twoTeFault512, sizeof(out));
+     return true;
+ }
+ 
+@@ -507,6 +515,7 @@
+     ZornDpuAutoRefreshTransfer340::TearArmWindow arm{};
+     uint32_t entry = 0, exit = 0, attempts = 0, completed = 0, refused = 0;
+     uint32_t firstUs = 0, lastUs = 0;
++    uint32_t fault[10]{};
+     bool tried = false, active = false;
+ 
+     // Only the GOP writer can change cadence after a fully retired transfer.
+@@ -928,9 +937,16 @@
+             if (usingTwoTe) {
+                 namespace A = ZornDpuAutoRefreshTransfer340;
+                 uint32_t refresh[A::Words]{};
++                A::TransferFailure fault{};
+                 transferred = ZornScanoutLive348::present(p, s.buffers, seq, swap, target, queued, ready,
+                     refresh, s.deadlineUs, &guard, nullptr, A::Mode::Live, notice, noticeContext,
+-                    nullptr, nullptr, &c.twoTe.arm);
++                    nullptr, &fault, &c.twoTe.arm);
++                if (!transferred && s.buffers.uncertain()) {
++                    const uint32_t words[] = {seq, refresh[A::Status], uint32_t(fault), refresh[A::Evidence],
++                        refresh[A::LastDsi], refresh[A::LastTear], refresh[A::LastWriteLine],
++                        refresh[A::FrameDelta], refresh[A::MaxGapUs], refresh[A::Polls]};
++                    memcpy(c.twoTe.fault, words, sizeof(words));
++                }
+                 result[C::Status] = refresh[A::Status];
+                 result[C::LatchUs] = refresh[A::LatchUs];
+                 result[C::CtlUs] = refresh[A::KickoffUs];
+@@ -1032,6 +1048,7 @@
+         const uint32_t report[] = {twoTe.entry, twoTe.exit, twoTe.arm.safeLines, twoTe.attempts,
+                                    twoTe.completed, twoTe.refused, twoTe.firstUs, twoTe.lastUs};
+         memcpy(twoTeLive510, report, sizeof(report));
++        memcpy(twoTeFault512, twoTe.fault, sizeof(twoTeFault512));
+         __atomic_store_n(&twoTeLivePublished510, 1u, __ATOMIC_RELEASE);
+     }
+     const auto &busy = context.busy;
+--- a/ZornUfsOwner26.cpp
++++ b/ZornUfsOwner26.cpp
+@@ -1156,6 +1156,7 @@
+ #include "ZornPostAutoRefresh479.h"
+ extern "C" bool zorn26_auto_cadence_snapshot508(uint32_t (&)[8]);
+ extern "C" bool zorn26_two_te_live_snapshot510(uint32_t (&)[8]);
++extern "C" bool zorn26_two_te_fault_snapshot512(uint32_t (&)[10]);
+ extern "C" bool zorn26_post_refresh_snapshot479(uint32_t (&)[ZornPostAutoRefresh479::Words]);
+ extern "C" bool zorn26_qseed_trace477(uint32_t (&)[ZornQseedTrace477::Words]);
+ extern "C" bool zorn26_qseed_snapshot476(uint32_t (&)[ZornQseedRoundTrip::Words]);
+@@ -1339,6 +1340,15 @@
+         if (count > 0 && unsigned(count) < sizeof(payload))
+             size = ZornQueueAdmission397::append(line, cap, size, payload, unsigned(count));
+     }
++    uint32_t fault512[10]{};
++    if (zorn26_two_te_fault_snapshot512(fault512)) {
++        char payload[104];
++        const int count = snprintf(payload, sizeof(payload), ",tf512=%x/%x/%x/%x/%x/%x/%x/%x/%x/%x",
++            fault512[0], fault512[1], fault512[2], fault512[3], fault512[4], fault512[5],
++            fault512[6], fault512[7], fault512[8], fault512[9]);
++        if (count > 0 && unsigned(count) < sizeof(payload))
++            size = ZornQueueAdmission397::append(line, cap, size, payload, unsigned(count));
++    }
+     uint32_t cadence508[8]{};
+     if (zorn26_auto_cadence_snapshot508(cadence508)) {
+         char payload[88];

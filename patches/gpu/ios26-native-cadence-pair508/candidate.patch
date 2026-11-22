@@ -1,0 +1,137 @@
+--- a/ZornPostAutoRefresh479.h
++++ b/ZornPostAutoRefresh479.h
+@@ -12,18 +12,18 @@
+ // Runs with the display lease still held after a verified restore. The
+ // ordinary presenter can continue writing the front buffer during this read.
+ template<class Port, class CopySnapshot>
+-bool sample(Port &port, uint32_t (&out)[Words], CopySnapshot copySnapshot)
++bool sample(Port &port, uint32_t (&out)[Words], CopySnapshot copySnapshot, uint32_t expected = Inherited)
+ {
+     namespace Cmd = ZornDpuCommandTransfer339;
+     constexpr uint32_t registers[] = {Cmd::InterfaceFrames, 0xa4, 0x298};
+     uint32_t first[3]{}, last[3]{};
+     const auto take = [&](uint32_t (&values)[3]) {
+         uint32_t config = 0;
+-        if (!port.lease() || !port.readIntf(Cmd::AutoRefreshConfig, config) || config != Inherited)
++        if (!port.lease() || !port.readIntf(Cmd::AutoRefreshConfig, config) || config != expected)
+             return false;
+         for (unsigned i = 0; i != 3; ++i)
+             if (!port.readIntf(registers[i], values[i])) return false;
+-        return port.readIntf(Cmd::AutoRefreshConfig, config) && config == Inherited && port.lease();
++        return port.readIntf(Cmd::AutoRefreshConfig, config) && config == expected && port.lease();
+     };
+     const uint64_t begin = port.nowUs();
+     const auto copiedBefore = copySnapshot();
+@@ -34,7 +34,7 @@
+     const uint64_t end = port.nowUs();
+     if (end < begin || end - begin < 990000 || end - begin > 1500000 || end >= 300000000)
+         return false;
+-    out[Config] = Inherited;
++    out[Config] = expected;
+     out[BeginUs] = uint32_t(begin);
+     out[EndUs] = uint32_t(end);
+     for (unsigned i = 0; i != 3; ++i) out[InterfaceFrames + i] = last[i] - first[i];
+--- a/ZornUiSceneService269.cpp
++++ b/ZornUiSceneService269.cpp
+@@ -313,7 +313,16 @@
+ uint32_t qseedTrace477[ZornQseedTrace477::Words]{};
+ uint32_t postRefresh479[ZornPostAutoRefresh479::Words]{};
+ uint32_t postRefreshPublished479 = 0;
+-
++uint32_t autoCadence508[8]{};
++uint32_t autoCadencePublished508 = 0;
++
++}
++
++extern "C" bool zorn26_auto_cadence_snapshot508(uint32_t (&out)[8])
++{
++    if (!__atomic_load_n(&autoCadencePublished508, __ATOMIC_ACQUIRE)) return false;
++    memcpy(out, autoCadence508, sizeof(out));
++    return true;
+ }
+ 
+ extern "C" bool zorn26_post_refresh_snapshot479(uint32_t (&out)[ZornPostAutoRefresh479::Words])
+@@ -452,6 +461,36 @@
+ {
+     if (!now || now >= deadline || deadline - now < reserve) return 0;
+     return deadline - now - reserve >= Sync401::LeadUs ? now + Sync401::LeadUs : now;
++}
++
++// The caller holds the GOP writer lock and owns both scanout slots. The
++// same original VIG geometry and pixels are used for both observations.
++template<class Port>
++bool compareAutoCadence508(Port &port, uint64_t ownerDeadlineUs, uint32_t (&out)[8])
++{
++    namespace P = ZornK80AutorefreshPeriod347;
++    namespace S = ZornPostAutoRefresh479;
++    uint32_t baseline[S::Words]{}, faster[S::Words]{};
++    if (!S::sample(port, baseline)) return true;
++    const auto now = port.nowUs();
++    if (now >= ownerDeadlineUs || ownerDeadlineUs - now < 2000000) return true;
++    const auto entered = P::change(port, P::Inherited, P::Comparison);
++    if (entered.state != P::State::Applied) return !entered.keepResources;
++    const bool observed = S::sample(port, faster, [] { return uint32_t(0); }, P::Comparison);
++    // Even without a usable sample, drain and restore before allowing
++    // ordinary writes. A failed restore must retain both slots.
++    if (P::change(port, P::Comparison, P::Inherited).state != P::State::Applied) return false;
++    if (observed) {
++        out[0] = baseline[S::BeginUs];
++        out[1] = baseline[S::EndUs];
++        out[2] = baseline[S::InterfaceFrames];
++        out[3] = baseline[S::MdpFrames];
++        out[4] = faster[S::BeginUs];
++        out[5] = faster[S::EndUs];
++        out[6] = faster[S::InterfaceFrames];
++        out[7] = faster[S::MdpFrames];
++    }
++    return true;
+ }
+ 
+ bool ordinaryWindow474(uint32_t publication, uint64_t now, uint64_t deadline,
+@@ -860,6 +899,20 @@
+             const auto restored = P::change(p, liveConfig, P::Inherited, true);
+             s.out[R::RestorePhase] = uint32_t(restored.state);
+             if (restored.state != P::State::Applied) return;
++            uint64_t comparisonBudget = 0;
++            nanoseconds_to_absolutetime(4000000000ull, &comparisonBudget);
++            const auto now = mach_absolute_time();
++            if (s.logicalPresented && s.buffers.originalRestored() && now < c.ownerDeadline &&
++                c.ownerDeadline - now >= comparisonBudget && Q::matches(p, c.original)) {
++                uint32_t primary = 0, secondary = 0;
++                if (p.readMdp(C::Vig0Source, primary) && p.readMdp(C::Vig1Source, secondary) &&
++                    primary == ZORN_SCANOUT_FRONT && secondary == primary) {
++                    uint64_t deadlineNs = 0;
++                    absolutetime_to_nanoseconds(c.ownerDeadline, &deadlineNs);
++                    if (!compareAutoCadence508(p, deadlineNs / 1000, autoCadence508)) return;
++                    if (autoCadence508[4]) __atomic_store_n(&autoCadencePublished508, 1u, __ATOMIC_RELEASE);
++                }
++            }
+             s.out[R::FinalConfig] = P::Inherited;
+             s.out[R::Retain] = 0;
+             s.out[R::Status] = R::Restored;
+--- a/ZornUfsOwner26.cpp
++++ b/ZornUfsOwner26.cpp
+@@ -1154,6 +1154,7 @@
+ #include "ZornQseedRoundTrip.h"
+ #include "ZornQseedTrace477.h"
+ #include "ZornPostAutoRefresh479.h"
++extern "C" bool zorn26_auto_cadence_snapshot508(uint32_t (&)[8]);
+ extern "C" bool zorn26_post_refresh_snapshot479(uint32_t (&)[ZornPostAutoRefresh479::Words]);
+ extern "C" bool zorn26_qseed_trace477(uint32_t (&)[ZornQseedTrace477::Words]);
+ extern "C" bool zorn26_qseed_snapshot476(uint32_t (&)[ZornQseedRoundTrip::Words]);
+@@ -1328,6 +1329,15 @@
+         if (count > 0 && unsigned(count) < sizeof(payload))
+             size = ZornQueueAdmission397::append(line, cap, size, payload, unsigned(count));
+     }
++    uint32_t cadence508[8]{};
++    if (zorn26_auto_cadence_snapshot508(cadence508)) {
++        char payload[88];
++        const int count = snprintf(payload, sizeof(payload), ",ar508=%x/%x/%x/%x/%x/%x/%x/%x",
++            cadence508[0], cadence508[1], cadence508[2], cadence508[3],
++            cadence508[4], cadence508[5], cadence508[6], cadence508[7]);
++        if (count > 0 && unsigned(count) < sizeof(payload))
++            size = ZornQueueAdmission397::append(line, cap, size, payload, unsigned(count));
++    }
+     uint32_t cutover[3]{};
+     if (zorn26_overlay_cutover501(cutover)) {
+         char payload[40];

@@ -1,0 +1,448 @@
+{
+  "version": 568,
+  "scope": "single-92988a43-ios26-v568-e663ecb91c-guarded-owner-fence-prefix-recovery-5037",
+  "boot_tag": "e663ecb91c134e3a974e71225c6b1f31",
+  "boot_sha256": "9cfc718e20d416b59e29ce90c4dc4bff0956ddf41625ded6fc43180e12efdb3e",
+  "raw": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v568-owner-fence-prefix-e663ecb91c134e3a974e71225c6b1f31/observation-v568-guarded/trial/cdc.raw",
+    "bytes": 90269,
+    "sha256": "5d709c1c38ed60b0079de6a323d160e45b6fd128864ccecffe15e5ca6f9e472b"
+  },
+  "recovery": {
+    "identities": {
+      "before": {
+        "family": "TWRP",
+        "properties": {
+          "ro.orangefox.boot": "",
+          "ro.twrp.boot": "1",
+          "ro.twrp.version": "3.7.1_16-POCO_F7_Pro-By_Mr3333_droid"
+        },
+        "identity_scope": "property identity only;not hardware or storage authority"
+      },
+      "after": {
+        "family": "TWRP",
+        "properties": {
+          "ro.orangefox.boot": "",
+          "ro.twrp.boot": "1",
+          "ro.twrp.version": "3.7.1_16-POCO_F7_Pro-By_Mr3333_droid"
+        },
+        "identity_scope": "property identity only;not hardware or storage authority"
+      }
+    },
+    "duration_seconds": 333.9130853329989,
+    "protected_pairs": 7,
+    "adb_server_port": 5037,
+    "protected_GPT_and_root_manifest": true,
+    "BCB_before_boot_checked": true
+  },
+  "ordinary_cost": {
+    "start_ms": 162544,
+    "stop_ms": 171545,
+    "copied_frames": 306,
+    "attempts": 4212,
+    "pending": 3906,
+    "terminals": 0,
+    "cumulative_delta_us": {
+      "queue": 30346,
+      "software_pacing": 8,
+      "lease_wall": 4008046,
+      "lease_call": 4575,
+      "cache_acquire": 140817,
+      "show": 2235070
+    },
+    "mean_us_per_completed_copy": {
+      "queue": 99.16993464052288,
+      "software_pacing": 0.026143790849673203,
+      "lease_wall": 13098.18954248366,
+      "lease_call": 14.950980392156863,
+      "cache_acquire": 460.1862745098039,
+      "show": 7304.150326797386
+    },
+    "scope": "Presenter counters summed over the interval, including retries. Queue time may overlap work; lease_call is part of lease_wall. No physical FPS."
+  },
+  "known_kernel_task": {
+    "raw": 0,
+    "phase": 6,
+    "flags": 63,
+    "grant_raw": 0,
+    "ring_read": 101,
+    "ring_write": 101,
+    "fence": 2,
+    "completed_fence": 2,
+    "native_outstanding": 0,
+    "submit_outstanding": 0,
+    "VM_poisoned": 0,
+    "submit_poisoned": 0,
+    "device_references": 0,
+    "output_crc": 3896750698,
+    "first_bad": 4294967295,
+    "expected_bad_byte": 0,
+    "actual_bad_byte": 0,
+    "table_acquires": 2,
+    "table_releases": 2,
+    "ring_busy": 1895825408,
+    "ring_status": 1,
+    "io_raw": 0,
+    "task_OOB_flags": 127,
+    "task_OOB_raw": 0,
+    "available": true,
+    "task_complete": true,
+    "checks": {
+      "completed_worker": true,
+      "actual_snapshot": true,
+      "original_task_completed": true,
+      "grant_returned_success": true,
+      "ring_idle_record": true,
+      "real_fence_completed": true,
+      "no_task_outstanding": true,
+      "not_poisoned": true,
+      "unmapped_no_device_references": true,
+      "actual_RGBA_readback": true,
+      "table_lease_balance": true,
+      "native_IO_success": true,
+      "actual_task_OOB_release": true
+    },
+    "scope": "Initial retained native kernel known-image task only;not a Metal frontend/ordinary surface/physical scanout or long-term stability oracle"
+  },
+  "native_cadence_pair": {
+    "copies": 2,
+    "admit_us": 132569927,
+    "armed_us": 132574721,
+    "transition_us": 4794,
+    "two_te": {
+      "start_us": 286905773,
+      "stop_us": 287906753,
+      "interface_delta": 61,
+      "mdp_delta": 60,
+      "copied_before": 4146,
+      "copied_after": 4179,
+      "copied_delta": 33
+    },
+    "physical_ui_fps_measured": false
+  },
+  "native_scan": {
+    "start_us": 152569745,
+    "stop_us": 157569745,
+    "copies": 169,
+    "changed_grids": 97,
+    "qualified": 49,
+    "changed_qualified_grids": 35,
+    "endpoint_mismatches": 0,
+    "read_failures": 0,
+    "probe_us": 11928,
+    "pairs": 169,
+    "published_rows": 8,
+    "scope": "64 sampled RGB values in ordinary GOP. Qualified copies had equal endpoint signatures and at least two interface scan boundaries before the next presenter write. Physical FPS unmeasured."
+  },
+  "frame_scan": {
+    "eligible": 35,
+    "swap": 720,
+    "admission_fence": 1401,
+    "queued_us": 156790595,
+    "readable_us": 156803586,
+    "copied_us": 156813063,
+    "after_scan": 1720,
+    "next_scan": 1722,
+    "next_observation_us": 156838006,
+    "rgb_signature": 3323674309
+  },
+  "matched_fence": {
+    "matched": 35,
+    "swap": 712,
+    "admission_fence": 1393,
+    "queue_us": 156542116,
+    "cp_observation_us": 156550857,
+    "readable_us": 156558636,
+    "copy_us": 156565575,
+    "queued_and_observed_to_readable_us": 7779,
+    "readable_to_copy_us": 6939,
+    "scan_boundaries": 2
+  },
+  "retry_us": {
+    "issuer": 1236862,
+    "startup": 0,
+    "cpu_state": 12208,
+    "submission": 2755855,
+    "fence": 0
+  },
+  "producer_observation": {
+    "same_tail": {
+      "interval_us": 2743270,
+      "intervals": 2422
+    },
+    "below_producer": {
+      "interval_us": 0,
+      "intervals": 0
+    },
+    "reached_producer": {
+      "interval_us": 0,
+      "intervals": 0
+    },
+    "unresolved": {
+      "interval_us": 12585,
+      "intervals": 11
+    }
+  },
+  "map_window": {
+    "presenter_window_ms": [
+      162544,
+      171545
+    ],
+    "map_sample_brackets_us": [
+      [
+        162545155,
+        162545156
+      ],
+      [
+        171545570,
+        171545571
+      ]
+    ],
+    "successful_map_quiesce_us": 768003,
+    "successful_map_dispatch_with_gate_us": 328663,
+    "copied_frames": 306
+  },
+  "handoff_camera": {
+    "scope": "single-92988a43-ios26-v568-e663ecb91c-guarded-owner-fence-prefix-recovery-5037",
+    "boot_sha256": "9cfc718e20d416b59e29ce90c4dc4bff0956ddf41625ded6fc43180e12efdb3e",
+    "start_after_fastboot_s": 115.0007996559143,
+    "duration_s": 150.0,
+    "video": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v568-owner-fence-prefix-e663ecb91c134e3a974e71225c6b1f31/observation-v568-guarded/handoff.mp4",
+    "bytes": 3893169,
+    "sha256": "5038692765409b042dabe3dc72701ff7e6038ea9025b583432fc63fb004eff72"
+  },
+  "physical_screen_fps_measured": false,
+  "peak_deci_c": {
+    "cpu": 719,
+    "gpu": 598
+  },
+  "verified_archive": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v568-owner-fence-prefix-e663ecb91c134e3a974e71225c6b1f31/observation-v568-guarded/native-verified.json",
+    "sha256": "3b6dee63baa4247e5c39010e076e85dae63c494c8152438e04d76d488e82b60d"
+  },
+  "package_review": {
+    "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/docs/evidence/k80-gpu-v568-guarded-package-2026-11-22.json",
+    "sha256": "422c701ad7baf1d82610bb4bdd78400024dc618aacd84b8394a25541943f5e06"
+  },
+  "job_release": {
+    "retirement": {
+      "frame": {
+        "matched": 35,
+        "swap": 712,
+        "admission_fence": 1393,
+        "queue_us": 156542116,
+        "cp_observation_us": 156550857,
+        "readable_us": 156558636,
+        "copy_us": 156565575,
+        "queued_and_observed_to_readable_us": 7779,
+        "readable_to_copy_us": 6939,
+        "scan_boundaries": 2
+      },
+      "observed_retirement": true,
+      "retirement_us": 156558589,
+      "cp_observed_after_retirement": false,
+      "queued_and_observed_to_retirement_us": 7732,
+      "remaining_to_readable_us": 47
+    },
+    "observed_entry": true,
+    "release_entry_us": 156551315,
+    "cache_begin_us": 156551324,
+    "cache_end_us": 156556657,
+    "post_observation_and_queue_us": {
+      "before_exact_release": 458,
+      "release_to_cache": 9,
+      "acquire_imported": 5333,
+      "after_last_stamp_to_retirement": 1932
+    }
+  },
+  "retirement": {
+    "frame": {
+      "matched": 35,
+      "swap": 712,
+      "admission_fence": 1393,
+      "queue_us": 156542116,
+      "cp_observation_us": 156550857,
+      "readable_us": 156558636,
+      "copy_us": 156565575,
+      "queued_and_observed_to_readable_us": 7779,
+      "readable_to_copy_us": 6939,
+      "scan_boundaries": 2
+    },
+    "observed_retirement": true,
+    "retirement_us": 156558589,
+    "cp_observed_after_retirement": false,
+    "queued_and_observed_to_retirement_us": 7732,
+    "remaining_to_readable_us": 47
+  },
+  "probe_launch": {
+    "boot_tag": "e663ecb91c134e3a974e71225c6b1f31",
+    "frames": 30,
+    "opener": {
+      "exec_seen": true,
+      "exec_succeeded": true,
+      "exec_failed": false,
+      "plan_waiting": true,
+      "plan_delivered": true,
+      "plan_copy_failed": false,
+      "signature_checking": true,
+      "signature_passed": true,
+      "signature_failed": false,
+      "thread_released": true
+    },
+    "application": {
+      "exec_seen": false,
+      "exec_succeeded": false,
+      "exec_failed": false,
+      "plan_waiting": false,
+      "plan_delivered": false,
+      "plan_copy_failed": false,
+      "signature_checking": false,
+      "signature_passed": false,
+      "signature_failed": false,
+      "thread_released": false
+    },
+    "opener_result": "foreground_service_refused",
+    "display_stage": "plan_published",
+    "foreground_error": {
+      "error": {
+        "domain": "FBSOpenApplicationServiceErrorDomain",
+        "code": 4
+      },
+      "underlying": {
+        "domain": "FBSOpenApplicationErrorDomain",
+        "code": 4
+      },
+      "copies": 11
+    }
+  },
+  "same_final_known_task_words": true,
+  "scope_review": {
+    "turnip": {
+      "root": {
+        "image": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v297-glass-material-9c37385967304b6fae92874309c81104/root-candidate/ios26-root-glass-material297.UNSELECTED.hfsx",
+        "sha256": "951d3de636fb50a26886ac6b07e24db5bf3da6a0b58be2706542f28339fca301",
+        "bytes": 34359738368,
+        "supplied_full_hash_receipt_verified": true,
+        "first_page_rechecked": true,
+        "rehash_mtime_checked": true
+      },
+      "overlay": {
+        "verify_before_mount": true,
+        "pages": 114,
+        "donor": "951d3de636fb50a26886ac6b07e24db5bf3da6a0b58be2706542f28339fca301",
+        "view": "39098c107c2e55a9df77a285abe0c43b37e38c449a3dbd9e70d04a5da782088a",
+        "disk_root_write": false
+      },
+      "build": {
+        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v290-async-submit-71e1465877624de2aaac70d24739bf6f/turnip/build-result290.json",
+        "sha256": "3208f14d92842cbf558f82bb1801cc3ee6246af28f68e6e7459ed3032b490336"
+      },
+      "selected_source_receipt": {
+        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v290-async-submit-71e1465877624de2aaac70d24739bf6f/selected-source290.json",
+        "sha256": "b37b1f9522b293056f90bcff757228c0f080748b5017655a94a6e9d3e9d51f17"
+      },
+      "source": {
+        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/source/graphics/turnip-serialized-cost290-71e1465877624de2aaac70d24739bf6f/src/freedreno/vulkan/tu_knl_darwin.cc",
+        "sha256": "c5a401b3a58409c1222e770504dba7f8e931eae3d4a5b2f8ea2d72d360701b85"
+      },
+      "line": 1510,
+      "base_commit": "85fda3b36405bcaea8bffc64aa4f2651dc90770d",
+      "extracted_root": {
+        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v568-owner-fence-prefix-e663ecb91c134e3a974e71225c6b1f31/observation-v568-guarded/turnip-root-readback.dylib",
+        "sha256": "ef70374430bb7ac884033d1d30a1768cdca35ed96f4c2a1341dc97abaa06f57b"
+      },
+      "extracted_overlay": {
+        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v568-owner-fence-prefix-e663ecb91c134e3a974e71225c6b1f31/observation-v568-guarded/turnip-overlay-readback.dylib",
+        "sha256": "ef70374430bb7ac884033d1d30a1768cdca35ed96f4c2a1341dc97abaa06f57b"
+      },
+      "native_submit_queue": 0
+    },
+    "next_check": {
+      "houji_probe": {
+        "path": "/Volumes/macData/projects/ios-zorn/UniXNU-houji/kernel/overlay/iokit/Kernel/houji-ufs-root/HoujiGpuCoherenceProbe.inc",
+        "sha256": "f8848571748e2ba16be0fb2740af2b09360f2c9a9e15d85b90a3e2abe9c6cb12",
+        "commit": "98bc0960f96076de8e8d16efcfb0c0603b166b85"
+      },
+      "k80_smmu": {
+        "path": "/Volumes/macData/projects/ios-zorn/zorn-devicetree/qcom/msm-arm-smmu-pineapple.dtsi",
+        "sha256": "5bac47ae22bdf7dcd078bfdab1e125159b609c263df4ed438654c1f157e73d32",
+        "commit": "25446a168427695fed4adecb61fd63926f12bc17"
+      },
+      "verdict": "Houji has a bounded two-way CPU16K proof, including render target writes. Vendor dma-coherent identifies the GPU SMMU but does not qualify the current K80 IOSurface mappings or CPU aliases."
+    }
+  },
+  "comparison": {
+    "baseline": {
+      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/docs/evidence/k80-gpu-v566-guarded-device-2026-11-22.json",
+      "sha256": "127316039747a2bf4c49ecaa4d2707a99a8d0e800794c69b52301285de847a90"
+    },
+    "prior": {
+      "acquire_imported_us": 5867,
+      "copied_frames": 265,
+      "ordinary_seconds": 10.81,
+      "copy_rate": 24.514338575393154,
+      "copy_show_mean_us": 7185.690566037736,
+      "native_copies": 167,
+      "native_changed": 98,
+      "native_qualified": 58,
+      "native_qualified_changed": 33
+    },
+    "current": {
+      "acquire_imported_us": 5333,
+      "copied_frames": 306,
+      "ordinary_seconds": 9.001,
+      "copy_rate": 33.996222641928675,
+      "copy_show_mean_us": 7304.150326797386,
+      "native_copies": 169,
+      "native_changed": 97,
+      "native_qualified": 49,
+      "native_qualified_changed": 35
+    },
+    "scope": "Separate unattended lock-screen boots with the same profile. Selected fence samples, copy counts and grid observations describe their own windows. They do not establish a controlled workload or physical UI frame rate."
+  },
+  "camera_cadence": {
+    "camera": "Web Camera",
+    "scope": "single-92988a43-ios26-v568-e663ecb91c-guarded-owner-fence-prefix-recovery-5037",
+    "video_sha256": "5038692765409b042dabe3dc72701ff7e6038ea9025b583432fc63fb004eff72",
+    "stream": {
+      "width": 1280,
+      "height": 720,
+      "r_frame_rate": "25/2",
+      "avg_frame_rate": "312/25"
+    },
+    "frames": 1872,
+    "first_s": 0.16,
+    "last_s": 150.08,
+    "recorded_fps": 12.479989327641407,
+    "interval_ms": {
+      "median": 79.9999999999983,
+      "p95": 80.0000000000125,
+      "max": 160.000000000025
+    },
+    "gaps_over_50ms": 1871,
+    "interpretation": "Encoded video timestamps; neither sensor exposure count nor application/panel frame rate."
+  },
+  "scanout_restore_comparison": {
+    "active": {
+      "start_us": 286905773,
+      "stop_us": 287906753,
+      "interface_delta": 61,
+      "mdp_delta": 60,
+      "copied_before": 4146,
+      "copied_after": 4179,
+      "copied_delta": 33
+    },
+    "restored": {
+      "start_us": 287911683,
+      "stop_us": 288912795,
+      "copied_before": 4179,
+      "copied_after": 4211,
+      "copied_delta": 32,
+      "tear_frame_delta": 0,
+      "copies": 2,
+      "interface_delta": 2,
+      "mdp_delta": 2
+    },
+    "scope": "Consecutive counter windows in the same boot, separated by the deliberate pre-Recovery display restore. Counts cover controller scans and CPU copies, not distinct visible UI frames."
+  }
+}

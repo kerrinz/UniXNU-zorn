@@ -1,0 +1,287 @@
+--- a/ZornGen7HostRing26.cpp
++++ b/ZornGen7HostRing26.cpp
+@@ -40,16 +40,126 @@
+ #include <kern/task_ref.h>
+ #include <kern/sched_prim.h>
+ #include <machine/machine_routines.h>
++#include <vm/memory_types.h>
++extern "C" vm_offset_t ml_io_map_unmappable(vm_offset_t, vm_size_t, uint32_t);
++extern "C" void ml_io_unmap(vm_offset_t, vm_size_t);
++#include <kern/cpu_data.h>
+ OSDefineMetaClassAndStructors(ZornGen7HostRing26,OSObject)
+ static unsigned nativeKernelClientObservation[40];
+ extern "C" void Zorn26RecordKernelClientResult(unsigned raw){nativeKernelClientObservation[0]=raw;}
+ extern "C" void zorn26_native_kernel_client_observation(unsigned (&out)[40])
+ {for(unsigned i=0;i<40;++i)out[i]=nativeKernelClientObservation[i];}
+ static unsigned nativeKnownImageObservation[32];
++static uint64_t knownImageCoherenceWire569;
++extern "C" uint64_t zorn26_known_image_coherence569()
++{return __atomic_load_n(&knownImageCoherenceWire569, __ATOMIC_ACQUIRE);}
+ extern "C" void Zorn26RecordKnownImageResult(unsigned raw){nativeKnownImageObservation[0]=raw;}
+ extern "C" void zorn26_native_known_image_observation(unsigned (&out)[32])
+ {for(unsigned i=0;i<32;++i)out[i]=nativeKnownImageObservation[i];}
+ namespace {
++// Preserve the original image and its single verified lease. The source and
++// destination of the additional CP copy occupy only the two trailing GPU
++// pages in the same owned, 16 KiB-aligned CPU backing.
++constexpr unsigned coherencePage = 16384;
++constexpr unsigned coherenceWords = 1024;
++constexpr unsigned coherenceCommand = 4 * 4096;
++constexpr unsigned coherenceRender = 5 * 4096;
++constexpr unsigned coherenceDestination = 6 * 4096;
++constexpr unsigned coherenceSource = 7 * 4096;
++constexpr unsigned coherenceCopyWords = 7;
++constexpr uint32_t coherenceOld = 0x5a5a5a5a;
++static_assert(coherenceSource + coherenceWords * sizeof(uint32_t) == 32768);
++static_assert(HGKI_SELECTED_COMMAND_WORDS + coherenceCopyWords < 4096 / sizeof(uint32_t));
++
++struct KnownImageCoherence569 {
++    vm_offset_t alias = 0;
++    uint16_t dirty = 0, copyDram = 0, copyCached = 0, renderCached = 0;
++    uint16_t renderDram = 0;
++    bool armed = false, observed = false;
++};
++
++uint32_t coherenceValue(unsigned word) { return 0x22220000u | word; }
++
++bool coherenceImagePlan(void *buffer, uint64_t iova)
++{
++    if (!buffer || !iova || (iova & (coherencePage - 1)) ||
++        iova > UINT32_MAX - (2 * coherencePage - 1)) return false;
++
++    auto *command = reinterpret_cast<uint32_t *>(static_cast<uint8_t *>(buffer) + coherenceCommand);
++    // Match houji's seven-word CP_MEMCPY including its final wait packet.
++    // Use only the K80 owner-provided IOVA and pages in this allocation.
++    const uint32_t copy[] = {hhr_pkt7(0x75, 5), coherenceWords,
++        uint32_t(iova + coherenceSource), 0, uint32_t(iova + coherenceDestination), 0,
++        hhr_pkt7(0x12, 0)};
++    static_assert(sizeof(copy) / sizeof(copy[0]) == coherenceCopyWords);
++    memcpy(command + HGKI_SELECTED_COMMAND_WORDS, copy, sizeof(copy));
++    return true;
++}
++
++bool coherenceCpuViews(NativeAdrenoMemory &memory, vm_offset_t alias)
++{
++    constexpr uint64_t pageMask = UINT64_C(0x0000fffffffff000);
++    const auto *base = static_cast<const uint8_t *>(memory.mapping());
++    const uint64_t pa = memory.ownedSpans()[0].physical;
++    for (unsigned offset = 0; offset < 2 * coherencePage; offset += 4096) {
++        const uintptr_t cachedVa = reinterpret_cast<uintptr_t>(base + offset);
++        const uintptr_t aliasVa = offset >= coherencePage ? alias + offset - coherencePage : 0;
++        uint64_t cached = 0, uncached = 0;
++        disable_preemption();
++        __asm__ volatile("at s1e1r, %1\n\tisb\n\tmrs %0, par_el1" : "=r"(cached) : "r"(cachedVa) : "memory");
++        if (aliasVa)
++            __asm__ volatile("at s1e1r, %1\n\tisb\n\tmrs %0, par_el1" : "=r"(uncached) : "r"(aliasVa) : "memory");
++        enable_preemption();
++        if ((cached & 1) || (cached >> 56) != 0xff || (cached & pageMask) != pa + offset)
++            return false;
++        const unsigned attribute = unsigned(uncached >> 56);
++        if (aliasVa && ((uncached & 1) || (uncached & pageMask) != pa + offset ||
++            (attribute != 0x00 && attribute != 0x04 && attribute != 0x08 &&
++             attribute != 0x0c && attribute != 0x44))) return false;
++    }
++    return true;
++}
++
++bool coherenceArm(NativeAdrenoMemory &memory, KnownImageCoherence569 &probe)
++{
++    if (!probe.alias || probe.armed || !coherenceCpuViews(memory, probe.alias)) return false;
++    uint64_t ctr = 0;
++    __asm__ volatile("mrs %0, ctr_el0" : "=r"(ctr));
++    if ((4u << ((ctr >> 16) & 15)) != 64) return false;
++
++    auto *base = static_cast<volatile uint8_t *>(memory.mapping());
++    auto *source = reinterpret_cast<volatile uint32_t *>(base + coherenceSource);
++    const auto *destination = reinterpret_cast<const volatile uint32_t *>(base + coherenceDestination);
++    const auto *render = reinterpret_cast<const volatile uint32_t *>(base + coherenceRender);
++    const auto *dram = reinterpret_cast<const volatile uint32_t *>(probe.alias + coherenceSource - coherencePage);
++    for (unsigned i = 0; i < coherenceWords; ++i) {
++        if (destination[i] != coherenceOld || render[i] != 0x6d6d6d6d) return false;
++        source[i] = coherenceValue(i);
++    }
++    __asm__ volatile("dsb sy" ::: "memory");
++    for (unsigned i = 0; i < coherenceWords; i += 16) probe.dirty += dram[i] == coherenceOld;
++    probe.armed = true;
++    return true;
++}
++
++void coherenceObserve(NativeAdrenoMemory &memory, KnownImageCoherence569 &probe)
++{
++    if (!probe.armed || !coherenceCpuViews(memory, probe.alias)) return;
++    const auto *pixels = static_cast<const volatile uint8_t *>(memory.mapping());
++    const auto *copy = reinterpret_cast<const volatile uint32_t *>(pixels + coherenceDestination);
++    const auto *render = reinterpret_cast<const volatile uint32_t *>(pixels + coherenceRender);
++    const auto *aliasCopy = reinterpret_cast<const volatile uint32_t *>(probe.alias + coherenceDestination - coherencePage);
++    const auto *aliasRender = reinterpret_cast<const volatile uint32_t *>(probe.alias + coherenceRender - coherencePage);
++    for (unsigned i = 0; i < coherenceWords; ++i) {
++        probe.copyCached += copy[i] == coherenceValue(i);
++        probe.renderCached += render[i] == 0xff0000ffu;
++    }
++    for (unsigned i = 0; i < coherenceWords; ++i) {
++        probe.copyDram += aliasCopy[i] == coherenceValue(i);
++        probe.renderDram += aliasRender[i] == 0xff0000ffu;
++    }
++    probe.observed = true;
++}
+ // These native methods use their own metadata,CPU lease counters/physical
+ // views,or the bound global CP timer. None translates an application GPU VA.
+ // Native result and all operation/task/provider/MMIO checks remain in force.
+@@ -265,7 +375,7 @@
+     // Borrowed from the actual live client/process list during this operation.
+     // Successful Close clears it after RetireDetached,before scope completion.
+     ZornGen7ProcessTables26 *appContextTarget=nullptr;thread_t appContextThread=THREAD_NULL;
+-    NativeAdrenoMemory imageMemory;uint64_t imageIova=0,imageHandle=0;uint32_t imageFence=0;hgki_result imageResult{};
++    NativeAdrenoMemory imageMemory;KnownImageCoherence569 imageCoherence;uint64_t imageIova=0,imageHandle=0;uint32_t imageFence=0;hgki_result imageResult{};
+     IOService *kernelIoService=nullptr,*applicationIoService=nullptr;bool applicationIoPublishAttempted=false;
+     IOUserClient *kernelIoConnection=nullptr;
+     // One real kernel IOUserClient probe. Failed maps/client references remain
+@@ -636,6 +746,8 @@
+     auto &o=*static_cast<ZornGen7HostRing26 *>(p);if(!o.bootstrapHealthy() || guard(p))return 1;auto &s=*o.storage_;
+     if(words!=static_cast<volatile uint32_t *>(s.ringCpu) || bytes!=HHR_BYTES)return 1;
+     auto &pool=const_cast<NativeAdrenoMemory &>(s.memory.bo(FHG_GPU_POOL_SLOT));s.publishRaw=pool.publishForDevice(s.ringOffset,HHR_BYTES,true);
++    if (!s.publishRaw && !s.hfi && s.kernelTaskActive && s.kernelPhase == 3 &&
++        !coherenceArm(s.imageMemory, s.imageCoherence)) s.publishRaw = kIOReturnNotReady;
+     // Failed publication skips nativeBarrier. Preserve its failure-path drain.
+     if (s.publishRaw) __asm__ volatile("dsb sy" ::: "memory");
+     return s.publishRaw ? 1 : 0;
+@@ -746,7 +858,8 @@
+         !s.kernelIoConnection && !s.appExecutions && !s.appExecution && !s.appExecutionPending && !s.processClients && !s.processSelected &&
+         !s.appOobActive && !s.appOobTransition && !s.appOperationPending &&
+         s.imageMemory.descriptor()==&image && s.imageMemory.mapping() && !s.imageMemory.quarantined() &&
+-        !s.imageMemory.imported() && !s.imageMemory.readOnly() && s.imageMemory.writeCombined() &&
++        !s.imageMemory.imported() && !s.imageMemory.readOnly() && (s.hfi ? s.imageMemory.writeCombined() :
++            (!s.imageMemory.writeCombined() && s.imageCoherence.alias)) &&
+         s.imageMemory.bytes()==32768 && s.imageMemory.ownedBytes()==NativeAdrenoMemory::backingBudget(32768) &&
+         image.getLength()==s.imageMemory.ownedBytes();
+ }
+@@ -856,7 +969,21 @@
+     auto raw=s.imageMemory.allocate(32768,36,true,budget);if(raw)return raw;
+     if(!s.imageMemory.mapping() || !s.imageMemory.descriptor() || s.imageMemory.quarantined() || s.imageMemory.imported() ||
+        s.imageMemory.readOnly() || s.imageMemory.bytes()!=32768 || s.imageMemory.ownedBytes()!=budget || s.imageMemory.deviceReferences())return kIOReturnNotReady;
+-    raw=s.imageMemory.makeWriteCombined();if(raw)return raw;
++    if (s.hfi) {
++        raw=s.imageMemory.makeWriteCombined();if(raw)return raw;
++    } else {
++        const auto &memory = s.imageMemory;
++        if (memory.cpuPageBytes() != coherencePage || memory.ownedSpanCount() != 1 ||
++            memory.spanCount() != 1 || (uintptr_t(memory.mapping()) & (coherencePage - 1)))
++            return kIOReturnUnsupported;
++        const auto &span = memory.ownedSpans()[0];
++        if (span.offset || span.bytes != 2 * coherencePage || !span.physical ||
++            (span.physical & (coherencePage - 1)) ||
++            span.physical > (UINT64_C(1) << 36) - 2 * coherencePage) return kIOReturnBadArgument;
++        s.imageCoherence.alias = ml_io_map_unmappable(span.physical + coherencePage, coherencePage, VM_WIMG_IO);
++        if (!s.imageCoherence.alias || !coherenceCpuViews(s.imageMemory, s.imageCoherence.alias))
++            return kIOReturnNotReady;
++    }
+     s.kernelTaskGrantRaw=s.maps.acquireKernelTaskWindow(*this,s.runtimeAuthority,*s.imageMemory.descriptor());s.kernelTaskGrantReturned=true;
+     if(s.kernelTaskGrantRaw)return s.kernelTaskGrantRaw;s.kernelTaskActive=true;
+     auto *direct=s.hfi?nullptr:OSDynamicCast(ZornGen7DirectHfi26,&s.hfiOwner);
+@@ -866,27 +993,48 @@
+     hhr_io io{};io.cookie=this;io.guard=guard;io.read=read;io.write=write;io.delay=delay;
+     if(guard(this) || hhr_idle(&io,&s.ring) || s.native.outstanding() || s.runtimeSubmit.outstanding())return kIOReturnNotReady;
+     IORecursiveLockLock(&s.gate);
+-    raw=s.runtimeVm.findAddress(0,32768,4096,&s.imageIova);
++    raw=s.runtimeVm.findAddress(0,32768,s.hfi ? 4096 : coherencePage,&s.imageIova);
+     if(!raw && !k80KnownImageLayout26(s.imageIova))raw=kIOReturnUnsupported;
+     if(!raw && !k80KnownImageBuild26(s.imageMemory.mapping(),32768,s.imageIova))raw=kIOReturnNotReady;
+-    if(!raw)raw=s.runtimeVm.map(&s.imageMemory,0,s.imageIova,ZornSmmuSparse4KRead|ZornSmmuSparse4KWrite,0,3,&s.imageHandle);
++    if (!raw && !s.hfi && !coherenceImagePlan(s.imageMemory.mapping(), s.imageIova)) raw=kIOReturnBadArgument;
++    if(!raw)raw=s.runtimeVm.map(&s.imageMemory,0,s.imageIova,ZornSmmuSparse4KRead|ZornSmmuSparse4KWrite,s.hfi ? 0 : 1,3,&s.imageHandle);
+     if(!raw)raw=s.runtimeVm.auditLive();IORecursiveLockUnlock(&s.gate);
+     if(raw || guard(this) || !s.imageHandle)return raw?raw:kIOReturnNotReady;
+     // NativeSubmit takes the actual VM handle/ref under the metadata gate
+     // and generates its original IB/fence. The fence wait releases that gate;
+     // same-thread phase3 register polling under the gate uses bounded IODelay.
+-    s.kernelPhase=3;ZornGen7DirectSubmit26Buffer command{s.imageHandle,s.imageIova+4*4096,HGKI_SELECTED_COMMAND_WORDS*4};
++    s.kernelPhase=3;ZornGen7DirectSubmit26Buffer command{s.imageHandle,s.imageIova+4*4096,(HGKI_SELECTED_COMMAND_WORDS+(s.hfi ? 0 : coherenceCopyWords))*4};
+     raw=s.runtimeSubmit.submit(&command,1,0,&s.imageFence);if(raw || !s.imageFence)return raw?raw:kIOReturnNotReady;
+     NativeAdrenoRingClock clock{this,nativeNow,nativeIdle};raw=s.runtimeSubmit.wait(s.imageFence,&clock,1000000);if(raw || guard(this))return raw?raw:kIOReturnNotReady;
+     if(hhr_idle(&io,&s.ring) || s.native.completedFence()!=s.imageFence || s.native.outstanding() || s.runtimeSubmit.outstanding())return kIOReturnNotReady;
+-    s.kernelPhase=4;raw=s.imageMemory.acquireDeviceWrites(0,32768);if(raw)return raw;__asm__ volatile("dsb sy" ::: "memory");
++    s.kernelPhase=4;
++    if (!s.hfi) coherenceObserve(s.imageMemory, s.imageCoherence);
++    raw=s.imageMemory.acquireDeviceWrites(0,32768);if(raw)return raw;__asm__ volatile("dsb sy" ::: "memory");
++    if (!s.hfi) {
++        // Check the rest of the real image against its original guard and command
++        // bytes. Restore only the payload and command words added by this test.
++        auto *bytes = static_cast<uint8_t *>(s.imageMemory.mapping());
++        const auto *scratch = reinterpret_cast<const volatile uint32_t *>(bytes + coherenceDestination);
++        for (unsigned i = 0; i < 2 * coherenceWords; ++i)
++            if (scratch[i] != coherenceOld && scratch[i] != coherenceValue(i % coherenceWords))
++                return kIOReturnIOError;
++        const unsigned appended = coherenceCommand + HGKI_SELECTED_COMMAND_WORDS * 4;
++        for (unsigned i = appended; i < appended + coherenceCopyWords * 4; ++i)
++            bytes[i] = k80KnownImageByte26(s.imageIova, i);
++        memset(bytes + coherenceDestination, 0x5a, 2 * 4096);
++    }
+     if(!k80KnownImageVerify26(s.imageMemory.mapping(),32768,s.imageIova,s.imageResult))return kIOReturnIOError;s.imageVerified=true;
+     IORecursiveLockLock(&s.gate);raw=s.runtimeVm.unmap(s.imageHandle);if(!raw)raw=s.runtimeVm.auditLive();IORecursiveLockUnlock(&s.gate);
+     if(raw || guard(this) || s.imageMemory.deviceReferences())return raw?raw:kIOReturnNotReady;s.imageUnmapped=true;
+     s.kernelPhase=5;raw=s.maps.authorizeKernelTaskRelease(*this,s.runtimeAuthority,*s.imageMemory.descriptor());if(raw)return raw;
+     s.taskReleaseAllowed=true;
+     raw=s.hfi?s.hfi->releaseKernelTaskOob(*this):direct->releaseKernelTaskOob(*this);if(raw)return raw;
+-    s.kernelPhase=6;s.deadline=0;return kIOReturnSuccess;
++    s.kernelPhase=6;s.deadline=0;
++    if (!s.hfi) {
++        ml_io_unmap(s.imageCoherence.alias, coherencePage);
++        s.imageCoherence.alias = 0;
++    }
++    return kIOReturnSuccess;
+     // Retain this bounded qualification's image/backing/readback on every
+     // outcome,as the source HGKI lifetime requires. No BO free/reset/retry.
+ }
+@@ -895,6 +1043,12 @@
+ void ZornGen7HostRing26::recordKnownImage(IOReturn raw) const
+ {
+     if(!storage_)return;const auto &s=*storage_;auto *o=nativeKnownImageObservation;
++    const auto &probe = s.imageCoherence;
++    const uint64_t packed = uint64_t(probe.dirty) | (uint64_t(probe.copyDram) << 7) |
++        (uint64_t(probe.copyCached) << 18) | (uint64_t(probe.renderDram) << 29) |
++        (uint64_t(probe.renderCached) << 40) | (uint64_t(probe.armed) << 51) |
++        (uint64_t(probe.observed) << 52);
++    __atomic_store_n(&knownImageCoherenceWire569, packed, __ATOMIC_RELEASE);
+     o[0]=unsigned(raw);o[1]=s.kernelPhase;
+     o[2]=(s.kernelTaskAttempted?1u:0u)|(s.kernelTaskGrantReturned?2u:0u)|(s.kernelTaskComplete?4u:0u)|
+         (s.imageVerified?8u:0u)|(s.imageUnmapped?16u:0u)|(s.taskReleaseAllowed?32u:0u)|(s.nativeTableLease?64u:0u);
+--- a/ZornUfsOwner26.cpp
++++ b/ZornUfsOwner26.cpp
+@@ -1,6 +1,7 @@
+ #include "ZornGpuEarly252.h"
+ #include "ZornPresentTrace245.h"
+ #include "ZornKnownPresent247.h"
++extern "C" uint64_t zorn26_known_image_coherence569();
+ extern "C" void zorn26_native_known_image_observation(unsigned (&)[32]);
+ extern "C" void zorn26_native_kernel_client_observation(unsigned (&)[40]);
+ 
+@@ -767,6 +768,13 @@
+             if(appended<0 || size_t(appended)>=sizeof(line)-size_t(length-2))return;
+             length+=appended-2;
+         }
++        if(smr>=83){
++            const auto coherence = zorn26_known_image_coherence569();
++            const int appended = snprintf(line+length-2, sizeof(line)-size_t(length-2),
++                ",wb569=%014llx\r\n", static_cast<unsigned long long>(coherence));
++            if(appended<0 || size_t(appended)>=sizeof(line)-size_t(length-2))return;
++            length+=appended-2;
++        }
+         if(smr==85 || smr==86){
+             uint32_t kc[40]{};zorn26_native_kernel_client_observation(kc);
+             const int appended=snprintf(line+length-2,sizeof(line)-size_t(length-2),
+@@ -1309,6 +1317,15 @@
+     if(knownAvailable266)zorn26_native_known_image_observation(known266);
+     size=zorn_known_task_append266(line,cap,size,knownAvailable266,known266);
+     if(!size)return 0;
++    const auto coherence = zorn26_known_image_coherence569();
++    if (coherence) {
++        char wb[22];
++        const int wbBytes = snprintf(wb, sizeof(wb), ",wb569=%014llx",
++            static_cast<unsigned long long>(coherence));
++        if (wbBytes > 0 && unsigned(wbBytes) < sizeof(wb))
++            size = ZornQueueAdmission397::append(line, cap, size, wb, unsigned(wbBytes));
++    }
++
+     char thermal[26];
+     const auto packed = __atomic_load_n(&zornTsensLatest441, __ATOMIC_ACQUIRE);
+     const int thermalBytes = snprintf(thermal, sizeof(thermal), ",th441=%016llx",

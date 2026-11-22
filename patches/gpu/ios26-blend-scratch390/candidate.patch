@@ -1,0 +1,68 @@
+--- a/MiniIOMobileFramebuffer.cpp
++++ b/MiniIOMobileFramebuffer.cpp
+@@ -538,6 +538,8 @@
+     ZornPanelSampling383::Cache fZornColumns383, fZornRows383;
+     int64_t *fZornRowOffsets383 = nullptr;
+     unsigned fZornHelperJoins355 = 0;
++    size_t fBlendAllocationElements = 0;
++    bool ensureBlendRows(uint32_t width);
+     void drawClaimedRows355(const RowJob &job, uint32_t *blendRow);
+ #endif
+ 	void record(MiniIOSurface * s);
+@@ -1432,6 +1434,36 @@
+ 	}
+ }
+ 
++#if defined(ZORN_IOS26)
++// The display writer lock serializes layers. Each previous job has
++// joined its helpers before any scratch pointer can be replaced here.
++bool
++IOMobileFramebuffer::ensureBlendRows(uint32_t width)
++{
++    if (width <= fBlendRowSize && fBlendRow &&
++        size_t(fBlendRowSize) * fThreads <= fBlendAllocationElements) {
++        return true;
++    }
++
++    // Round the lane stride to 64 bytes so small width changes can reuse it.
++    const uint32_t stride = (width + 15u) & ~15u;
++    const size_t elements = size_t(stride) * fThreads;
++    auto *replacement = IONew(uint32_t, elements);
++    if (!replacement) return false;
++
++    auto *previous = fBlendRow;
++    const size_t previousElements = fBlendAllocationElements;
++    fBlendRow = replacement;
++    fBlendRowSize = stride;
++    fBlendAllocationElements = elements;
++    for (unsigned i = 0; i + 1 < fThreads; ++i)
++        fHelperBlend[i] = replacement + size_t(stride) * (i + 1);
++
++    if (previous) IODelete(previous, uint32_t, previousElements);
++    return true;
++}
++#endif
++
+ /*
+  * Put a rectangle of a 32-bit surface on the screen. `dst` is in display coordinates; the
+  * panel may be of another size, and the layer itself may be scaled: both are done in one
+@@ -1492,6 +1524,11 @@
+ 	cy0 = py0;
+ 	cy1 = py1;
+ #endif
++#if defined(ZORN_IOS26)
++    // A single source row or an exact-height mapping has no vertical blend.
++    const bool needsBlendRows = sh > 1 && py1 - py0 != sh;
++    filter = filter && (!needsBlendRows || ensureBlendRows(uint32_t(sw)));
++#else
+ 	/* (blending, a row of the picture mixed from two: room for it, for every one who draws rows) */
+ 	if (filter && fBlendRowSize < (uint32_t) sw) {
+ 		if (fBlendRow != NULL) {
+@@ -1516,6 +1553,7 @@
+ 		}
+ 	}
+ 	filter = filter && fBlendRow != NULL;
++#endif
+ 	job.unscaled = px1 - px0 == sw && py1 - py0 == sh && px0 >= 0 && (uint32_t) px1 <= fPanelWidth;
+ #if defined(ZORN_IOS26)
+     if (!job.unscaled) {

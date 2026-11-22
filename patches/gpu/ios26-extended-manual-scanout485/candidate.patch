@@ -1,0 +1,43 @@
+--- a/ZornSustainedScanout400.h
++++ b/ZornSustainedScanout400.h
+@@ -4,7 +4,7 @@
+ #include <stdint.h>
+ 
+ namespace ZornSustainedScanout400 {
+-constexpr uint32_t DurationUs = 36000000;
++constexpr uint32_t DurationUs = 48000000;
+ constexpr uint32_t MaxAttempts = 1536;
+ constexpr uint32_t WatchReserveUs = 7000000;
+ constexpr uint32_t OwnerExtensionMs = DurationUs / 1000;
+--- a/ZornScanoutSeconds482.h
++++ b/ZornScanoutSeconds482.h
+@@ -6,7 +6,7 @@
+ namespace ZornScanoutSeconds482 {
+ 
+ constexpr uint32_t SecondUs = 1000000;
+-constexpr unsigned Seconds = 37; // 36-second window and a final in-flight transfer.
++constexpr unsigned Seconds = 49; // 48-second window and a final in-flight transfer.
+ 
+ struct Bin {
+     uint8_t completed;
+--- a/ZornUfsOwner26.cpp
++++ b/ZornUfsOwner26.cpp
+@@ -1346,7 +1346,7 @@
+     namespace Queue = ZornQueueAdmission397;
+     char sustainedSummary[100], stageSummary[160], lossSummary[75], rgbSummary[54], timingSummary[128], gapSummary[95];
+     unsigned sustainedBytes = 0, stageBytes = 0, lossBytes = 0, rgbBytes = 0, timingBytes = 0, gapBytes = 0;
+-    constexpr char cadencePrefix[] = ",pc482=";
++    constexpr char cadencePrefix[] = ",pc485=";
+     constexpr unsigned prefixBytes = sizeof(cadencePrefix) - 1;
+     char cadenceSummary[prefixBytes + ((2 * ZornScanoutSeconds482::Seconds + 2) / 3) * 4 + 1];
+     unsigned cadenceBytes = 0;
+--- a/ZornUiSceneService269.cpp
++++ b/ZornUiSceneService269.cpp
+@@ -535,6 +535,7 @@
+             route[S::S2cr] != 3 || route[S::Slot] != 3) return;
+     }
+ 
++    static_assert(ZornSustainedScanout400::WatchReserveUs >= 7000000);
+     constexpr uint64_t operationUs = ZornSustainedScanout400::WatchReserveUs +
+         ZornSustainedScanout400::DurationUs;
+     uint64_t reserve = 0;

@@ -1,0 +1,59 @@
+--- a/ZornDpuAutoRefreshTransfer340.h
++++ b/ZornDpuAutoRefreshTransfer340.h
+@@ -117,6 +117,32 @@
+         previous = next;
+     }
+     return {};
++}
++
++// After a late-phase refusal, wait read-only for a new usable window.
++// Busy engines and absent counters never publish write permission here.
++template<class Port>
++bool waitForTearArmWindow(Port &port, const TearArmWindow &window, uint64_t deadline)
++{
++    const uint64_t started = port.nowUs();
++    constexpr unsigned maxSamples = 12;
++    constexpr uint64_t maxWaitUs = maxSamples * 1000;
++    for (unsigned i = 0; i < maxSamples; ++i) {
++        const uint64_t now = port.nowUs();
++        if (now < started || now - started >= maxWaitUs || now >= deadline || !port.lease()) return false;
++        uint32_t counter = 0;
++        if (!port.readIntf(TearReadCounter, counter)) return false;
++        if (window.permits(counter)) {
++            uint32_t busy = 0, dsi = 0;
++            if (!port.readIntf(Cmd::AutoRefreshStatus, busy) || !port.readDsi(DsiStatus, dsi)) return false;
++            if (!busy && !(dsi & DsiCmdMdpBusy)) {
++                const uint64_t checked = port.nowUs();
++                return checked >= now && checked - started < maxWaitUs && checked < deadline;
++            }
++        }
++        port.delayMs(1);
++    }
++    return false;
+ }
+ 
+ using PendingFlushNotice = void (*)(void *);
+--- a/ZornScanoutLive348.h
++++ b/ZornScanoutLive348.h
+@@ -27,8 +27,19 @@
+     if (!Dpu::liveMode(mode) || !buffers.stage(seq, swap, target, queued, ready)) return false;
+     const uint32_t current = target == ZORN_SCANOUT_BACK ? ZORN_SCANOUT_FRONT : ZORN_SCANOUT_BACK;
+     Dpu::Timing times{};
+-    Dpu::run(port, current, ZORN_SCANOUT_STRIDE, report, target, mode, &times, deadline,
+-             notice, noticeContext, completionDelay, armWindow);
++    auto arm = [&] {
++        Dpu::run(port, current, ZORN_SCANOUT_STRIDE, report, target, mode, &times, deadline,
++                 notice, noticeContext, completionDelay, armWindow);
++    };
++    arm();
++    // A late phase leaves the new pixels in an invisible buffer and has
++    // not attempted a source/FLUSH store. Recheck once without redrawing.
++    if (armWindow && report[Dpu::Status] == Dpu::ArmFailed && !report[Dpu::Sequence] &&
++        !report[Dpu::Retain] && times.guard == Dpu::ArmLatePhase &&
++        Dpu::waitForTearArmWindow(port, *armWindow, deadline)) {
++        for (auto &word : report) word = 0;
++        arm();
++    }
+     if (transferFailure) *transferFailure = times.transferFailure;
+     if (guard) *guard = times.guard;
+     if (wait) *wait = times.wait;

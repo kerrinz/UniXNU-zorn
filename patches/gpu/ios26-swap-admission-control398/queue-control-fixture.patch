@@ -1,0 +1,44 @@
+--- a/check.cpp
++++ b/check.cpp
+@@ -2,6 +2,7 @@
+ 
+ constexpr unsigned SWAP_QUEUE = 2;
+ static unsigned queueSize = 1;
++static bool capacityAfterFlush() { return ENABLE_SUCCESSOR || queueSize == SWAP_QUEUE; }
+ static unsigned swapQueue() { return queueSize; }
+ struct Lock {
+     bool held = false;
+@@ -63,9 +64,9 @@
+         self.fb.admitDsiSuccessor396();
+         // Emergency notifications cannot grow the queue or wake a second time.
+         self.fb.admitDsiSuccessor396();
+-        assert(self.fb.queue.wakeups == unsigned(queueSize < SWAP_QUEUE));
+-        assert(self.fb.enqueue(18) && !self.fb.enqueue(19));
+-        assert(self.fb.slots[1] == 17 && self.fb.slots[0] == 18);
++        assert(self.fb.queue.wakeups == unsigned(ENABLE_SUCCESSOR && queueSize < SWAP_QUEUE));
++        assert(self.fb.enqueue(18) == capacityAfterFlush() && !self.fb.enqueue(19));
++        assert(self.fb.slots[1] == 17 && self.fb.slots[0] == (capacityAfterFlush() ? 18u : 0u));
+     }
+ };
+ 
+@@ -84,15 +85,17 @@
+     assert(flight.notified == notices && report[T::Status] == expected);
+     if (shown) {
+         assert(expected == T::TransferObserved && notices == 1 && buffers.shown().swap == 17);
+-        assert(flight.fb.fSwapFirst == 1 && flight.fb.fSwapsWaiting == 2);
++        assert(flight.fb.fSwapFirst == 1 && flight.fb.fSwapsWaiting == 1 + unsigned(capacityAfterFlush()));
+         flight.fb.retire();
+-        assert(flight.fb.fSwapFirst == 0 && flight.fb.fSwapsWaiting == 1 && !flight.fb.fZornDsiPending396);
++        assert(flight.fb.fSwapFirst == 0 && flight.fb.fSwapsWaiting == unsigned(capacityAfterFlush()));
++        assert(!flight.fb.fZornDsiPending396);
++        if (!capacityAfterFlush()) assert(flight.fb.enqueue(18));
+         assert(flight.fb.slots[0] == 18 && flight.fb.enqueue(19) == (queueSize == SWAP_QUEUE));
+     } else if (report[T::Retain]) {
+         assert(buffers.uncertain() && !buffers.writableAddress());
+         flight.fb.stopPresentation();
+         assert(!flight.fb.fZornDsiPending396 && !flight.fb.enqueue(19));
+-        assert(flight.fb.fSwapFirst == 1 && flight.fb.fSwapsWaiting == 1 + notices);
++        assert(flight.fb.fSwapFirst == 1 && flight.fb.fSwapsWaiting == 1 + unsigned(capacityAfterFlush() && notices));
+     } else {
+         assert(!buffers.uncertain() && !flight.fb.fZornDsiPending396 && !notices);
+         assert(flight.fb.fSwapFirst == 1 && flight.fb.fSwapsWaiting == 1 && !flight.fb.enqueue(18));

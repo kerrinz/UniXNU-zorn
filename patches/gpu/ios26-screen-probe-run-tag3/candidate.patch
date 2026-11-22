@@ -1,0 +1,154 @@
+--- a/ScreenProbeGeometry.h
++++ b/ScreenProbeGeometry.h
+@@ -11,8 +11,18 @@
+ constexpr unsigned BandHeight = 70;
+ constexpr unsigned BandTop[] = {80, 445, 810};
+ constexpr unsigned WarmupCode = 0;
+-constexpr unsigned MaxFrame = 4094;
++constexpr unsigned MaxFrame = 2047;
++constexpr unsigned RunTagBase = 2048;
++constexpr unsigned RunTagBitsPerBand = 10;
++constexpr uint32_t RunTagLimit = 1u << (3 * RunTagBitsPerBand);
+ constexpr unsigned EndCode = 4095;
++
++constexpr unsigned bandFrame(unsigned frame, uint32_t runTag, unsigned band)
++{
++    if (frame != WarmupCode || !runTag) return frame;
++    constexpr uint32_t bandMask = (1u << RunTagBitsPerBand) - 1;
++    return RunTagBase + ((runTag >> (band * RunTagBitsPerBand)) & bandMask);
++}
+ 
+ // CRC-4, polynomial x^4 + x + 1, MSB first, zero initial state.
+ constexpr uint16_t codeword(unsigned frame)
+--- a/ScreenProbeRender.h
++++ b/ScreenProbeRender.h
+@@ -15,12 +15,13 @@
+ // Each mark draws one of two cells per bit, with a black and a lit reference.
+ // The number of draw calls is constant for every frame, including markers.
+ inline void draw(id<MTLRenderCommandEncoder> encoder, id<MTLRenderPipelineState> pipeline,
+-                 unsigned frame, unsigned motion)
++                 unsigned frame, unsigned motion, uint32_t runTag)
+ {
+     [encoder setRenderPipelineState:pipeline];
+     [encoder setViewport:(MTLViewport){0, 0, Side, Side, 0, 1}];
+-    const uint16_t word = codeword(frame);
+-    for (unsigned top : BandTop) {
++    for (unsigned band = 0; band < sizeof(BandTop) / sizeof(BandTop[0]); ++band) {
++        const unsigned top = BandTop[band];
++        const uint16_t word = codeword(bandFrame(frame, runTag, band));
+         drawScissor(encoder, {OriginX + (CellCount - 1) * CellWidth, top, CellWidth, BandHeight});
+         for (unsigned bit = 0; bit < 16; ++bit) {
+             const unsigned cell = 1 + 2 * bit + ((word >> (15 - bit)) & 1u);
+--- a/ScreenProbe.mm
++++ b/ScreenProbe.mm
+@@ -4,6 +4,7 @@
+ #include <atomic>
+ #include <cstdio>
+ #include <memory>
++#include <stdlib.h>
+ #include "ScreenProbeRender.h"
+ #include "ScreenProbeWindow.h"
+ 
+@@ -32,6 +33,7 @@
+     CFTimeInterval _startedAt;
+     Window _window;
+     unsigned _endAttempts;
++    uint32_t _runTag;
+     unsigned _nextFrame, _tick, _skipped;
+     BOOL _started;
+ }
+@@ -66,12 +68,13 @@
+     layer.drawableSize = CGSizeMake(ScreenProbe::Side, ScreenProbe::Side);
+     _ledger = std::make_shared<FrameLedger>();
+     _nextFrame = 1;
++    _runTag = arc4random_uniform(ScreenProbe::RunTagLimit - 1) + 1;
+     _startedAt = CACurrentMediaTime();
+     _link = [CADisplayLink displayLinkWithTarget:self selector:@selector(draw:)];
+     _link.preferredFrameRateRange = CAFrameRateRangeMake(30, 120, 120);
+     [_link addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
+-    fprintf(stderr, "ScreenProbe start build=%s uptime=%.6f measure_begin=%.6f measure_end=%.6f marker_deadline=%.6f side=%u\n",
+-            SCREEN_PROBE_BUILD_ID, _startedAt, _startedAt + Window::Warmup, _startedAt + Window::End,
++    fprintf(stderr, "ScreenProbe start build=%s run=%08x uptime=%.6f measure_begin=%.6f measure_end=%.6f marker_deadline=%.6f side=%u\n",
++            SCREEN_PROBE_BUILD_ID, _runTag, _startedAt, _startedAt + Window::Warmup, _startedAt + Window::End,
+             _startedAt + Window::Deadline, ScreenProbe::Side);
+     __weak ScreenProbeView *weakView = self;
+     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, int64_t(Window::Deadline * NSEC_PER_SEC)),
+@@ -85,14 +88,15 @@
+     _link = nil;
+     auto ledger = _ledger;
+     const unsigned submitted = _nextFrame - 1, skipped = _skipped;
+-    fprintf(stderr, "ScreenProbe end build=%s reason=%s uptime=%.6f submitted=%u skipped=%u "
++    fprintf(stderr, "ScreenProbe end build=%s run=%08x reason=%s uptime=%.6f submitted=%u skipped=%u "
+                     "marker_attempts=%u marker_committed=%u marker_presented=%u\n",
+-            SCREEN_PROBE_BUILD_ID, reason, CACurrentMediaTime(), submitted, skipped,
++            SCREEN_PROBE_BUILD_ID, _runTag, reason, CACurrentMediaTime(), submitted, skipped,
+             _endAttempts, unsigned(_window.endCommitted()), unsigned(ledger->endPresented.load()));
+     // Snapshot asynchronous completion without holding the app or blocking the run loop.
++    const uint32_t runTag = _runTag;
+     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+-        fprintf(stderr, "ScreenProbe drain build=%s submitted=%u completed=%u presented=%u failed=%u\n",
+-                SCREEN_PROBE_BUILD_ID, submitted, ledger->complete.load(), ledger->presented.load(), ledger->failed.load());
++        fprintf(stderr, "ScreenProbe drain build=%s run=%08x submitted=%u completed=%u presented=%u failed=%u\n",
++                SCREEN_PROBE_BUILD_ID, runTag, submitted, ledger->complete.load(), ledger->presented.load(), ledger->failed.load());
+     });
+ }
+ 
+@@ -132,7 +136,7 @@
+         dispatch_semaphore_signal(ledger->slots);
+         return NO;
+     }
+-    ScreenProbe::draw(encoder, _pipeline, frame, _tick);
++    ScreenProbe::draw(encoder, _pipeline, frame, _tick, _runTag);
+     [encoder endEncoding];
+     if (measured) {
+         [drawable addPresentedHandler:^(id<MTLDrawable> shown) {
+--- a/build.py
++++ b/build.py
+@@ -28,8 +28,8 @@
+         'CFBundleExecutable': 'ScreenProbe',
+         'CFBundleIdentifier': 'org.unixnu.screen-probe',
+         'CFBundlePackageType': 'APPL',
+-        'CFBundleShortVersionString': '1.1',
+-        'CFBundleVersion': '2',
++        'CFBundleShortVersionString': '1.2',
++        'CFBundleVersion': '3',
+         'UIRequiredDeviceCapabilities': ['metal'],
+         'UIDeviceFamily': [1, 2],
+         'UILaunchScreen': {},
+--- a/check-render.mm
++++ b/check-render.mm
+@@ -2,12 +2,16 @@
+ // Render the app's actual command encoder to a readable texture on macOS.
+ #import <Foundation/Foundation.h>
+ #include <cstdio>
++#include <stdlib.h>
+ #include <vector>
+ #include "ScreenProbeRender.h"
+ 
+ int main(int argc, const char **argv)
+ {
+-    if (argc != 3) return 2;
++    if (argc != 4) return 2;
++    char *tail = nullptr;
++    const unsigned long tag = strtoul(argv[3], &tail, 16);
++    if (tail == argv[3] || *tail || !tag || tag >= ScreenProbe::RunTagLimit) return 2;
+     @autoreleasepool {
+         id<MTLDevice> device = MTLCreateSystemDefaultDevice();
+         NSError *error = nil;
+@@ -46,7 +50,7 @@
+             id<MTLCommandBuffer> command = [queue commandBuffer];
+             id<MTLRenderCommandEncoder> encoder = [command renderCommandEncoderWithDescriptor:pass];
+             if (!encoder) { fclose(output); return 6; }
+-            ScreenProbe::draw(encoder, pipeline, frame, frame);
++            ScreenProbe::draw(encoder, pipeline, frame, frame, uint32_t(tag));
+             [encoder endEncoding];
+             dispatch_semaphore_t completion = dispatch_semaphore_create(0);
+             [command addCompletedHandler:^(__unused id<MTLCommandBuffer> done) {
+@@ -68,6 +72,6 @@
+             }
+         }
+         if (fclose(output)) return 9;
+-        printf("Metal renderer: %s; frame IDs: 0 1 1 2 7 4094 4095\n", device.name.UTF8String);
++        printf("Metal renderer: %s; run=%08lx, measured max=%u\n", device.name.UTF8String, tag, ScreenProbe::MaxFrame);
+     }
+ }

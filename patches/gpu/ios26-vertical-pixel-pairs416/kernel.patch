@@ -1,0 +1,62 @@
+diff --git a/MiniIOMobileFramebuffer.cpp b/MiniIOMobileFramebuffer.cpp
+--- a/MiniIOMobileFramebuffer.cpp
++++ b/MiniIOMobileFramebuffer.cpp
+@@ -1291,6 +1291,42 @@
+ }
+ 
+ #if defined(ZORN_IOS26)
++static inline uint64_t
++blendPixelPair(uint64_t a, uint64_t b, uint32_t w)
++{
++    // Each 16-bit lane sums at most 255*256, so adjacent channels never carry.
++    constexpr uint64_t channels = UINT64_C(0x00ff00ff00ff00ff);
++    const uint64_t rb = ((a & channels) * (256 - w) + (b & channels) * w) >> 8;
++    const uint64_t ga = (a >> 8 & channels) * (256 - w) + (b >> 8 & channels) * w;
++    return (rb & channels) | (ga & ~channels);
++}
++
++static inline void
++blendVerticalRows(const uint32_t *upper, const uint32_t *lower, uint32_t *mixed,
++                  uint32_t first, uint32_t last, uint32_t weight)
++{
++    uint32_t c = first;
++    if (!((reinterpret_cast<uintptr_t>(upper) | reinterpret_cast<uintptr_t>(lower) |
++           reinterpret_cast<uintptr_t>(mixed)) & 7)) {
++        // A clipped prefix can start at an odd pixel; peel it before pair loads.
++        if (c & 1) {
++            mixed[c] = blend(upper[c], lower[c], weight);
++            ++c;
++        }
++        for (; c < last; c += 2) {
++            uint64_t a, b;
++            __builtin_memcpy(&a, upper + c, sizeof(a));
++            __builtin_memcpy(&b, lower + c, sizeof(b));
++            const uint64_t value = a == b ? a : blendPixelPair(a, b, weight);
++            __builtin_memcpy(mixed + c, &value, sizeof(value));
++        }
++    }
++    for (; c <= last; ++c) {
++        const uint32_t a = upper[c], b = lower[c];
++        mixed[c] = a == b ? a : blend(a, b, weight);
++    }
++}
++
+ static inline void
+ copyFilteredRow(const uint32_t *from, uint32_t *out, uint32_t n)
+ {
+@@ -1519,11 +1555,15 @@
+ #endif
+ 					uint32_t * __restrict mixed = blendRow;
+ 
++#if defined(ZORN_IOS26)
++                    blendVerticalRows(upper, lower, mixed, first, last, weight);
++#else
+ 					for (uint32_t c = first; c <= last; c++) {
+ 						uint32_t a = upper[c], b = lower[c];
+ 
+ 						mixed[c] = a == b ? a : blend(a, b, weight);           /* (most of a screen is the same as next to it) */
+ 					}
++#endif
+ 					from = blendRow;
+                 }
+ 			}

@@ -1,0 +1,118 @@
+diff --git a/ZornGen7HostRing26.cpp b/ZornGen7HostRing26.cpp
+--- a/ZornGen7HostRing26.cpp
++++ b/ZornGen7HostRing26.cpp
+@@ -173,10 +173,22 @@
+     ZornGen7PresentProgress26 presentProgress;
+     uint32_t lastNotifiedRetirement384 = 0;
+     bool lastNotifiedFailure384 = false;
++    bool presentationIssuerContended425 = false;
+     ZornGen7DirectSubmit26 runtimeSubmit;
+     uint32_t firstContext[25]{};NativeAdrenoRing native;uint32_t nativeFence=0,nativeObserved=0;NativeAdrenoRingFence nativeWait=NativeAdrenoRingFenceArgument;
+     // Record the actual IOLock owner. This token alone is not a GPU grant.
+     void lockIssuer(){IOLockLock(issuer);__atomic_store_n(&issuerThread,current_thread(),__ATOMIC_RELEASE);}
++    bool tryLockPresentationIssuer()
++    {
++        if (!IOLockTryLock(issuer)) {
++            __atomic_store_n(&presentationIssuerContended425, true, __ATOMIC_RELEASE);
++            // Recheck after advertising the wait. An unlock between the
++            // two attempts either makes the lock available or posts a wake.
++            if (!IOLockTryLock(issuer)) return false;
++        }
++        __atomic_store_n(&issuerThread, current_thread(), __ATOMIC_RELEASE);
++        return true;
++    }
+     void unlockIssuer()
+     {
+         // Software retirement was published under the issuer after resource
+@@ -189,7 +201,9 @@
+         }
+         __atomic_store_n(&issuerThread, THREAD_NULL, __ATOMIC_RELEASE);
+         IOLockUnlock(issuer);
+-        if (progressed) presentationWake384.publish([](ZornPresentWake384::Event::Key key) {
++        const bool contended = __atomic_load_n(&presentationIssuerContended425, __ATOMIC_ACQUIRE) &&
++            __atomic_exchange_n(&presentationIssuerContended425, false, __ATOMIC_ACQ_REL);
++        if (progressed || contended) presentationWake384.publish([](ZornPresentWake384::Event::Key key) {
+             thread_wakeup((event_t)key);
+         });
+     }
+@@ -2281,8 +2295,12 @@
+     if(!storage_ || !normal())return kIOReturnNotReady;
+     auto *lock=presentationLock();if(!lock)return kIOReturnNoMemory;
+     IOLockLock(lock);
+-    if(presentationOwner && presentationOwner!=this){IOLockUnlock(lock);return kIOReturnExclusiveAccess;}
+-    if(!presentationOwner){retain();presentationOwner=this;}
++    auto *bound = __atomic_load_n(&presentationOwner, __ATOMIC_ACQUIRE);
++    if (bound && bound != this) { IOLockUnlock(lock); return kIOReturnExclusiveAccess; }
++    if (!bound) {
++        retain();
++        __atomic_store_n(&presentationOwner, this, __ATOMIC_RELEASE);
++    }
+     IOLockUnlock(lock);return kIOReturnSuccess;
+ }
+ uint32_t ZornGen7HostRing26::capturePresentationFence()
+@@ -2290,22 +2308,35 @@
+     if(!normal())return 0;
+     const uint32_t captured = __atomic_load_n(&presentationCopyFence394, __ATOMIC_ACQUIRE);
+     if(captured)return captured;
+-    auto *lock=presentationLock();if(!lock)return 0;
+-    IOLockLock(lock);uint32_t fence=0;
+-    if(presentationOwner){auto &s=*presentationOwner->storage_;s.lockIssuer();
+-        if(__atomic_load_n(&s.runtimeReady,__ATOMIC_ACQUIRE) && !s.presentProgress.failed && !s.native.poisoned())fence=s.native.lastSubmitted();
+-        s.unlockIssuer();}
+-    IOLockUnlock(lock);return fence;
++    // Binding retains a write-once owner for the GPU service lifetime.
++    // Read that publication without holding the registry across an issuer wait.
++    auto *owner = __atomic_load_n(&presentationOwner, __ATOMIC_ACQUIRE);
++    if (!owner) return 0;
++    auto &s = *owner->storage_;
++    s.lockIssuer();
++    uint32_t fence = 0;
++    if (__atomic_load_n(&s.runtimeReady, __ATOMIC_ACQUIRE) && !s.presentProgress.failed && !s.native.poisoned())
++        fence = s.native.lastSubmitted();
++    s.unlockIssuer();
++    return fence;
+ }
+ int ZornGen7HostRing26::beginPresentation(uint32_t producer)
+ {
+     if(!normal())return -1;auto *lock=presentationLock();if(!lock)return -1;
+     IOLockLock(lock);
+-    if(!presentationOwner){
+-        if(producer){IOLockUnlock(lock);return -1;}
+-        presentationThread=current_thread();presentationIssuerHeld=false;return 1;
+-    }
+-    auto &owner=*presentationOwner;auto &s=*owner.storage_;s.lockIssuer();
++    auto *bound = __atomic_load_n(&presentationOwner, __ATOMIC_ACQUIRE);
++    if (!bound) {
++        if (producer) { IOLockUnlock(lock); return -1; }
++        presentationThread = current_thread();
++        presentationIssuerHeld = false;
++        return 1;
++    }
++    auto &owner = *bound;
++    auto &s = *owner.storage_;
++    if (!s.tryLockPresentationIssuer()) {
++        IOLockUnlock(lock);
++        return 0;
++    }
+     auto refuse=[&](int status){s.unlockIssuer();IOLockUnlock(lock);return status;};
+     // Do not inspect still-being-constructed VM/submit state. One release/acquire
+     // publication distinguishes an ordinary in-flight construction from failure.
+@@ -2350,7 +2381,7 @@
+     if(presentationIssuerHeld){
+         __atomic_store_n(&presentationCopyFence394, 0u, __ATOMIC_RELEASE);
+         presentationIssuerHeld=false;
+-        presentationOwner->storage_->unlockIssuer();
++        __atomic_load_n(&presentationOwner, __ATOMIC_ACQUIRE)->storage_->unlockIssuer();
+     }
+     IOLockUnlock(__atomic_load_n(&presentationRegistry,__ATOMIC_ACQUIRE));
+ }
+@@ -2443,7 +2474,8 @@
+ // Cached completion ledger only, valid on the actual presenter lease thread.
+ extern "C" int zorn_gen7_present_ledger245(uint32_t *tail,uint32_t *completed)
+ {
+-    if(!tail || !completed || !presentationIssuerHeld || presentationThread!=current_thread() || !presentationOwner)return 0;
++    if (!tail || !completed || !presentationIssuerHeld || presentationThread != current_thread() ||
++        !__atomic_load_n(&presentationOwner, __ATOMIC_ACQUIRE)) return 0;
+     *tail=presentationTail245;*completed=presentationCompleted245;
+     return *tail && *completed==*tail?1:0;
+ }

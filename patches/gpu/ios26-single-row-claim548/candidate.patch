@@ -1,0 +1,49 @@
+--- a/MiniIOMobileFramebuffer.cpp
++++ b/MiniIOMobileFramebuffer.cpp
+@@ -83,6 +83,11 @@
+ extern "C" int zorn26_known_present_snapshot247(uint32_t (&out)[16]) {return zornKnownPresent247.trace.snapshot(out)?1:0;}
+ #include "ZornSurfaceBacking246.h"
+ static ZornPresentTrace245 zornPresentTrace245;
++static uint32_t singleClaimLayers548;
++extern "C" uint32_t zorn26_single_claim_layers548()
++{
++    return __atomic_load_n(&singleClaimLayers548, __ATOMIC_RELAXED);
++}
+ static ZornPresentWake384::Event ordinaryCopyEvent541;
+ static bool watchingOrdinaryCopies541;
+ extern "C" uint64_t zorn26_watch_ordinary_copies541()
+@@ -2206,6 +2211,13 @@
+         }
+         if (fZornLiveScanout348->sampleAttempt)
+             ++fZornLiveScanout348->out[Trace348::SeededCopies];
++    }
++    // One ordinary claim cannot be divided among multiple workers.
++    if (!fZornLiveScanout348 && !fDiff && fThreads > 1 &&
++        cy1 - cy0 <= Live348::RowClaims::RowsPerClaim) {
++        drawRows(&job, cy0, cy1, fBlendRow);
++        __atomic_fetch_add(&singleClaimLayers548, 1u, __ATOMIC_RELAXED);
++        return true;
+     }
+     // Both live and ordinary GOP copies share the same row scheduler.
+     if (!fDiff && fThreads > 1) {
+--- a/ZornUfsOwner26.cpp
++++ b/ZornUfsOwner26.cpp
+@@ -910,6 +910,7 @@
+           snap.applied, snap.alreadyPublished, snap.beforeBusy, snap.afterBusy);
+ }
+ 
++extern "C" uint32_t zorn26_single_claim_layers548();
+ extern "C" void zorn26_serial_shot_request265(void);
+ extern "C" unsigned zorn26_serial_shot_packet265(char *,unsigned,unsigned,const uint8_t (&)[16]);
+ extern "C" bool zorn26_serial_shot_ready265(void);
+@@ -1599,6 +1600,10 @@
+         if (count > 0 && unsigned(count) < sizeof(payload))
+             size = ZornQueueAdmission397::append(line, cap, size, payload, unsigned(count));
+     }
++    char claim[24];
++    const int claimBytes = snprintf(claim, sizeof(claim), ",sc548=%x", zorn26_single_claim_layers548());
++    if (claimBytes > 0 && unsigned(claimBytes) < sizeof(claim))
++        size = Queue::append(line, cap, size, claim, unsigned(claimBytes));
+     return size;
+ }
+ struct ZornSerialProvider265 {

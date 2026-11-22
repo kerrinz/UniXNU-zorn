@@ -1,0 +1,149 @@
+{
+  "K80_DSI_trigger": {
+    "condition": "GPU publication and desktop readiness",
+    "evidence": [
+      {
+        "bytes": 367717,
+        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v392-surface-cache-rows-final-3e8b5aa80e26451489427487f3453e8a/source/ZornGen7DarwinBoardOwner.cpp",
+        "sha256": "8fa47fd970f8e5091425bb96661dfb8c357d3a91a093ac32963c37a03d7902e2"
+      },
+      {
+        "bytes": 26721,
+        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v392-surface-cache-rows-final-3e8b5aa80e26451489427487f3453e8a/source/ZornUiSceneService269.cpp",
+        "sha256": "fee15e81021fe0731e069ebc12da4709ab993dbdc6a373c462775571718a5c86"
+      },
+      {
+        "bytes": 12901,
+        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v392-surface-cache-rows-final-3e8b5aa80e26451489427487f3453e8a/source/arc-runtime/ZornDisplayRegisterResources324.inc",
+        "sha256": "bada25028704f5116a6f85f9e2b5015a714fb11002f72f57a504058e8713fe22"
+      }
+    ],
+    "starts_at_probe_measurement": false
+  },
+  "allow_boot": false,
+  "candidate_version": 392,
+  "common_metal_scene": {
+    "bytes": 6424,
+    "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/docs/evidence/k80-metal-screen-probe-run-v3-offline-2026-11-20.json",
+    "sha256": "66d60f901a8fb95d7fe99f58a1efa30571012238b9deae4651684f28038f142c"
+  },
+  "comparison": {
+    "boot_tag_v391": "1e236cd8fc9d461d90b1d66d7ee0cf7e",
+    "boot_tag_v392": "3e8b5aa80e26451489427487f3453e8a",
+    "fixed_window_us": 250000,
+    "matched_live_TEs": 1,
+    "menu_sha256": "2c63141bf85ed9739b8ca830c78fe536157ab149bf7b00287899bf884695816e",
+    "root_sha256": "951d3de636fb50a26886ac6b07e24db5bf3da6a0b58be2706542f28339fca301",
+    "software_refresh_hz": 120
+  },
+  "control_version": 391,
+  "hardware_qualified": false,
+  "phone_access": false,
+  "physical_requirements": [
+    "A common Metal workload must actually run on both K80 and Sheng.",
+    "DSI phase comparisons require complete same-scene CDC archives from the respective exact boot builds.",
+    "ScreenProbe app, capture and CDC need a shared run archive. Actual visible FPS and tearing require adequate optical evidence."
+  ],
+  "physical_screen_fps": null,
+  "release_artifact_reviews": {
+    "v391": {
+      "bytes": 18017,
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v391-scanout-handoff-final-1e236cd8fc9d461d90b1d66d7ee0cf7e/host-tests/offline-artifact-review.json",
+      "sha256": "671f98429b19c96a58869a7d7a5c1f6248edd5e261a33639fb1e2b47a7237e50"
+    },
+    "v392": {
+      "bytes": 18107,
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v392-surface-cache-rows-final-3e8b5aa80e26451489427487f3453e8a/host-tests/offline-artifact-review.json",
+      "sha256": "d572fdb41a47b321bbc4ecf56183b8e3a800a069d972bdc2083064c51da5bb28"
+    }
+  },
+  "replay_tools": {
+    "analyze-ios26-render-capture.py": {
+      "bytes": 8748,
+      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/scripts/analyze-ios26-render-capture.py",
+      "sha256": "3a9e9f723f11710509c8b90b7d5e93a7d59a144948915cee25e06e9241f43c85"
+    },
+    "analyze-ios26-render-window.py": {
+      "bytes": 7281,
+      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/scripts/analyze-ios26-render-window.py",
+      "sha256": "ed249a9f66f25ca489a87129491e0eca94cedb32892a255e694001361de4c721"
+    },
+    "check-ios26-render-comparison.py": {
+      "bytes": 5588,
+      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/scripts/check-ios26-render-comparison.py",
+      "sha256": "2069255cee9104d2b617808a340473818a5a8cd6baa1c080e0bb844bb19ecb6e"
+    },
+    "compare-ios26-render-captures.py": {
+      "bytes": 4757,
+      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/scripts/compare-ios26-render-captures.py",
+      "sha256": "838478474b56db45338e3bf81ffb56508e03ad37135a2a8b589534cad47a7f0e"
+    },
+    "inspect_ios26_early_dsi381.py": {
+      "bytes": 7652,
+      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/scripts/inspect_ios26_early_dsi381.py",
+      "sha256": "af643537ff8cfa69bc3c783cad9576280fc5ced83937c0e1bd871dfe512d0d07"
+    },
+    "inspect_ios26_ft313.py": {
+      "bytes": 81583,
+      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/scripts/inspect_ios26_ft313.py",
+      "sha256": "ee2cd8f99ad6a38f986ed973ec31dea3e9bef6ce94317b763f802c5cb894ceba"
+    },
+    "inspect_ios26_scanout_timing.py": {
+      "bytes": 1482,
+      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/scripts/inspect_ios26_scanout_timing.py",
+      "sha256": "62aad426640013cb9c8c69ba75a56f4543c215e931f1e867f485293c25edd155"
+    }
+  },
+  "screen_probe_installed": false,
+  "status": "reviewed-cache-rows-comparison-device-held",
+  "stop_reason": "RuntimeError('primary GPT differs')",
+  "v366_retained_lockscreen_250ms": {
+    "analysis": {
+      "bytes": 279508,
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v366-early-scanout-cdc-9e76160c81e643bba12267c2243484ce/early-scanout-cdc-trial-9116d717eb4e/analysis/analysis.json",
+      "sha256": "f4f11c143e552e69dca703ba4237905413862e13a5fe848709b82dcf65a13f7c"
+    },
+    "candidate_record": {
+      "bytes": 11862,
+      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/docs/evidence/k80-gpu-v366-early-scanout-cdc-device-2026-11-19.json",
+      "sha256": "317743703befe84f584fa70286ecbfc67a33a9036c98682212a73463ed1d989c"
+    },
+    "completed_GPU_frames": 7,
+    "phase_timings_us": {
+      "CPU_copy": {
+        "max_us": 9984,
+        "p50_us": 9728,
+        "p95_us": 9984,
+        "p99_us": 9984,
+        "samples": 7
+      },
+      "producer_and_issuer_wait": {
+        "max_us": 13824,
+        "p50_us": 11840,
+        "p95_us": 13824,
+        "p99_us": 13824,
+        "samples": 7
+      },
+      "program_to_DSI": {
+        "max_us": 16548,
+        "p50_us": 12580,
+        "p95_us": 16548,
+        "p99_us": 16548,
+        "samples": 7
+      },
+      "surface_cache_acquire": {
+        "max_us": 704,
+        "p50_us": 320,
+        "p95_us": 704,
+        "p99_us": 704,
+        "samples": 7
+      }
+    },
+    "scope": "Historical hardware from the v366 lock screen with 2-TE. Not a v391 or v392 sample.",
+    "serial": {
+      "bytes": 79640,
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v366-early-scanout-cdc-9e76160c81e643bba12267c2243484ce/early-scanout-cdc-trial-9116d717eb4e/trial/cdc.raw",
+      "sha256": "3e3570cc4dea27909bd3a1e07b950884eb13dab152b3747c52ba65b9bf6da822"
+    }
+  }
+}

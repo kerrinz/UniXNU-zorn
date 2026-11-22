@@ -1,0 +1,111 @@
+--- a/direct-runtime/ZornGen7DirectVm26.h
++++ b/direct-runtime/ZornGen7DirectVm26.h
+@@ -2,6 +2,7 @@
+ #ifndef ZORN_GEN7_DIRECT_VM26_H
+ #define ZORN_GEN7_DIRECT_VM26_H
+ #include "Adreno740/NativeAdrenoMemory.h"
++#include "Adreno740/NativeAdrenoHandleIndex.h"
+ #include "ZornGen7SmmuTablePages26.h"
+ #include "sparse/ArmSmmu4KStreams.h"
+ // Implemented by the same retained native domain,under its actual gate.
+@@ -70,6 +71,7 @@
+         void *surface246=nullptr;
+     };
+     Mapping *mappings_=nullptr;
++    NativeAdrenoHandleIndex<ZornGen7DirectVm26MaxObjects> handle_index_;
+     ZornGen7DirectVm26Region regions_[2]{};
+     ZornSmmuSparse4KLiveVisibility visibility_[2]{};
+     ZornSmmuSparse4KIo io_{};
+@@ -105,7 +107,7 @@
+     unsigned since_audit_=0;
+     IOReturn fail(ZornSmmuSparse4KStatus);
+     void freeMetadata();
+-    Mapping *find(uint64_t);
++    Mapping *find(uint64_t) const;
+     void insert(size_t,unsigned);
+     void erase(size_t,size_t,unsigned);
+     IOReturn preflight(const NativeAdrenoMemory *,unsigned,uint64_t,unsigned,unsigned,unsigned) const;
+--- a/direct-runtime/ZornGen7DirectVm26.cpp
++++ b/direct-runtime/ZornGen7DirectVm26.cpp
+@@ -154,7 +154,10 @@
+     ranges_=IONewData(ZornSmmuSparse4KRange,capacity);
+     mappings_=IONewData(Mapping,ZornGen7DirectVm26MaxObjects);
+     if(allocate_alias_workspace)alias_scratch_=IONewData(uint32_t,capacity);
+-    if(!ranges_ || !mappings_ || (allocate_alias_workspace && !alias_scratch_)) {freeMetadata();return kIOReturnNoMemory;}
++    if (!ranges_ || !mappings_ || (allocate_alias_workspace && !alias_scratch_) || !handle_index_.allocate()) {
++        freeMetadata();
++        return kIOReturnNoMemory;
++    }
+     memset(mappings_,0,sizeof(Mapping)*ZornGen7DirectVm26MaxObjects);
+     for(size_t i=0;i<lower_count;i++)ranges_[i]=lower_seeds[i];
+     for(size_t i=0;i<upper_count;i++)ranges_[lower_count+i]=upper_seeds[i];
+@@ -185,6 +188,7 @@
+ }
+ void ZornGen7DirectVm26::freeMetadata()
+ {
++    handle_index_.release();
+     if(alias_scratch_)IODeleteData(alias_scratch_,uint32_t,capacity_);
+     if(mappings_)IODeleteData(mappings_,Mapping,ZornGen7DirectVm26MaxObjects);
+     if(ranges_)IODeleteData(ranges_,ZornSmmuSparse4KRange,capacity_);
+@@ -297,8 +301,13 @@
+     }
+     return kIOReturnSuccess;
+ }
+-ZornGen7DirectVm26::Mapping *ZornGen7DirectVm26::find(uint64_t handle)
+-{if(handle && mappings_)for(size_t i=0;i<objects_;++i)if(mappings_[i].handle==handle && mappings_[i].memory)return &mappings_[i];return nullptr;}
++ZornGen7DirectVm26::Mapping *ZornGen7DirectVm26::find(uint64_t handle) const
++{
++    const uint32_t slot = handle_index_.find(handle);
++    if (!mappings_ || slot >= objects_) return nullptr;
++    Mapping &mapping = mappings_[slot];
++    return mapping.handle == handle && mapping.memory ? &mapping : nullptr;
++}
+ /* The n ranges just past the table's end (one mapping's spans, consecutive in IOVA and all in one gap) take their sorted place. */
+ void ZornGen7DirectVm26::insert(size_t n,unsigned upper)
+ {
+@@ -370,7 +379,11 @@
+         }};unsigned match=ZornSurfaceInvalid246;
+         record->surface246=zorn_surface_copy_backing246(backing,&match);
+     }
+-    record->handle=next_handle_++;*handle=record->handle;result_.complete=true;return kIOReturnSuccess;
++    record->handle = next_handle_++;
++    handle_index_.insert(record->handle, static_cast<uint32_t>(record - mappings_));
++    *handle = record->handle;
++    result_.complete = true;
++    return kIOReturnSuccess;
+ }
+ IOReturn ZornGen7DirectVm26::unmap(uint64_t handle)
+ {
+@@ -425,8 +438,12 @@
+     if(record->surface246)zorn_surface_drop246(record->surface246);
+     // Handles identify records, and all Mapping pointers are call-local.
+     // Move the last record only after unmap, TLBSYNC and reference return.
++    handle_index_.erase(handle);
+     Mapping &last = mappings_[--objects_];
+-    if (record != &last) *record = last;
++    if (record != &last) {
++        *record = last;
++        handle_index_.insert(record->handle, static_cast<uint32_t>(record - mappings_));
++    }
+     last = {};
+     result_.complete=true;return kIOReturnSuccess;
+ }
+@@ -436,12 +453,12 @@
+     if(!iova || !bytes || !permissions)return kIOReturnBadArgument;
+     *iova=0;*bytes=0;*permissions=0;
+     if(!attached_ || poisoned_)return kIOReturnNotReady;
+-    for(size_t m=0;mappings_ && m<objects_;++m)if(mappings_[m].handle==handle && mappings_[m].memory) {
+-        const Mapping &mapping=mappings_[m];
+-        *iova=mapping.iova;*bytes=mapping.memory->bytes();*permissions=mapping.permissions;
+-        return mapping.mapped_spans==mapping.spans?kIOReturnSuccess:kIOReturnNotReady;
+-    }
+-    return kIOReturnBadArgument;
++    const Mapping *mapping = find(handle);
++    if (!mapping) return kIOReturnBadArgument;
++    *iova = mapping->iova;
++    *bytes = mapping->memory->bytes();
++    *permissions = mapping->permissions;
++    return mapping->mapped_spans == mapping->spans ? kIOReturnSuccess : kIOReturnNotReady;
+ }
+ /* Explicit TLBIALL of the bank. Where a table update has observed the bank's image (each region's whole-verification
+  * update remembers its register offset), the invalidation alone: the image and faults were observed there and every 64th table

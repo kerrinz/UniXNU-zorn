@@ -1,0 +1,51 @@
+diff --git a/OpenScreenProbe.mm b/OpenScreenProbe.mm
+--- a/OpenScreenProbe.mm
++++ b/OpenScreenProbe.mm
+@@ -28,7 +28,6 @@
+ namespace Sync = ZornScreenProbeSync401;
+ NSString *const BundleID = @"org.unixnu.screen-probe";
+ NSString *const BundlePath = @"/Applications/ScreenProbe.app";
+-constexpr uint64_t EarliestRegistrationUs = 45000000;
+ constexpr uint64_t WaitUntilUs = 220000000;
+ constexpr uint64_t MinimumOpenLeadUs = 2500000;
+ constexpr useconds_t PollUs = 100000;
+@@ -132,6 +131,8 @@
+     int open(mach_timebase_info_data_t scale, uint64_t latestOpenUs)
+     {
+         for (;;) {
++            if (microseconds(scale) >= latestOpenUs)
++                return report("plan_too_late_or_invalid", 3);
+             NSURL *url = registeredURL(proxyClass);
+             if (isExpectedURL(url)) break;
+             if (url) return report("registry_url_conflict", 12);
+@@ -160,23 +161,20 @@
+             return report("clock_unavailable", 2);
+         // Bound a blocking Launch Services call independently of the poll.
+         alarm(230);
+-        Registration registration;
+-        bool prepared = false;
+         while (microseconds(scale) < WaitUntilUs) {
+-            if (!prepared && microseconds(scale) >= EarliestRegistrationUs) {
+-                @try {
+-                    if (const int failure = registration.prepare()) return failure;
+-                    prepared = true;
+-                } @catch (NSException *) { return report("launch_services_exception", 11); }
+-            }
+             Sync::Plan plan{};
+             size_t size = sizeof(plan);
+             if (sysctlbyname(Sync::Sysctl, &plan, &size, nullptr, 0) == 0) {
+                 const uint64_t now = microseconds(scale);
+-                if (!prepared || size != sizeof(plan) || !Sync::valid(plan, now) ||
++                if (size != sizeof(plan) || !Sync::valid(plan, now) ||
+                     plan.plannedUs < now || plan.plannedUs - now < MinimumOpenLeadUs)
+                     return report("plan_too_late_or_invalid", 3);
+-                @try { return registration.open(scale, plan.plannedUs - MinimumOpenLeadUs); }
++                const uint64_t latestOpenUs = plan.plannedUs - MinimumOpenLeadUs;
++                @try {
++                    Registration registration;
++                    if (const int failure = registration.prepare()) return failure;
++                    return registration.open(scale, latestOpenUs);
++                }
+                 @catch (NSException *) { return report("launch_services_exception", 11); }
+             }
+             if (errno != ENOENT) return report("plan_read_failed", 4);

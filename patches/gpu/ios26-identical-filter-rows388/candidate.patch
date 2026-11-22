@@ -1,0 +1,36 @@
+--- a/MiniIOMobileFramebuffer.cpp
++++ b/MiniIOMobileFramebuffer.cpp
+@@ -1252,14 +1252,25 @@
+ 				const uint32_t * lower = (const uint32_t *) (pixels + (size_t) (sy + row + 1) * stride) + sx;
+ 				uint32_t first = fColumn[cx0], last = fColumn[cx1 - 1] + 1 < (uint32_t) sw ? fColumn[cx1 - 1] + 1 : fColumn[cx1 - 1];
+ 
+-				uint32_t * __restrict mixed = blendRow;
+-
+-				for (uint32_t c = first; c <= last; c++) {
+-					uint32_t a = upper[c], b = lower[c];
+-
+-					mixed[c] = a == b ? a : blend(a, b, weight);           /* (most of a screen is the same as next to it) */
+-				}
+-				from = blendRow;
++#if defined(ZORN_IOS26)
++                // Identical contributors need no vertical interpolation or
++                // scratch writes. Check the right edge before scanning the
++                // span so edge-only changes fall through immediately.
++                if (upper[last] == lower[last] &&
++                    memcmp(upper + first, lower + first, (size_t(last) - first + 1) * sizeof(*upper)) == 0) {
++                    from = upper;
++                } else
++#endif
++                {
++					uint32_t * __restrict mixed = blendRow;
++
++					for (uint32_t c = first; c <= last; c++) {
++						uint32_t a = upper[c], b = lower[c];
++
++						mixed[c] = a == b ? a : blend(a, b, weight);           /* (most of a screen is the same as next to it) */
++					}
++					from = blendRow;
++                }
+ 			}
+ 		} else {
+ 			const int64_t row = rowOffsets ? rowOffsets[y] : (int64_t) (y - py0) * sh / (py1 - py0);

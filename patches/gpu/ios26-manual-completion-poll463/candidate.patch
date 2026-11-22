@@ -1,0 +1,96 @@
+diff --git a/ZornDpuCommandTransfer339.h b/ZornDpuCommandTransfer339.h
+index ae5d5ef..0c98dbb 100644
+--- a/ZornDpuCommandTransfer339.h
++++ b/ZornDpuCommandTransfer339.h
+@@ -50,7 +50,7 @@ struct Options {
+ // The caller holds the checked display lease and the framebuffer writer
+ // lock. Same-address programming leaves the inherited DMA route intact. Clear
+ // only the two owned completion bits, and keep resources on ambiguous return.
+-template <typename Port>
++template <uint32_t PollUs = 1000, typename Port>
+ void run(Port &port, uint32_t address, uint32_t stride, uint32_t (&out)[Words], Options options = {})
+ {
+     out[Status] = LeaseUnavailable;
+@@ -125,8 +125,14 @@ void run(Port &port, uint32_t address, uint32_t stride, uint32_t (&out)[Words],
+         !port.writeMdp(CtlFlush, VigFlush) || !port.writeMdp(CtlStart, 1)) return;
+     if (options.notice) options.notice(options.noticeContext);
+
++    // Preserve the absolute completion deadline for either sample interval.
++    static_assert(PollUs == 1000 || PollUs == 500);
++    const auto waitForCompletion = [&] {
++        if constexpr (PollUs == 1000) port.delayMs(1);
++        else port.delayUs(PollUs);
++    };
+     out[Status] = Timeout;
+-    while (out[Polls] < 50 && port.nowUs() - startUs < DeadlineUs) {
++    while (out[Polls] < DeadlineUs / PollUs && port.nowUs() - startUs < DeadlineUs) {
+         ++out[Polls];
+         uint32_t currentUnderruns = 0;
+         if (!port.lease() || !port.readMdp(CtlFlush, flush) || !port.readMdp(Interrupt2Status, ctlStatus) ||
+@@ -155,7 +161,7 @@ void run(Port &port, uint32_t address, uint32_t stride, uint32_t (&out)[Words],
+                 !port.readMdp(Vig1Source, addr1) || addr1 != target ||
+                 !port.readDsi(DsiHostStatus, busy))) return;
+             if (flip && (busy & DsiMdpBusy)) {
+-                port.delayMs(1);
++                waitForCompletion();
+                 continue;
+             }
+             if (!port.writeMdp(Interrupt2Clear, CtlDone) || !port.writeDsi(DsiInterrupt, dsiEnables | DsiDone)) return;
+@@ -171,7 +177,7 @@ void run(Port &port, uint32_t address, uint32_t stride, uint32_t (&out)[Words],
+             out[Status] = TransferObserved;
+             return;
+         }
+-        port.delayMs(1);
++        waitForCompletion();
+     }
+ }
+
+diff --git a/ZornK80ManualLive445.h b/ZornK80ManualLive445.h
+index 8a8f198..bdf39d7 100644
+--- a/ZornK80ManualLive445.h
++++ b/ZornK80ManualLive445.h
+@@ -11,7 +11,7 @@ using ZornScanoutFlipOwnership348::Ownership;
+
+ // The writer lock excludes both software drawing and every other flip.
+ // The new front becomes owned only after the controller and DSI retire.
+-template<class Port>
++template<uint32_t PollUs = 1000, class Port>
+ bool present(Port &port, Ownership &buffers, uint64_t sequence, uint32_t swap,
+              uint32_t target, uint64_t queued, uint64_t ready, uint64_t deadline,
+              uint32_t (&report)[Cmd::Words], Cmd::Notice notice = nullptr, void *context = nullptr)
+@@ -19,7 +19,7 @@ bool present(Port &port, Ownership &buffers, uint64_t sequence, uint32_t swap,
+     if (!buffers.stage(sequence, swap, target, queued, ready)) return false;
+     const uint32_t source = target == ZORN_SCANOUT_FRONT ? ZORN_SCANOUT_BACK : ZORN_SCANOUT_FRONT;
+     Cmd::Timing timing{};
+-    Cmd::run(port, source, ZORN_SCANOUT_STRIDE, report,
++    Cmd::run<PollUs>(port, source, ZORN_SCANOUT_STRIDE, report,
+              {target, Cadence::Manual, deadline, &timing, notice, context});
+     if (timing.deadlineBeforeProgram) {
+         buffers.rejectBeforeProgram(sequence);
+diff --git a/ZornUiSceneService269.cpp b/ZornUiSceneService269.cpp
+index d4d313d..cadea27 100644
+--- a/ZornUiSceneService269.cpp
++++ b/ZornUiSceneService269.cpp
+@@ -448,6 +448,13 @@ extern "C" void zorn26_run_live_scanout348(
+             return ns / 1000;
+         }
+         void delayMs(unsigned ms) { IOSleep(ms); }
++        void delayUs(unsigned us) {
++            static uint8_t completionPollEvent;
++            uint64_t deadline = 0;
++            clock_interval_to_deadline(us, kMicrosecondScale, &deadline);
++            assert_wait_deadline(&completionPollEvent, THREAD_UNINT, deadline);
++            thread_block(THREAD_CONTINUE_NULL);
++        }
+     } port{};
+     {
+         using namespace T::Cmd;
+@@ -552,7 +559,7 @@ extern "C" void zorn26_run_live_scanout348(
+             if (s.sampleAttempt) ++s.out[R::Attempts];
+             uint32_t result[C::Words]{};
+             guard = 0;
+-            const bool transferred = Manual::present(p, s.buffers, seq, swap, target, queued, ready,
++            const bool transferred = Manual::present<500>(p, s.buffers, seq, swap, target, queued, ready,
+                 s.deadlineUs, result, notice, noticeContext);
+             s.sustained.lastTransfer = result[C::Status];
+             if (s.sampleAttempt) s.out[R::LastTransfer] = result[C::Status];

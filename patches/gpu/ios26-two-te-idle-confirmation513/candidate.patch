@@ -1,0 +1,69 @@
+--- a/ZornDpuAutoRefreshTransfer340.h
++++ b/ZornDpuAutoRefreshTransfer340.h
+@@ -413,6 +413,7 @@
+     };
+     out[Status] = Timeout;
+     uint64_t previous = began;
++    bool waitingForIdle = false;
+     while (out[Polls] < maxPolls && port.nowUs() - began < deadlineUs) {
+         ++out[Polls];
+         if (!sample()) {
+@@ -443,24 +444,46 @@
+             (out[LastTear] & AutoKickoff)) out[Evidence] |= WriteAdvanced;
+         if ((out[LastTear] & TearDoneMask) == TearDoneMask && (out[Evidence] & WriteAdvanced) &&
+             !out[KickoffUs]) out[KickoffUs] = observedAt;
++        if (waitingForIdle && !(out[LastDsi] & Cmd::DsiDone)) {
++            lost(AutoRefreshBusy);
++            return;
++        }
+         if (out[LastDsi] & Cmd::DsiDone) {
+             if (flush || !out[LatchUs] || !out[KickoffUs]) {
+                 lost(DoneWithoutLatchedKickoff);
+                 return;
+             }
+-            out[DsiUs] = observedAt;
+-            uint32_t autoStatus = 0, currentFrames = 0;
++            if (!out[DsiUs]) out[DsiUs] = observedAt;
++            uint32_t autoStatus = 0, currentFrames = 0, dsiStatus = 0;
+             if (!port.readIntf(Cmd::AutoRefreshStatus, autoStatus)) {
+                 lost(AutoStatusUnreadable);
+                 return;
+             }
+-            if (autoStatus) {
+-                lost(AutoRefreshBusy);
++            if (waitingForIdle && !port.readDsi(DsiStatus, dsiStatus)) {
++                lost(SampleFailed);
+                 return;
+             }
+             if (!port.readIntf(Cmd::InterfaceFrames, currentFrames)) {
+                 lost(FrameCounterUnreadable);
+                 return;
++            }
++            if (autoStatus || (dsiStatus & DsiCmdMdpBusy)) {
++                if (mode != Mode::Live || !armWindow || !armWindow->safeLines || !target) {
++                    lost(AutoRefreshBusy);
++                    return;
++                }
++                // Done is latched before the command engine reports idle.
++                // Preserve both slots and do not acknowledge while busy.
++                // Multiple advances leave the submitted transfer uncertain.
++                out[FrameDelta] = currentFrames - out[InitialInterfaceFrame];
++                if (out[FrameDelta] > 1) {
++                    lost(FrameDeltaMismatch);
++                    return;
++                }
++                waitingForIdle = true;
++                if (timing) timing->transferFailure = AutoRefreshBusy;
++                port.delayMs(1);
++                continue;
+             }
+             if (!port.lease()) {
+                 lost(LeaseLost);
+@@ -493,6 +516,7 @@
+                 timing->completed = now;
+                 timing->source0 = addr0;
+                 timing->source1 = addr1;
++                timing->transferFailure = {};
+             }
+             out[Retain] = 0;
+             out[Status] = TransferObserved;

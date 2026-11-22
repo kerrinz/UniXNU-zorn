@@ -1,0 +1,115 @@
+--- a/ZornSustainedScanout400.h
++++ b/ZornSustainedScanout400.h
+@@ -8,10 +8,43 @@
+ constexpr uint32_t MaxAttempts = 1536;
+ constexpr uint32_t WatchReserveUs = 7000000;
+ constexpr uint32_t OwnerExtensionMs = DurationUs / 1000;
++struct ManualLinkTiming {
++    uint32_t count = 0, latchUs = 0, ctlUs = 0, dsiUs = 0, afterDsiUs = 0;
++    bool invalid = false;
++
++    // The three status samples share the same program timestamp. They
++    // overlap, and may arrive in a different order. The final tail starts
++    // at the observed DSI-done bit and ends at the ownership handoff.
++    void note(uint64_t programmed, uint64_t completed,
++              uint32_t latchPlusOne, uint32_t ctlPlusOne, uint32_t dsiPlusOne)
++    {
++        if (invalid) return;
++        constexpr uint32_t boundUs = 50000;
++        static_assert(uint64_t(MaxAttempts) * boundUs <= UINT32_MAX);
++        if (!programmed || completed <= programmed || completed - programmed > boundUs ||
++            !latchPlusOne || !ctlPlusOne || !dsiPlusOne || count >= MaxAttempts) {
++            invalid = true;
++            return;
++        }
++        const auto latch = latchPlusOne - 1, ctl = ctlPlusOne - 1, dsi = dsiPlusOne - 1;
++        const uint32_t duration = uint32_t(completed - programmed);
++        if (latch > duration || ctl > duration || dsi > duration) {
++            invalid = true;
++            return;
++        }
++        ++count;
++        latchUs += latch;
++        ctlUs += ctl;
++        dsiUs += dsi;
++        afterDsiUs += duration - dsi;
++    }
++};
++
+ struct Summary {
+     uint32_t startUs = 0, stopUs = 0, firstDoneUs = 0, lastDoneUs = 0;
+     uint32_t attempts = 0, completed = 0, refused = 0, lastTransfer = 0;
+     uint32_t result = 0, retain = 0;
++    ManualLinkTiming link{};
+ 
+     bool canAttempt(uint64_t now, uint64_t deadline) const
+     {
+--- a/ZornUiSceneService269.cpp
++++ b/ZornUiSceneService269.cpp
+@@ -730,7 +730,10 @@
+             s.sustained.lastTransfer = result[C::Status];
+             if (s.sampleAttempt) s.out[R::LastTransfer] = result[C::Status];
+             if (transferred) {
+-                s.sustained.noteCompletion(uint32_t(s.buffers.shown().completed));
++                const auto &shown = s.buffers.shown();
++                s.sustained.link.note(shown.programmed, shown.completed, result[C::LatchUs],
++                                      result[C::CtlUs], result[C::DsiUs]);
++                s.sustained.noteCompletion(uint32_t(shown.completed));
+                 if (s.sampleAttempt) Live::record(s.out, s.buffers.shown());
+             } else if (!s.buffers.uncertain()) {
+                 ++s.sustained.refused;
+--- a/ZornUfsOwner26.cpp
++++ b/ZornUfsOwner26.cpp
+@@ -1355,6 +1355,8 @@
+     constexpr unsigned gapWireBytes = sizeof(ZornLongPresentGap483::Trace);
+     char longGapSummary[gapPrefixBytes + ((gapWireBytes + 2) / 3) * 4 + 1];
+     unsigned longGapBytes = 0;
++    char linkSummary[64];
++    unsigned linkBytes = 0;
+     ZornSustainedScanout400::Summary sustained{};
+     if (size && zorn26_sustained_scanout_snapshot400(sustained)) {
+         const int n = snprintf(sustainedSummary, sizeof(sustainedSummary), ",ls400=%x/%x/%x/%x/%x/%x/%x/%x/%x/%x",
+@@ -1363,6 +1365,14 @@
+             sustained.result, sustained.retain);
+         if (n > 0 && unsigned(n) < sizeof(sustainedSummary))
+             sustainedBytes = unsigned(n);
++
++        const auto &link = sustained.link;
++        if (sustainedBytes && !sustained.retain && !link.invalid && link.count && link.count == sustained.completed) {
++            const int length = snprintf(linkSummary, sizeof(linkSummary), ",dl493=%x/%x/%x/%x/%x/%x",
++                sustained.startUs, link.count, link.latchUs, link.ctlUs, link.dsiUs, link.afterDsiUs);
++            if (length > 0 && unsigned(length) < sizeof(linkSummary))
++                linkBytes = unsigned(length);
++        }
+ 
+         uint32_t rgb[5]{};
+         if (sustainedBytes && zorn26_sampled_scanout_snapshot453(rgb) &&
+@@ -1434,7 +1444,7 @@
+     }
+     // Keep the joint session/timing records even when the optional journal
+     // would have used their space. The fallback retains the original wire.
+-    const unsigned reports = sustainedBytes + stageBytes + lossBytes + rgbBytes + timingBytes + gapBytes + cadenceBytes + longGapBytes;
++    const unsigned reports = sustainedBytes + stageBytes + lossBytes + rgbBytes + timingBytes + gapBytes + cadenceBytes + longGapBytes + linkBytes;
+     const unsigned journalCap = gapBytes && size < cap && reports < cap - size ? cap - reports : cap;
+     const auto appendDisplay = [&](unsigned limit) {
+         return Display::append(line, limit, size, displaySummary, displayBytes, touchSummary, touchBytes,
+@@ -1464,8 +1474,10 @@
+     if (!rgbBytes || cadenceBytes > remaining) cadenceBytes = 0;
+     remaining -= cadenceBytes;
+     if (!gapBytes || longGapBytes > remaining) longGapBytes = 0;
++    remaining -= longGapBytes;
++    if (!sustainedBytes || !timingBytes || linkBytes > remaining) linkBytes = 0;
+     const unsigned queueCap = cap - sustainedBytes - lossBytes - stageBytes - rgbBytes - timingBytes -
+-        gapBytes - cadenceBytes - longGapBytes;
++        gapBytes - cadenceBytes - longGapBytes - linkBytes;
+     // The original formatter appends display then touch immediately before
+     // CRLF. Match the exact bytes so the companion cannot outlive its DSI field.
+     if (displayBytes && size >= 2 + displayBytes + touchBytes &&
+@@ -1486,6 +1498,7 @@
+     size = Queue::append(line, cap, size, gapSummary, gapBytes);
+     size = Queue::append(line, cap, size, cadenceSummary, cadenceBytes);
+     size = Queue::append(line, cap, size, longGapSummary, longGapBytes);
++    size = Queue::append(line, cap, size, linkSummary, linkBytes);
+     namespace Vig = ZornVigMediaGeometry;
+     static_assert(__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__);
+     constexpr unsigned vigPrefix = sizeof(Vig::Prefix) - 1;

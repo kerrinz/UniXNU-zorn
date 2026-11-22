@@ -1,0 +1,165 @@
+diff --git a/ZornGen7Present26.h b/ZornGen7Present26.h
+new file mode 100644
+--- /dev/null
++++ b/ZornGen7Present26.h
+@@ -0,0 +1,27 @@
++/* SPDX-License-Identifier: BSD-2-Clause-Patent */
++#pragma once
++#include <stdint.h>
++// Private kernel completion ledger. The real submit owner serializes updates
++// under its issuer. Only a real observed fence AND successful import acquire
++// may publish retiredFence. This ledger never authorizes GPU/MMIO access.
++struct ZornGen7PresentProgress26 {uint32_t retiredFence=0;bool failed=false;};
++extern "C" uint32_t zorn_gen7_present_capture_fence26(void);
++extern "C" int zorn_gen7_present_begin_frame26(uint32_t);
++extern "C" void zorn_gen7_present_end26(void);
++class ZornGen7PresentLease26 final {
++    int token_;
++public:
++    explicit ZornGen7PresentLease26(uint32_t f):token_(zorn_gen7_present_begin_frame26(f)){}
++    ~ZornGen7PresentLease26() { release(); }
++    void release()
++    {
++        if (token_ <= 0) return;
++        token_ = 0;
++        zorn_gen7_present_end26();
++    }
++    bool ready() const {return token_>0;}
++    bool failed() const {return token_<0;}
++    bool gpu() const {return token_==2;}
++    ZornGen7PresentLease26(const ZornGen7PresentLease26 &)=delete;
++    ZornGen7PresentLease26 &operator=(const ZornGen7PresentLease26 &)=delete;
++};
+--- a/ZornPresenterScope298.h
++++ b/ZornPresenterScope298.h
+@@ -11,10 +11,10 @@
+     uint32_t record[16]{};
+ };
+ 
+-// Acquire surface caches and snapshot the completion ledger under the GPU
+-// presentation lease, then release issuer + presentationRegistry BEFORE the
+-// full-screen CPU panel copy (show) on GPU frames (lease.gpu() == true).
+-// Early CPU-only frames (!lease.gpu()) retain the registry lease across show().
++// Acquire surface caches and read the source pixels under the same GPU
++// presentation lease. The drawing callback may release it after the last
++// CPU read; the destructor covers early returns. CPU-only frames keep the
++// registry lease across the callback.
+ template <unsigned Layers, typename Lease, typename Surface, typename Clock, typename Cost,
+           typename AcquireFn, typename LedgerFn, typename SurfaceFenceFn,
+           typename CounterFn, typename ShowFn>
+@@ -76,23 +76,14 @@
+                 }
+             }
+             firstFence = (count && leaseGpu) ? readSurfaceFence(firstSid) : 0;
+-            if (!leaseGpu) {
+-                before = readPresentCounter();
+-                const uint64_t showBegan = clock.now();
+-                runShow();
+-                out.completed = true;
+-                cost.measure(Cost::Show, showBegan, clock.now(), clock);
+-                after = readPresentCounter();
+-            }
++            before = readPresentCounter();
++            const uint64_t showBegan = clock.now();
++            out.completed = runShow(leaseGpu ? &lease : nullptr);
++            // A writer lock refusal keeps this swap queued for the next attempt.
++            out.readable = out.completed;
++            cost.measure(Cost::Show, showBegan, clock.now(), clock);
++            after = readPresentCounter();
+         }
+-    }
+-    if (out.readable && leaseGpu) {
+-        before = readPresentCounter();
+-        const uint64_t showBegan = clock.now();
+-        runShow();
+-        out.completed = true;
+-        cost.measure(Cost::Show, showBegan, clock.now(), clock);
+-        after = readPresentCounter();
+     }
+     if (out.readable) {
+         out.copied = after > before;
+--- a/MiniIOMobileFramebuffer.cpp
++++ b/MiniIOMobileFramebuffer.cpp
+@@ -506,7 +506,11 @@
+ 	void publishModes(void);
+ 	MiniIOSurface * defaultSurface(void);
+ 	IOReturn present(const uint8_t * swap);
+-	bool show(const uint8_t *swap, MiniIOSurface **surfaces, const ZornSwapPhases349 *phase = nullptr);
++	bool show(const uint8_t *swap, MiniIOSurface **surfaces, const ZornSwapPhases349 *phase = nullptr
++#if defined(ZORN_IOS26)
++	    , ZornGen7PresentLease26 *gpuReadLease = nullptr
++#endif
++	);
+ 	void presenter(void);
+ 	uint64_t paceSwap(uint64_t ready);
+ 	static void presenterMain(void * self, wait_result_t result);
+@@ -1723,7 +1727,19 @@
+             [](uint32_t *t, uint32_t *r) { return zorn_gen7_present_ledger245(t, r) != 0; },
+             [](uint32_t sid) { return zorn_surface_fence246(sid); },
+             []() { return __atomic_load_n(&houji26Presents, __ATOMIC_ACQUIRE); },
+-            [&]() { stopped339 = !show(swap, surfaces, &phase349); }, &phase349);
++            [&](ZornGen7PresentLease26 *gpuReadLease) {
++                if (gpuReadLease) {
++                    // Do not hold the GPU issuer while waiting for another
++                    // framebuffer writer or a reserved handoff.
++                    if (!IOLockTryLock(fLock)) return false;
++                    if (fZornWriterRequest350.writerShouldYield(mach_absolute_time())) {
++                        IOLockUnlock(fLock);
++                        return false;
++                    }
++                }
++                stopped339 = !show(swap, surfaces, &phase349, gpuReadLease);
++                return true; // show tried the queued frame; do not retry it.
++            }, &phase349);
+         completed = outcome298.completed && !stopped339;
+         terminal = outcome298.terminal || stopped339;
+         copied278 = outcome298.copied;
+@@ -1851,7 +1867,11 @@
+ 
+ /* A swap's surfaces onto the panel, once the GPU is done with them. */
+ bool
+-IOMobileFramebuffer::show(const uint8_t *swap, MiniIOSurface **surfaces, const ZornSwapPhases349 *phase __unused)
++IOMobileFramebuffer::show(const uint8_t *swap, MiniIOSurface **surfaces, const ZornSwapPhases349 *phase __unused
++#if defined(ZORN_IOS26)
++    , ZornGen7PresentLease26 *gpuReadLease
++#endif
++)
+ {
+ 	uint32_t set = swapWord(swap, SWAP_LAYERS_SET);
+ 	uint64_t began = mach_absolute_time(), nanos, ready, shown, drawn;
+@@ -1917,7 +1937,8 @@
+ 	IOLockWakeup(fSwapLock, &fSwapsWaiting, true);
+ 	IOLockUnlock(fSwapLock);
+ #if defined(ZORN_IOS26)
+-    lockForPresent350();
++    // GPU source protection enters with a nonblocking framebuffer lock.
++    if (!gpuReadLease) lockForPresent350();
+ #else
+     IOLockLock(fLock);
+ #endif
+@@ -2071,10 +2092,13 @@
+ 	}
+ #if defined(ZORN_IOS26)
+ 	if (wrotePixels) {
+-		// Helpers have already completed their stores. Finish this CPU's own
+-		// stores while the issuer lease is still held.
++		// All row helpers have returned. Complete this CPU's stores too.
+ 		__asm__ volatile("dsb sy" ::: "memory");
+ 	}
++    // The ordinary DSI path consumes the framebuffer, not the IOSurfaces.
++    // Only the optional recorder below can still read the source pixels.
++    const bool recorderReadsSource = recorded && fRecBase && !fRecDone;
++    if (gpuReadLease && !recorderReadsSource) gpuReadLease->release();
+ #endif
+ 	drawn = mach_absolute_time();
+ #if defined(ZORN_IOS26)
+@@ -2121,6 +2145,9 @@
+ 	if (recorded != NULL) {
+ 		record(recorded);
+ 	}
++#if defined(ZORN_IOS26)
++    if (gpuReadLease && recorderReadsSource) gpuReadLease->release();
++#endif
+ 	fSwapsShown++;
+ #if UNIXNU_IOS26
+ #if defined(ZORN_IOS26)

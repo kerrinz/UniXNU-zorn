@@ -1,0 +1,204 @@
+--- /dev/null
++++ b/ZornQueueAdmission397.h
+@@ -0,0 +1,63 @@
++// SPDX-License-Identifier: BSD-2-Clause-Patent
++#pragma once
++
++#include <stdint.h>
++#include <string.h>
++#include "ZornScanoutTrace348.h"
++
++namespace ZornQueueAdmission397 {
++constexpr uint32_t ExtraSlot = 1u << 31;
++constexpr unsigned MaxFrames = ZornScanoutTrace348::MaxFlips;
++constexpr unsigned HeaderWords = 2;
++constexpr unsigned MaxWords = HeaderWords + MaxFrames * 2;
++constexpr unsigned PrefixBytes = sizeof(",qa397=") - 1;
++constexpr unsigned MaxBytes = PrefixBytes + 4 * ((MaxWords * sizeof(uint32_t) + 2) / 3);
++
++inline uint32_t stamp(uint64_t at, bool extra)
++{
++    return at && at < ExtraSlot ? uint32_t(at) | (extra ? ExtraSlot : 0u) : 0u;
++}
++
++struct Trace {
++    uint32_t startUs = 0;
++    uint32_t count = 0;
++    struct Frame { uint32_t requested, admitted; } frames[MaxFrames]{};
++
++    void note(unsigned index, uint64_t requested, uint32_t admitted)
++    {
++        if (index != count || index >= MaxFrames) return;
++        const uint32_t at = admitted & ~ExtraSlot;
++        if (requested && requested <= at) frames[index] = {uint32_t(requested), admitted};
++        ++count;
++    }
++};
++
++template<class Encode>
++unsigned format(char (&out)[MaxBytes + 1], const Trace &trace, Encode encode)
++{
++    if (!trace.startUs || !trace.count || trace.count > MaxFrames) return 0;
++    uint8_t bytes[MaxWords * sizeof(uint32_t)];
++    unsigned used = 0;
++    auto put = [&](uint32_t word) {
++        for (unsigned i = 0; i < sizeof(word); ++i) bytes[used++] = uint8_t(word >> (i * 8));
++    };
++    put(trace.startUs);
++    put(trace.count);
++    for (unsigned i = 0; i < trace.count; ++i) {
++        put(trace.frames[i].requested);
++        put(trace.frames[i].admitted);
++    }
++    memcpy(out, ",qa397=", PrefixBytes);
++    encode(out + PrefixBytes, bytes, used);
++    return PrefixBytes + 4 * ((used + 2) / 3);
++}
++
++inline unsigned append(char *line, unsigned cap, unsigned size, const char *value, unsigned bytes)
++{
++    if (!bytes || size < 2 || size >= cap || bytes >= cap - size) return size;
++    memcpy(line + size - 2, value, bytes);
++    size += bytes;
++    memcpy(line + size - 2, "\r\n", 3);
++    return size;
++}
++}
+--- a/MiniIOMobileFramebuffer.cpp
++++ b/MiniIOMobileFramebuffer.cpp
+@@ -68,6 +68,7 @@
+ #include "ZornSerialMenu297.h"
+ #include "ZornPresenterScope298.h"
+ #include "ZornGen7PresentWake384.h"
++#include "ZornQueueAdmission397.h"
+ static ZornSerialMenu297 zornSerialShot265;
+ extern "C" bool zorn26_ui_menu_capture_ready313();
+ extern "C" unsigned zorn26_serial_shot_packet265(char *out,unsigned cap,unsigned offset,const uint8_t (&tag)[16]){return zornSerialShot265.packet(out,cap,offset,tag);}
+@@ -472,6 +473,7 @@
+     uint32_t fHoujiFence[SWAP_QUEUE];
+ #if defined(ZORN_IOS26)
+     uint64_t fZornQueuedAt278[SWAP_QUEUE]{};
++    uint32_t fZornAdmitted397[SWAP_QUEUE]{}; // Protected by fSwapLock.
+     bool fZornDsiPending396 = false; // Protected by fSwapLock, for the current queue head.
+     void admitDsiSuccessor396();
+     bool fZornPresenterStopped=false; // fSwapLock;failed frames remain retained.
+@@ -531,7 +533,7 @@
+ 	IOReturn present(const uint8_t * swap);
+ 	bool show(const uint8_t *swap, MiniIOSurface **surfaces, const ZornSwapPhases349 *phase = nullptr
+ #if defined(ZORN_IOS26)
+-	    , ZornGen7PresentLease26 *gpuReadLease = nullptr, bool *deferred = nullptr
++	    , ZornGen7PresentLease26 *gpuReadLease = nullptr, bool *deferred = nullptr, uint32_t admitted = 0
+ #endif
+ 	);
+ 	void presenter(void);
+@@ -740,6 +742,17 @@
+     return ns / 1000;
+ }
+ 
++// The board admits a single observer. It publishes the finished timing
++// window once, while holding the same writer lock as the frame recorder.
++static ZornQueueAdmission397::Trace zornQueueAdmission397;
++static uint32_t zornQueueAdmissionPublished397 = 0;
++extern "C" bool zorn26_queue_admission_snapshot397(ZornQueueAdmission397::Trace &out)
++{
++    if (!__atomic_load_n(&zornQueueAdmissionPublished397, __ATOMIC_ACQUIRE)) return false;
++    out = zornQueueAdmission397;
++    return true;
++}
++
+ // The borrowed session is visible only while the present worker and this
+ // callback share fLock. Sleep releases that lock; teardown reacquires it
+ // before withdrawing the session or touching either backing store.
+@@ -761,6 +774,8 @@
+         s.deadlineUs = zornDisplayUptimeUs348(s.deadline);
+         s.out[Trace348::StopUs] = uint32_t(s.deadlineUs);
+         s.out[Trace348::Status] = Trace348::Active;
++        if (!__atomic_load_n(&zornQueueAdmissionPublished397, __ATOMIC_RELAXED))
++            zornQueueAdmission397.startUs = s.out[Trace348::StartUs];
+         fb->fZornLiveScanout348 = &s;
+         while (!s.buffers.uncertain() && s.out[Trace348::Attempts] < Trace348::MaxFlips &&
+                mach_absolute_time() < s.deadline) {
+@@ -775,6 +790,8 @@
+         } else {
+             s.restore(s, fb->fBase);
+         }
++        if (zornQueueAdmission397.count && zornQueueAdmission397.count == s.out[Trace348::Completed])
++            __atomic_store_n(&zornQueueAdmissionPublished397, 1u, __ATOMIC_RELEASE);
+         return s.out[Trace348::Retain] != 0;
+     }, &session);
+ }
+@@ -1888,6 +1905,9 @@
+     // The admission wait can increase when there is one pending slot. Keep
+     // the timestamp from present() entry so that wait remains in the trace.
+     fZornQueuedAt278[slot] = now;
++    const bool usedExtraSlot = fZornDsiPending396 && fSwapsWaiting >= swapQueue();
++    fZornAdmitted397[slot] = ZornQueueAdmission397::stamp(
++        zornDisplayUptimeUs348(mach_absolute_time()), usedExtraSlot);
+ #else
+ 	for (unsigned layer = 0; layer < SWAP_LAYERS; layer++) {
+ 		uint32_t sid = swapWord(swap, SWAP_SURFACE(layer));
+@@ -1973,6 +1993,7 @@
+         const uint32_t producerFence = fHoujiFence[fSwapFirst];
+ #if defined(ZORN_IOS26)
+         const uint64_t queuedAt278=fZornQueuedAt278[fSwapFirst];
++        const uint32_t admitted397 = fZornAdmitted397[fSwapFirst];
+ #endif
+ #endif
+ 		IOLockUnlock(fSwapLock);
+@@ -2036,7 +2057,7 @@
+             [](uint32_t sid) { return zorn_surface_fence246(sid); },
+             []() { return __atomic_load_n(&houji26Presents, __ATOMIC_ACQUIRE); },
+             [&](ZornGen7PresentLease26 *gpuReadLease) {
+-                stopped339 = !show(swap, surfaces, &phase349, gpuReadLease, &deferred);
++                stopped339 = !show(swap, surfaces, &phase349, gpuReadLease, &deferred, admitted397);
+             }, &phase349);
+         completed = outcome298.completed && !stopped339 && !deferred;
+         terminal = outcome298.terminal || stopped339;
+@@ -2176,7 +2197,7 @@
+ bool
+ IOMobileFramebuffer::show(const uint8_t *swap, MiniIOSurface **surfaces, const ZornSwapPhases349 *phase __unused
+ #if defined(ZORN_IOS26)
+-    , ZornGen7PresentLease26 *gpuReadLease, bool *deferred
++    , ZornGen7PresentLease26 *gpuReadLease, bool *deferred, uint32_t admitted
+ #endif
+ )
+ {
+@@ -2437,6 +2458,8 @@
+             [](void *context) { static_cast<IOMobileFramebuffer *>(context)->admitDsiSuccessor396(); }, this);
+         if (wrotePixels && visibleRgb != readyRgb && completion < Trace348::MaxFlips)
+             live->phase[ZornScanoutPhase349::SampledRgbChanged] |= 1u << completion;
++        if (wrotePixels && !__atomic_load_n(&zornQueueAdmissionPublished397, __ATOMIC_RELAXED))
++            zornQueueAdmission397.note(completion, phase ? zornDisplayUptimeUs348(phase->queued) : 0, admitted);
+         ZornScanoutPhase349::pack(live->phase + index * ZornScanoutPhase349::RecordWords, swapId,
+             phase ? *phase : ZornSwapPhases349{}, drawStarted, drawn,
+             live->out[Trace348::LastTransfer], guard, wrotePixels, zornDisplayUptimeUs348);
+--- a/ZornUfsOwner26.cpp
++++ b/ZornUfsOwner26.cpp
+@@ -1017,6 +1017,8 @@
+ extern "C" void zorn26_vm_completed_totals264(uint64_t *);
+ #include "ZornKnownTask266.h"
+ #include "ZornEarlyDsiTiming381.h"
++#include "ZornQueueAdmission397.h"
++extern "C" bool zorn26_queue_admission_snapshot397(ZornQueueAdmission397::Trace &);
+ extern "C" bool zorn26_early_dsi_snapshot381(uint32_t (&)[ZornEarlyDsiTiming381::Words]);
+ extern "C" void zorn26_touch_smmu_report363(uint32_t *);
+ static unsigned zorn_gpu_progress_next201(void *cookie,char *line,unsigned cap,unsigned completedFrames){
+@@ -1130,6 +1132,18 @@
+             return zorn_journal_append248(line, limit, size, journalCursor248,
+                                           zorn26_journal_snapshot248, zorn26_base64_encode);
+         });
++    // The original formatter appends display then touch immediately before
++    // CRLF. Match the exact bytes so the companion cannot outlive its DSI field.
++    if (displayBytes && size >= 2 + displayBytes + touchBytes &&
++        memcmp(line + size - 2 - displayBytes - touchBytes, displaySummary, displayBytes) == 0) {
++        namespace Queue = ZornQueueAdmission397;
++        Queue::Trace queue{};
++        if (zorn26_queue_admission_snapshot397(queue) && queue.startUs == display[Display::StartUs] &&
++            queue.count == display[Display::Completed]) {
++            char summary[Queue::MaxBytes + 1];
++            size = Queue::append(line, cap, size, summary, Queue::format(summary, queue, zorn26_base64_encode));
++        }
++    }
+     if(size){p->emittedPoint=point;zornCallbackEmitted222=callbackPoint;}
+     return size;
+ }

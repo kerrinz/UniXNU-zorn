@@ -1,0 +1,143 @@
+{
+  "architecture": "arm64e",
+  "baseline": {
+    "bytes": 8413,
+    "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/docs/evidence/k80-gpu-v408-staging-cdc-offline-2026-11-20.json",
+    "sha256": "ac42d284dfee316073444a8a202a9cbc4c0851d6fff1ea61d3f493bfa6232363"
+  },
+  "boot": {
+    "bytes": 11923456,
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v410-ib-mapping-lookup-068c36bc52f049e7948e1ef9f348b99c/release/ios-26.6.2-23G90/zorn_ios26/boot/boot.img",
+    "sha256": "53aea58629367622e59d6bb5d7be8ac7793d09795098b4ad02595d6a0b5aeb4c"
+  },
+  "boot_tag": "068c36bc52f049e7948e1ef9f348b99c",
+  "cpu_page_bytes": 16384,
+  "device_ready": false,
+  "device_stop_reason": "RuntimeError('primary GPT differs')",
+  "exact_FAT_and_boot_inputs": {
+    "bytes": 1946,
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v410-ib-mapping-lookup-068c36bc52f049e7948e1ef9f348b99c/release/ios-26.6.2-23G90/zorn_ios26/payload/payload.json",
+    "sha256": "be08cb8fed3718faa13747c59f1ecc2c3299aad8feb6e6a675892506963ea457"
+  },
+  "fat": {
+    "bytes": 201326592,
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v410-ib-mapping-lookup-068c36bc52f049e7948e1ef9f348b99c/release/ios-26.6.2-23G90/zorn_ios26/payload/payload.img",
+    "sha256": "f1ce437a33f27bc55863155bc82dfd640884f603e4099889b3b31bd9b7ae1eb8"
+  },
+  "hardware_qualified": false,
+  "host_checks": [
+    {
+      "bytes": 1080,
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v410-ib-mapping-lookup-068c36bc52f049e7948e1ef9f348b99c/host-tests/package-readback.json",
+      "sha256": "a83b94a09b5977413b0a226a08afdd3ff78a408510f725aa9bde3b30c0678c62"
+    },
+    {
+      "bytes": 1080,
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v410-ib-mapping-lookup-068c36bc52f049e7948e1ef9f348b99c/host-tests/ib-mapping/result.json",
+      "sha256": "f45c72a4b61377bad85844bd4e0dfe0532c62eb09a7ce2178c408ceac0b6d564"
+    },
+    {
+      "bytes": 1679,
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v410-ib-mapping-lookup-068c36bc52f049e7948e1ef9f348b99c/host-tests/submit-rollback/result.json",
+      "sha256": "5efc47be195cd6097d6d01e0cb82571c2e6efa9654abd867755446a579359977"
+    },
+    {
+      "bytes": 2299,
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v410-ib-mapping-lookup-068c36bc52f049e7948e1ef9f348b99c/host-tests/vm-index-regression/result.json",
+      "sha256": "613c8645f294aba1848297851f81cc9dc2b549f99e9994986dcdfb0943c349f1"
+    }
+  ],
+  "host_model": {
+    "exact_compiled_methods": [
+      "find",
+      "findAt",
+      "peekWords",
+      "sampleWord",
+      "auditRange"
+    ],
+    "mapping_slots": 4096,
+    "results": [
+      "full mapping sweep: 8390656 linear slot visits, 6419 hash probes",
+      "PASS valid diagnostics, DMA/cache callback order, bounds, stale handles and failure parity"
+    ]
+  },
+  "kernel": {
+    "bytes": 31198680,
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v410-ib-mapping-lookup-068c36bc52f049e7948e1ef9f348b99c/release/ios-26.6.2-23G90/zorn_ios26/kernel/kernel.macho",
+    "sha256": "854e10ceea29cf015146c4ddfbb72c8306de6bcc7862f8b7c2dedcdbd39ddd7d"
+  },
+  "limits": [
+    "The caller passes the same checked VM mapping handle and IOVA under the serialized issuer gate.",
+    "Command snapshot, diagnostic samples and write-combined audits use the existing VM handle index. Their access bounds, sample policy and physical cache callback order are preserved.",
+    "Required page-attribute and cache maintenance, DMA ownership and fence behavior are unchanged. Operation counts are from the 4096-slot host model.",
+    "Pack resumed the already linked kernel after disk exhaustion. The existing FAT members and all native linked object SHA-256 hashes were checked before packaging."
+  ],
+  "link_command": {
+    "bytes": 18124,
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v410-ib-mapping-lookup-068c36bc52f049e7948e1ef9f348b99c/link-command.json",
+    "sha256": "a44ee1ef6ea6e02e002a6dfe9de2345ce6f85685007f027d26058ca130bd3c96"
+  },
+  "link_filelist": {
+    "bytes": 238005,
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v410-ib-mapping-lookup-068c36bc52f049e7948e1ef9f348b99c/link.filelist",
+    "sha256": "bf01bc07aaf7202680320f9c3a2c66e30ea93eb4d26f3748ad03315f44401b18"
+  },
+  "link_receipt": {
+    "bytes": 357114,
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v410-ib-mapping-lookup-068c36bc52f049e7948e1ef9f348b99c/release/ios-26.6.2-23G90/zorn_ios26/kernel/native-inputs.json",
+    "sha256": "9f219e7eab6bfdd2ac7c02c857a910221d45ef6ba18b1b132b3eb6e080b5a057"
+  },
+  "os_profile": "iOS 26.6.2 (23G90)",
+  "package_manifest": {
+    "bytes": 1731,
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v410-ib-mapping-lookup-068c36bc52f049e7948e1ef9f348b99c/release/ios-26.6.2-23G90/zorn_ios26/package.manifest.json",
+    "sha256": "9db427d202e6907b76db18224cd0dc60e5fc5472f8147c78c108fb904c933ab4"
+  },
+  "package_readback_command": {
+    "bytes": 3701,
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v410-ib-mapping-lookup-068c36bc52f049e7948e1ef9f348b99c/host-tests/verify-package.py",
+    "sha256": "58c0adf6fc6bce7b46c7c864143e5a889b64e1c8123b08c1ba975dd8b773f703"
+  },
+  "phone_access": false,
+  "physical_screen_fps": null,
+  "prior_vm_inputs": {
+    "bytes": 1077,
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v410-ib-mapping-lookup-068c36bc52f049e7948e1ef9f348b99c/prior-vm-inputs.json",
+    "sha256": "68d39f49508647f86b76d5c047603d61004643b2ba3e49a0db05a008d94f74f3"
+  },
+  "recipe": [
+    {
+      "bytes": 13341,
+      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/patches/gpu/ios26-ib-mapping-lookup410/kernel.patch",
+      "sha256": "eded5ffef11c82406bd19e8f6d0fd35eaf01a4404e1c530aa94349b44412700b"
+    },
+    {
+      "bytes": 10654,
+      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/patches/gpu/ios26-ib-mapping-lookup410/replay.py",
+      "sha256": "1b04c401445f907cffcdbbcce9317300c2093888786495263db31f7c2cd59a35"
+    },
+    {
+      "bytes": 2744,
+      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/patches/gpu/ios26-ib-mapping-lookup410/check.py",
+      "sha256": "65dabacaeec483116da82c467946b5c8805f71404d7b2bacdcce937a5c1a8020"
+    },
+    {
+      "bytes": 6439,
+      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/patches/gpu/ios26-ib-mapping-lookup410/check.cpp",
+      "sha256": "7bbca82eafb7f16101ee93a09e82fb29ca47f83c5009606a7b680bc08f4df3e2"
+    }
+  ],
+  "recompiled_objects": 14,
+  "source_binding": {
+    "bytes": 6340,
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v410-ib-mapping-lookup-068c36bc52f049e7948e1ef9f348b99c/inputs.json",
+    "sha256": "02f3ba4b27c20e57c9ba5fdec8a048fea72266c13e4937f63ce44a42b38092be"
+  },
+  "total_link_objects": 1400,
+  "verify_result": {
+    "bytes": 1155,
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v410-ib-mapping-lookup-068c36bc52f049e7948e1ef9f348b99c/verified-offline.json",
+    "sha256": "fe79f34d47122a52641b1f62f4dae27411e8699f676e5d31b6491829b3d0f92f"
+  },
+  "version": 410
+}

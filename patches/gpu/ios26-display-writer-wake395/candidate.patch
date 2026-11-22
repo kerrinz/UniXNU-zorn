@@ -1,0 +1,133 @@
+--- a/MiniIOMobileFramebuffer.cpp
++++ b/MiniIOMobileFramebuffer.cpp
+@@ -437,6 +437,10 @@
+     bool fZornEpochOpen343 = false; // Actual GOP writer, guarded by fLock.
+     ZornGopLiveSession348::Session *fZornLiveScanout348 = nullptr; // Guarded by fLock.
+     ZornGopWriterReservation350::Reservation fZornWriterRequest350;
++    ZornPresentWake384::Event fZornWriterProgress395;
++    void signalWriterProgress395();
++    void unlockExternalWriter395();
++    void waitForWriterProgress395(uint64_t observed);
+     void lockForPresent350();
+     bool deferLiveSwap(uint64_t now);
+     uint8_t *visiblePixels348();
+@@ -644,14 +648,17 @@
+     trace[Phase350::LockWaitUs] = uint32_t(ns / 1000 < UINT32_MAX ? ns / 1000 : UINT32_MAX);
+ 
+     trace[Phase350::AdmitStatus] = Phase350::Deadline;
+-    if (!held) return false;
++    if (!held) {
++        fb->signalWriterProgress395();
++        return false;
++    }
+     if (ended >= deadline) {
+-        IOLockUnlock(fb->fLock);
++        fb->unlockExternalWriter395();
+         return false;
+     }
+     if (__atomic_load_n(&zornGopTransferUncertain339, __ATOMIC_ACQUIRE)) {
+         trace[Phase350::AdmitStatus] = Phase350::DisplayUncertain;
+-        IOLockUnlock(fb->fLock);
++        fb->unlockExternalWriter395();
+         return false;
+     }
+     trace[Phase350::AdmitStatus] = Phase350::AliasMismatch;
+@@ -660,8 +667,36 @@
+         fb->fBase == reinterpret_cast<uint8_t *>(vinfo.v_baseaddr) && fb->fRowBytes == stride &&
+         fb->fZornCheckedExtent265 == uint64_t(stride) * vinfo.v_height;
+     if (checked && body(cookie)) __atomic_store_n(&zornGopTransferUncertain339, 1u, __ATOMIC_RELEASE);
+-    IOLockUnlock(fb->fLock);
++    fb->unlockExternalWriter395();
+     return checked;
++}
++
++void IOMobileFramebuffer::signalWriterProgress395()
++{
++    fZornWriterProgress395.publish([](ZornPresentWake384::Event::Key key) {
++        thread_wakeup((event_t)key);
++    });
++}
++
++void IOMobileFramebuffer::unlockExternalWriter395()
++{
++    IOLockUnlock(fLock);
++    signalWriterProgress395();
++}
++
++void IOMobileFramebuffer::waitForWriterProgress395(uint64_t observed)
++{
++    // The presenter holds neither issuer nor fLock here. Keep the previous
++    // one-millisecond bound for reservation expiry and unobserved releases.
++    uint64_t deadline = 0;
++    clock_interval_to_deadline(1, NSEC_PER_MSEC, &deadline);
++    fZornWriterProgress395.wait(observed, [&](ZornPresentWake384::Event::Key key) {
++        return assert_wait_deadline((event_t)key, THREAD_UNINT, deadline) == THREAD_WAITING;
++    }, [] {
++        clear_wait(current_thread(), THREAD_AWAKENED);
++    }, [] {
++        thread_block(THREAD_CONTINUE_NULL);
++    });
+ }
+ 
+ void IOMobileFramebuffer::lockForPresent350()
+@@ -773,7 +808,7 @@
+     auto *fb = gFramebuffer;
+     if (!fb || !IOLockTryLock(fb->fLock)) return;
+     fb->captureSerialFrame310();
+-    IOLockUnlock(fb->fLock);
++    fb->unlockExternalWriter395();
+ }
+ #endif
+ 
+@@ -1169,7 +1204,11 @@
+ 	if (fDefaultSurface == NULL) {
+ 		fDefaultSurface = MiniIOSurfaceCreateSimple(fWidth, fHeight, FOURCC('B', 'G', 'R', 'A'));
+ 	}
++#if defined(ZORN_IOS26)
++    unlockExternalWriter395();
++#else
+ 	IOLockUnlock(fLock);
++#endif
+ 	return fDefaultSurface;
+ }
+ 
+@@ -1941,6 +1980,7 @@
+         // Sample before entering the lease so a concurrent retirement between
+         // the readiness refusal and wait arming cannot be lost.
+         const uint64_t progressEpoch = zorn_gen7_present_progress_epoch384();
++        const uint64_t writerEpoch = fZornWriterProgress395.snapshot();
+         MiniIOSurface *synchronized[SWAP_LAYERS]{};
+         unsigned synchronizedCount = 0;
+         const ZornPresenterOutcome298 outcome298 = zorn26_present_frame298<SWAP_LAYERS, ZornGen7PresentLease26>(
+@@ -2048,9 +2088,10 @@
+         if (!completed) {
+ #if defined(ZORN_IOS26)
+             if (outcome298.waitingOnProducer) zorn_gen7_present_wait_progress384(progressEpoch);
+-            else
+-#endif
+-                IOSleep(1);
++            else waitForWriterProgress395(writerEpoch);
++#else
++            IOSleep(1);
++#endif
+             continue;
+         }
+ 		paced = false;
+@@ -3400,7 +3441,7 @@
+        fb.fBase!=reinterpret_cast<uint8_t *>(live.v_baseaddr) || fb.fPanelWidth!=width || fb.fPanelHeight!=height ||
+        fb.fRowBytes!=live.v_rowbytes || vinfo.v_baseaddr!=live.v_baseaddr || vinfo.v_physaddr!=live.v_physaddr ||
+        vinfo.v_width!=width || vinfo.v_height!=height || vinfo.v_rowbytes!=live.v_rowbytes || vinfo.v_depth!=32 || vinfo.v_rotate){
+-        IOLockUnlock(fb.fLock);IOFree(pixels,bytes);return kIOReturnNotReady;
++        fb.unlockExternalWriter395();IOFree(pixels,bytes);return kIOReturnNotReady;
+     }
+     fb.fZornLastShownRecord310[9] = 0;
+     MiniIOMobileFramebufferShow(reinterpret_cast<const uint8_t *>(pixels),uint32_t(width),uint32_t(height),uint32_t(width*4));
+@@ -3412,7 +3453,7 @@
+         for(uint64_t x=0;x<width;++x){if(row[x]!=pixels[y*width+x])matches=false;++checked;}
+     }
+     flags|=4;if(matches)flags|=8;
+-    IOLockUnlock(fb.fLock);
++    fb.unlockExternalWriter395();
+     // Source input has no asynchronous borrower or device use: copy/readback returned.
+     IOFree(pixels,bytes);return matches?kIOReturnSuccess:kIOReturnIOError;
+ }

@@ -1,0 +1,116 @@
+--- a/ZornGen7HostRing26.cpp
++++ b/ZornGen7HostRing26.cpp
+@@ -2394,67 +2394,72 @@
+     IOLockUnlock(__atomic_load_n(&presentationRegistry,__ATOMIC_ACQUIRE));
+ }
+ 
+-uint64_t ZornGen7HostRing26::awaitApplicationFenceIrq299(uint64_t fence,uint64_t timeoutNs)
+-{
+-    if(!storage_ || !normal())return timeoutNs;
+-    auto &s=*storage_;
+-    if(IORecursiveLockHaveLock(&s.gate) || s.issuerHeld() || s.appSerialHeld())return timeoutNs;
+-    void *fenceLine=nullptr;
+-    auto preflight=[&](uint32_t target)->ZornWaitPreflight299{
+-        if(__atomic_load_n(&s.phase,__ATOMIC_ACQUIRE)<6 ||
+-           !__atomic_load_n(&s.runtimeReady,__ATOMIC_ACQUIRE) ||
+-           __atomic_load_n(&s.stopped,__ATOMIC_ACQUIRE))return ZornWaitPreflight299::Passthrough;
+-        s.lockIssuer();
+-        const bool valid=s.runtimeReady && bootstrapHealthy() && !s.native.poisoned() &&
+-            target>0 && target<=s.native.lastSubmitted();
+-        const bool done=valid && s.native.completedFence()>=target;
+-        if(valid && !done){
+-            uint8_t *base=static_cast<uint8_t *>(s.memory.bo(FHG_GPU_POOL_SLOT).mapping());
+-            if(base)fenceLine=base+0xc8100;
+-        }
+-        s.unlockIssuer();
+-        if(!valid)return ZornWaitPreflight299::Passthrough;
+-        if(done || !fenceLine)return ZornWaitPreflight299::AlreadyComplete;
+-        return ZornWaitPreflight299::WaitIrq;
+-    };
++namespace {
++enum class ApplicationFenceSelection { Requested, Latest };
++
++template <typename Storage, typename Healthy, typename Faulted>
++uint64_t awaitApplicationRingFence(Storage& s, ApplicationFenceSelection selection,
++                                  uint64_t requested, uint64_t timeoutNs, Healthy healthy, Faulted faulted)
++{
++    if (!timeoutNs || (selection == ApplicationFenceSelection::Requested &&
++                       (!requested || requested > UINT32_MAX))) return timeoutNs;
++    if (IORecursiveLockHaveLock(&s.gate) || s.issuerHeld() || s.appSerialHeld()) return timeoutNs;
++    if (__atomic_load_n(&s.phase, __ATOMIC_ACQUIRE) < 6 ||
++        !__atomic_load_n(&s.runtimeReady, __ATOMIC_ACQUIRE) ||
++        __atomic_load_n(&s.stopped, __ATOMIC_ACQUIRE)) return timeoutNs;
++
++    // Snapshot both the target and its pinned completion line under one issuer lock.
++    void *fenceLine = nullptr;
++    s.lockIssuer();
++    uint32_t target = static_cast<uint32_t>(requested);
++    const bool ready = s.runtimeReady && healthy() && !s.native.poisoned();
++    const uint32_t issued = ready ? s.native.lastSubmitted() : 0;
++    if (selection == ApplicationFenceSelection::Latest) target = issued;
++    const bool valid = target && target <= issued;
++    if (valid && s.native.completedFence() < target) {
++        auto *base = static_cast<uint8_t *>(s.memory.bo(FHG_GPU_POOL_SLOT).mapping());
++        if (base) fenceLine = base + 0xc8100;
++    }
++    s.unlockIssuer();
++    if (!valid) return timeoutNs;
++    const auto state = fenceLine ? ZornWaitPreflight299::WaitIrq : ZornWaitPreflight299::AlreadyComplete;
++    auto preflight = [state](uint32_t) { return state; };
+     auto readHwFence=[&]()->uint32_t{
+         __asm__ volatile("dc civac, %0\n\tdsb sy" : : "r"(fenceLine) : "memory");
+         const auto *words=static_cast<const uint32_t *>(fenceLine);
+         return __atomic_load_n(&words[1],__ATOMIC_ACQUIRE);
+     };
+     auto isStopped=[&]()->bool{
+-        return __atomic_load_n(&s.stopped,__ATOMIC_ACQUIRE)!=0 || s.irq.halted() || s.gmu.halted() || s.domain.faulted();
++        return __atomic_load_n(&s.stopped,__ATOMIC_ACQUIRE)!=0 || s.irq.halted() || s.gmu.halted() || faulted();
+     };
+     auto nowNs=[]()->uint64_t{
+         uint64_t abs=0,ns=0;clock_get_uptime(&abs);absolutetime_to_nanoseconds(abs,&ns);return ns;
+     };
+-    const uint32_t target32=static_cast<uint32_t>(fence);
+     auto sleepIrqNs=[&](uint64_t stepNs){
+         uint64_t deadline=0;clock_interval_to_deadline(stepNs,1,&deadline);
+         IOLockLock(s.waitGate);
+-        if(!__atomic_load_n(&s.stopped,__ATOMIC_ACQUIRE) && readHwFence()<target32)
++        if(!__atomic_load_n(&s.stopped,__ATOMIC_ACQUIRE) && readHwFence()<target)
+             (void)IOLockSleepDeadline(s.waitGate,&s.irqCandidates,deadline,THREAD_UNINT);
+         IOLockUnlock(s.waitGate);
+     };
+-    return zorn26_await_fence_unlocked299(fence,timeoutNs,preflight,readHwFence,isStopped,nowNs,sleepIrqNs);
++    return zorn26_await_fence_unlocked299(target,timeoutNs,preflight,readHwFence,isStopped,nowNs,sleepIrqNs);
++}
++}
++
++uint64_t ZornGen7HostRing26::awaitApplicationFenceIrq299(uint64_t fence,uint64_t timeoutNs)
++{
++    if (!storage_ || !normal()) return timeoutNs;
++    return awaitApplicationRingFence(*storage_, ApplicationFenceSelection::Requested, fence,
++                                    timeoutNs, [this] { return bootstrapHealthy(); },
++                                    [this] { return storage_->domain.faulted(); });
+ }
+ 
+ void ZornGen7HostRing26::awaitApplicationLatestFenceIrq303(uint64_t timeoutNs)
+ {
+-    if(!storage_ || !normal() || !timeoutNs)return;
+-    auto &s=*storage_;
+-    if(IORecursiveLockHaveLock(&s.gate) || s.issuerHeld() || s.appSerialHeld())return;
+-    if(__atomic_load_n(&s.phase,__ATOMIC_ACQUIRE)<6 ||
+-       !__atomic_load_n(&s.runtimeReady,__ATOMIC_ACQUIRE) ||
+-       __atomic_load_n(&s.stopped,__ATOMIC_ACQUIRE))return;
+-    uint32_t target=0;
+-    s.lockIssuer();
+-    if(s.runtimeReady && bootstrapHealthy() && !s.native.poisoned()){
+-        const uint32_t issued=s.native.lastSubmitted();
+-        if(issued>s.native.completedFence())target=issued;
+-    }
+-    s.unlockIssuer();
+-    if(target)(void)awaitApplicationFenceIrq299(target,timeoutNs);
++    if (!storage_ || !normal()) return;
++    (void)awaitApplicationRingFence(*storage_, ApplicationFenceSelection::Latest, 0,
++                                   timeoutNs, [this] { return bootstrapHealthy(); },
++                                    [this] { return storage_->domain.faulted(); });
+ }
+ 
+ extern "C" uint64_t zorn_gen7_present_progress_epoch384(void)

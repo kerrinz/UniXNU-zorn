@@ -1,0 +1,26 @@
+{
+  "base_boot_tag": "c7361dd884344840a193d540caa96f92",
+  "base_source": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v376-selected-close-c7361dd884344840a193d540caa96f92/source/direct-runtime/ZornGen7DirectVm26.cpp",
+    "sha256": "0b4efac42bd8583228b8296851ff838ed87e58b468b8013d9e4fe8be9dde6492"
+  },
+  "boot_tag": "a71c578c1fa34d55ac60df53c4d965fa",
+  "candidate_patch": {
+    "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/patches/gpu/ios26-packed-vm-mappings378/candidate.patch",
+    "sha256": "b52d25c1a36e476b03c654a9b4020e0e172cd4a4de7a354977bf166c830790f2"
+  },
+  "candidate_source": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v378-packed-vm-a71c578c1fa34d55ac60df53c4d965fa/source/direct-runtime/ZornGen7DirectVm26.cpp",
+    "sha256": "b2da84b35206b3abf44381c9ab11cb3752d08c53873fefd5a20a174eed40c06d"
+  },
+  "change": "Traverse the packed live mapping prefix in the serialized VM. Append a held record before fallible map work so a partial map is quarantined. Move the tail into the removed slot only after the existing successful SMMU unmap, TLBSYNC and reference return. Stable handles keep their original objects and no Mapping pointer leaves a call.",
+  "maximum_mappings": 4096,
+  "native_recipe": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v378-packed-vm-a71c578c1fa34d55ac60df53c4d965fa/objects/1297-ZornGen7DirectVm26.cpo.command.json",
+    "sha256": "c948797296624274816e2e2198a5552d97d1dd6786d88ed6062ee80c22e5b605"
+  },
+  "runtime_entry_points": [
+    "ZornGen7DirectSubmit26::submit -> reassertWriteCombined and publishMapped",
+    "ZornGen7DirectSubmit26::release -> acquireImported and noteSurfaceCompletion246"
+  ]
+}

@@ -1,0 +1,117 @@
+--- a/ZornPostAutoRefresh479.h
++++ b/ZornPostAutoRefresh479.h
+@@ -12,7 +12,7 @@
+ // Runs with the display lease still held after a verified restore. The
+ // ordinary presenter can continue writing the front buffer during this read.
+ template<class Port, class CopySnapshot>
+-bool sample(Port &port, uint32_t (&out)[Words], CopySnapshot copySnapshot, uint32_t expected = Inherited)
++bool sample(Port &port, uint32_t (&out)[Words], CopySnapshot copySnapshot, uint32_t expected = Inherited, unsigned durationMs = SampleMs)
+ {
+     namespace Cmd = ZornDpuCommandTransfer339;
+     constexpr uint32_t registers[] = {Cmd::InterfaceFrames, 0xa4, 0x298};
+@@ -25,14 +25,16 @@
+             if (!port.readIntf(registers[i], values[i])) return false;
+         return port.readIntf(Cmd::AutoRefreshConfig, config) && config == expected && port.lease();
+     };
++    if (durationMs < SampleMs || durationMs > 120000) return false;
++    const uint64_t durationUs = uint64_t(durationMs) * 1000;
+     const uint64_t begin = port.nowUs();
+     const auto copiedBefore = copySnapshot();
+     if (!take(first)) return false;
+-    port.delayMs(SampleMs);
++    port.delayMs(durationMs);
+     if (!take(last)) return false;
+     const auto copiedAfter = copySnapshot();
+     const uint64_t end = port.nowUs();
+-    if (end < begin || end - begin < 990000 || end - begin > 1500000 || end >= 300000000)
++    if (end < begin || end - begin < durationUs - 10000 || end - begin > durationUs + 500000 || end >= 300000000)
+         return false;
+     out[Config] = expected;
+     out[BeginUs] = uint32_t(begin);
+--- a/ZornUiSceneService269.cpp
++++ b/ZornUiSceneService269.cpp
+@@ -482,7 +482,7 @@
+     return deadline - now - reserve >= Sync401::LeadUs ? now + Sync401::LeadUs : now;
+ }
+ 
+-// Only the two one-second counter intervals yield the writer lock. The
++// Ordinary presentation may run between ownership checks. The
+ // original front buffer remains selected. All cadence writes and their
+ // drain polls run with the writer locked and the display lease held.
+ template<class Port, class Wait, class Copy, class OwnsFront>
+@@ -494,20 +494,42 @@
+     struct OrdinaryPort {
+         Port &port;
+         Wait &wait;
+-        bool lease() { return port.lease(); }
++        OwnsFront &ownsFront;
++        bool valid = true;
++        bool lease() { return valid && port.lease(); }
+         bool readIntf(uint32_t reg, uint32_t &value) { return port.readIntf(reg, value); }
+         uint64_t nowUs() { return port.nowUs(); }
+-        void delayMs(unsigned ms) { wait(ms); }
+-    } ordinary{port, wait};
++        void delayMs(unsigned ms) {
++            const uint64_t stop = port.nowUs() + uint64_t(ms) * 1000;
++            for (;;) {
++                const auto before = port.nowUs();
++                if (before >= stop) break;
++                const auto left = (stop - before + 999) / 1000;
++                wait(unsigned(left < 1000 ? left : 1000));
++                if (!ownsFront() || port.nowUs() <= before) {
++                    valid = false;
++                    break;
++                }
++                if (port.nowUs() >= stop) break;
++            }
++        }
++    } ordinary{port, wait, ownsFront};
+     uint32_t baseline[S::Words]{}, fast[S::Words]{};
+     const bool sampled = S::sample(ordinary, baseline, copy, P::Inherited);
+-    if (!ownsFront()) return false;
++    if (!ordinary.valid || !ownsFront()) return false;
+     const auto now = port.nowUs();
+-    if (!sampled || now >= deadline || deadline - now < 2000000) return true;
++    if (!sampled || now >= deadline || deadline - now < 4500000) return true;
+     const auto entered = P::change(port, P::Inherited, P::Comparison);
+     if (entered.state != P::State::Applied) return !entered.keepResources;
+-    const bool observed = S::sample(ordinary, fast, copy, P::Comparison);
+-    if (!ownsFront() || P::change(port, P::Comparison, P::Inherited).state != P::State::Applied)
++    // Keep the selected cadence for the available board lease. Leave time
++    // for drain, original-mode readback and the independent post-release sample.
++    const uint64_t armed = port.nowUs();
++    const uint64_t budgetMs = armed < deadline && deadline - armed >= 3500000
++        ? (deadline - armed - 3500000) / 1000 : 0;
++    const unsigned holdMs = unsigned(budgetMs < 120000 ? budgetMs : 120000);
++    const bool observed = holdMs >= S::SampleMs &&
++        S::sample(ordinary, fast, copy, P::Comparison, holdMs);
++    if (!ordinary.valid || !ownsFront() || P::change(port, P::Comparison, P::Inherited).state != P::State::Applied)
+         return false;
+     if (observed) {
+         const uint32_t pair[] = {
+@@ -950,8 +972,12 @@
+             uint64_t rollbackTicks = 0;
+             nanoseconds_to_absolutetime((ZornSustainedScanout400::WatchReserveUs + 2000000ull) * 1000,
+                                        &rollbackTicks);
+-            if (!c.twoTe.arm.safeLines && c.ownerDeadline > rollbackTicks)
+-                s.deadline = c.ownerDeadline - rollbackTicks;
++            if (!c.twoTe.arm.safeLines && c.ownerDeadline > rollbackTicks) {
++                uint64_t handoff = 0;
++                clock_interval_to_deadline(65, NSEC_PER_SEC, &handoff);
++                const uint64_t latest = c.ownerDeadline - rollbackTicks;
++                s.deadline = handoff < latest ? handoff : latest;
++            }
+             s.back = reinterpret_cast<uint8_t *>(c.mapping->getVirtualAddress());
+             qseedRoundTrip476[Q::Status] = Q::Ready;
+             return true;
+--- a/ZornUfsOwner26.cpp
++++ b/ZornUfsOwner26.cpp
+@@ -1352,7 +1352,7 @@
+     uint32_t cadence508[12]{};
+     if (zorn26_auto_cadence_snapshot524(cadence508)) {
+         char payload[128];
+-        const int count = snprintf(payload, sizeof(payload), ",ar508=%x/%x/%x/%x/%x/%x/%x/%x,cp524=%x/%x/%x/%x",
++        const int count = snprintf(payload, sizeof(payload), ",ar526=%x/%x/%x/%x/%x/%x/%x/%x,cp524=%x/%x/%x/%x",
+             cadence508[0], cadence508[1], cadence508[2], cadence508[3],
+             cadence508[4], cadence508[5], cadence508[6], cadence508[7],
+             cadence508[8], cadence508[9], cadence508[10], cadence508[11]);

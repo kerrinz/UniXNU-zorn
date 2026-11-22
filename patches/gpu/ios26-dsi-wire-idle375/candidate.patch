@@ -1,0 +1,111 @@
+--- a/ZornDpuAutoRefreshTransfer340.h
++++ b/ZornDpuAutoRefreshTransfer340.h
+@@ -43,7 +43,8 @@
+ };
+ // DSI host 2.8 uses the vendor command-mode MDP busy bit at DSI_STATUS.
+ constexpr uint32_t DsiStatus = 0x08, DsiCmdMdpBusy = 1u << 2;
+-constexpr uint32_t PriorDsiWaitUs = 8000, MaxIdlePolls = 8;
++constexpr uint32_t PriorDsiWaitUs = 16667;
++constexpr uint32_t MaxIdlePolls = (PriorDsiWaitUs + 999) / 1000;
+ struct IdleWait {
+     uint32_t elapsedUs = 0;
+     bool attempted = false, idle = false;
+@@ -66,12 +67,14 @@
+     const uint32_t configExpected = uint32_t(mode);
+     out[Status] = AutoConfigChanged;
+     if (mode != Mode::Inherited && (mode != Mode::Live || !target)) return;
+-    const uint32_t deadlineUs = mode == Mode::Live ? 100000 : DeadlineUs;
+-    const uint32_t maxPolls = mode == Mode::Live ? 100 : MaxPolls;
++    const bool live = mode == Mode::Live;
++    const uint32_t deadlineUs = live ? 100000 : DeadlineUs;
++    const uint32_t maxPolls = live ? 100 : MaxPolls;
+     out[Status] = LeaseUnavailable;
+     if (!port.lease()) return;
+     uint32_t ctl = 0, active = 0, fetch = 0, addr0 = 0, addr1 = 0, stride0 = 0, stride1 = 0;
+     uint32_t underruns = 0, start = 0, flush = 0, dpuVersion = 0, dsiVersion = 0, dsiControl = 0, laneStatus = 0;
++    uint32_t dsiActivity = 0;
+     out[Status] = ReadUnavailable;
+     auto snapshot = [&] {
+         return port.readMdp(0, dpuVersion) && port.readMdp(Cmd::CtlTop, ctl) &&
+@@ -84,7 +87,8 @@
+             port.readIntf(Cmd::UnderrunCount, underruns) && port.readIntf(Cmd::InterfaceFrames, out[InitialInterfaceFrame]) &&
+             port.readTear(TearEnable, out[InitialTearEnable]) && port.readTear(TearStatus, out[InitialTear]) &&
+             port.readDsi(0, dsiVersion) && port.readDsi(4, dsiControl) &&
+-            port.readDsi(0xa8, laneStatus) && port.readDsi(Cmd::DsiInterrupt, out[InitialDsi]);
++            port.readDsi(0xa8, laneStatus) && port.readDsi(Cmd::DsiInterrupt, out[InitialDsi]) &&
++            (!live || port.readDsi(DsiStatus, dsiActivity));
+     };
+     if (!snapshot()) return;
+     // The caller has locked the real GOP writer and made the requested
+@@ -111,12 +115,14 @@
+         return start || flush || (out[InitialTearEnable] & TearDoneMask) ||
+             (out[InitialDsi] & (Cmd::DsiDoneEnabled | Cmd::DsiError));
+     };
++    auto transferBusy = [&] {
++        return out[InitialAutoStatus] || (dsiActivity & DsiCmdMdpBusy);
++    };
+     uint32_t topology = failures();
+-    // The live path saw DSI lane stop-state change during the inherited
+-    // periodic transfer. Wait for the existing transfer, with no writes or
+-    // ownership changes. A static route mismatch never enters the wait.
+-    if (mode == Mode::Live && deadline && topology == DsiLaneStateMismatch &&
+-        out[InitialAutoConfig] == configExpected && !transportOwned()) {
++    // An inherited transfer can remain active after the lanes report stop
++    // state. Wait read-only for both the DPU and the DSI command MDP engine.
++    if (live && deadline && !(topology & ~DsiLaneStateMismatch) &&
++        (topology || transferBusy()) && out[InitialAutoConfig] == configExpected && !transportOwned()) {
+         const uint32_t originalUnderruns = underruns, originalTearEnable = out[InitialTearEnable];
+         const uint32_t originalDsiEnable = out[InitialDsi] & Cmd::DsiEnableMask;
+         const uint64_t since = port.nowUs();
+@@ -134,8 +140,7 @@
+             out[Status] = LeaseUnavailable;
+             if (!port.lease()) return;
+             out[Status] = ReadUnavailable;
+-            uint32_t activity = 0;
+-            if (!snapshot() || !port.readDsi(DsiStatus, activity)) return;
++            if (!snapshot()) return;
+             topology = failures();
+             if (topology & ~DsiLaneStateMismatch) break;
+             if (out[InitialAutoConfig] != configExpected || transportOwned() || underruns != originalUnderruns ||
+@@ -144,7 +149,7 @@
+             const uint64_t checked = port.nowUs();
+             if (checked < now || checked >= limit) break;
+             if (timing) timing->wait.elapsedUs = uint32_t(checked - since);
+-            if (!topology && !out[InitialAutoStatus] && !(activity & DsiCmdMdpBusy)) {
++            if (!topology && !transferBusy()) {
+                 idle = true;
+                 break;
+             }
+@@ -173,6 +178,11 @@
+             (out[InitialAutoStatus] ? AutoBusy : 0u) |
+             ((out[InitialTearEnable] & TearDoneMask) ? TearOwned : 0u) |
+             ((out[InitialDsi] & (Cmd::DsiDoneEnabled | Cmd::DsiError)) ? DsiOwnedOrError : 0u);
++        return;
++    }
++
++    if (live && (dsiActivity & DsiCmdMdpBusy)) {
++        out[Status] = PriorDsiNotIdle;
+         return;
+     }
+ 
+@@ -204,8 +214,18 @@
+     out[Status] = ArmFailed;
+     out[LastTear] = out[InitialTear];
+     out[LastDsi] = out[InitialDsi];
+-    const uint32_t refusal = !port.lease() ? ArmLease : !acknowledge() ? ArmAck :
+-        !sample() ? ArmRead : (flush || !clean()) ? ArmDirty : 0u;
++    // The previous observation may have raced a periodic kickoff. Sample
++    // the physical command status before ACK and again before source writes.
++    auto wireIdle = [&]() -> uint32_t {
++        if (!live) return 0;
++        uint32_t autoStatus = 0, activity = 0;
++        if (!port.readIntf(Cmd::AutoRefreshStatus, autoStatus) || !port.readDsi(DsiStatus, activity))
++            return ArmRead;
++        return autoStatus || (activity & DsiCmdMdpBusy) ? ArmDirty : 0u;
++    };
++    const uint32_t beforeAck = !port.lease() ? ArmLease : wireIdle();
++    const uint32_t refusal = beforeAck ? beforeAck : !acknowledge() ? ArmAck :
++        !sample() ? ArmRead : (flush || !clean()) ? ArmDirty : wireIdle();
+     if (refusal) {
+         if (timing) timing->guard = refusal;
+         return;

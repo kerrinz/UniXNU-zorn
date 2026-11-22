@@ -1,0 +1,169 @@
+--- a/MiniIOMobileFramebuffer.cpp
++++ b/MiniIOMobileFramebuffer.cpp
+@@ -39,6 +39,7 @@
+ #include "ZornGopWriterEpoch343.h"
+ #include "ZornGopLiveSession348.h"
+ #include "ZornLogicalScanout480.h"
++#include "ZornScanoutSeconds482.h"
+ #include "ZornPanelSampling383.h"
+ #include "ZornGopWriterReservation350.h"
+ #include "ZornRuntimeDisplayCadence344.h"
+@@ -762,6 +763,15 @@
+     uint32_t startUs, sampled, changed, firstChangedUs, lastChangedUs;
+ };
+ static ZornRgbScanout453 zornRgbActive453, zornRgbPublished453;
++
++static ZornScanoutSeconds482::Trace zornActiveSeconds482, zornPublishedSeconds482;
++extern "C" bool zorn26_scanout_seconds482(ZornScanoutSeconds482::Trace &out)
++{
++    if (!__atomic_load_n(&zornSustainedPublished400, __ATOMIC_ACQUIRE) ||
++        zornPublishedSeconds482.invalid) return false;
++    out = zornPublishedSeconds482;
++    return true;
++}
+ extern "C" bool zorn26_sampled_scanout_snapshot453(uint32_t (&out)[5])
+ {
+     if (!__atomic_load_n(&zornSustainedPublished400, __ATOMIC_ACQUIRE)) return false;
+@@ -823,6 +833,7 @@
+         s.deadline = begin + interval;
+         s.out[Trace348::StartUs] = s.sustained.startUs = uint32_t(zornDisplayUptimeUs348(begin));
+         zornRgbActive453 = {s.sustained.startUs, 0, 0, 0, 0};
++        zornActiveSeconds482 = {};
+         s.deadlineUs = zornDisplayUptimeUs348(s.deadline);
+         s.out[Trace348::StopUs] = uint32_t(zornDisplayUptimeUs348(s.traceDeadline));
+         s.out[Trace348::Status] = Trace348::Active;
+@@ -854,6 +865,7 @@
+             zornSustained400 = s.sustained;
+             zornScaledStage408 = fb->fZornScaledStageTrace408;
+             zornRgbPublished453 = zornRgbActive453;
++            zornPublishedSeconds482 = zornActiveSeconds482;
+             __atomic_store_n(&zornSustainedPublished400, 1u, __ATOMIC_RELEASE);
+         }
+         if (zornQueueAdmission397.count && zornQueueAdmission397.count == s.out[Trace348::Completed])
+@@ -1350,6 +1362,25 @@
+ 
+ // The scanout alias needs naturally aligned stores. The compositor can place
+ // an unscaled layer at an odd X even though each framebuffer row starts aligned.
++// The logical view uses native row pitch. Copy only visible logical pixels
++// outside the first layer's write rectangle, never physical-size row padding.
++static void
++seedLogical482(uint8_t *target, const uint8_t *visible,
++               uint32_t left, uint32_t top, uint32_t right, uint32_t bottom)
++{
++    constexpr size_t pitch = ZornLogicalScanout480::StridePixels;
++    constexpr uint32_t width = ZornLogicalScanout480::Width;
++    for (uint32_t y = 0; y < ZornLogicalScanout480::Height; ++y) {
++        const size_t start = size_t(y) * pitch;
++        if (y < top || y >= bottom) {
++            Live348::copySeedPixels(target, visible, start, start + width);
++        } else {
++            Live348::copySeedPixels(target, visible, start, start + left);
++            Live348::copySeedPixels(target, visible, start + right, start + width);
++        }
++    }
++}
++
+ static inline void
+ copyLogicalRow481(const uint8_t *src, uint32_t *target, uint32_t count)
+ {
+@@ -1957,7 +1988,12 @@
+ #endif
+ #if defined(ZORN_IOS26)
+     if (seedFrom && (cx0 != 0 || cy0 != 0 || uint32_t(cx1) != presentWidth || uint32_t(cy1) != presentHeight)) {
+-        if (!fDiff && presentWidth == ZORN_SCANOUT_WIDTH && presentHeight == ZORN_SCANOUT_HEIGHT &&
++        if (logical && fRowBytes == ZORN_SCANOUT_STRIDE) {
++            if (fDiff)
++                seedLogical482(target, seedFrom, 0, 0, 0, 0);
++            else
++                seedLogical482(target, seedFrom, cx0, cy0, cx1, cy1);
++        } else if (!fDiff && presentWidth == ZORN_SCANOUT_WIDTH && presentHeight == ZORN_SCANOUT_HEIGHT &&
+             fRowBytes == ZORN_SCANOUT_STRIDE &&
+             ((reinterpret_cast<uintptr_t>(target) | reinterpret_cast<uintptr_t>(seedFrom)) & 7) == 0) {
+             Live348::seedUncovered(target, seedFrom, cx0, cy0, cx1, cy1);
+@@ -2965,6 +3001,7 @@
+                                                        shown.ready, shown.programmed, shown.completed);
+             auto &rgb = zornRgbActive453;
+             ++rgb.sampled;
++            zornActiveSeconds482.note(rgb.startUs, shown.completed, visibleRgb != readyRgb);
+             if (visibleRgb != readyRgb) {
+                 const auto done = uint32_t(shown.completed);
+                 if (!rgb.changed) rgb.firstChangedUs = done;
+--- a/ZornUfsOwner26.cpp
++++ b/ZornUfsOwner26.cpp
+@@ -1042,6 +1042,7 @@
+ #include "ZornEarlyDsiTiming381.h"
+ #include "ZornQueueAdmission397.h"
+ #include "ZornSustainedScanout400.h"
++#include "ZornScanoutSeconds482.h"
+ #include "ZornScaledStageTrace408.h"
+ #include "ZornTsensGuard442.h"
+ #include "ZornEpssCap443.h"
+@@ -1160,6 +1161,7 @@
+ extern "C" bool zorn26_scaled_stage_snapshot408(ZornScaledStageTrace408::Summary &);
+ extern "C" bool zorn26_sustained_scanout_snapshot400(ZornSustainedScanout400::Summary &);
+ extern "C" bool zorn26_sampled_scanout_snapshot453(uint32_t (&)[5]);
++extern "C" bool zorn26_scanout_seconds482(ZornScanoutSeconds482::Trace &);
+ extern "C" bool zorn26_queue_admission_snapshot397(ZornQueueAdmission397::Trace &);
+ extern "C" bool zorn26_early_dsi_snapshot381(uint32_t (&)[ZornEarlyDsiTiming381::Words]);
+ extern "C" void zorn26_touch_smmu_report363(uint32_t *);
+@@ -1342,6 +1344,10 @@
+     namespace Queue = ZornQueueAdmission397;
+     char sustainedSummary[100], stageSummary[160], lossSummary[75], rgbSummary[54], timingSummary[128], gapSummary[95];
+     unsigned sustainedBytes = 0, stageBytes = 0, lossBytes = 0, rgbBytes = 0, timingBytes = 0, gapBytes = 0;
++    constexpr char cadencePrefix[] = ",pc482=";
++    constexpr unsigned prefixBytes = sizeof(cadencePrefix) - 1;
++    char cadenceSummary[prefixBytes + ((2 * ZornScanoutSeconds482::Seconds + 2) / 3) * 4 + 1];
++    unsigned cadenceBytes = 0;
+     ZornSustainedScanout400::Summary sustained{};
+     if (size && zorn26_sustained_scanout_snapshot400(sustained)) {
+         const int n = snprintf(sustainedSummary, sizeof(sustainedSummary), ",ls400=%x/%x/%x/%x/%x/%x/%x/%x/%x/%x",
+@@ -1358,6 +1364,20 @@
+                 rgb[0], rgb[1], rgb[2], rgb[3], rgb[4]);
+             if (count > 0 && unsigned(count) < sizeof(rgbSummary))
+                 rgbBytes = unsigned(count);
++            ZornScanoutSeconds482::Trace seconds{};
++            if (rgbBytes && zorn26_scanout_seconds482(seconds)) {
++                unsigned completed = 0, changed = 0;
++                for (const auto &bin : seconds.bins) {
++                    completed += bin.completed;
++                    changed += bin.changed;
++                }
++                if (completed == rgb[1] && changed == rgb[2]) {
++                    memcpy(cadenceSummary, cadencePrefix, prefixBytes);
++                    zorn26_base64_encode(cadenceSummary + prefixBytes,
++                        reinterpret_cast<const uint8_t *>(seconds.bins), sizeof(seconds.bins));
++                    cadenceBytes = sizeof(cadenceSummary) - 1;
++                }
++            }
+         }
+ 
+         ZornScaledStageTrace408::Summary stage{};
+@@ -1399,7 +1419,7 @@
+     }
+     // Keep the joint session/timing records even when the optional journal
+     // would have used their space. The fallback retains the original wire.
+-    const unsigned reports = sustainedBytes + stageBytes + lossBytes + rgbBytes + timingBytes + gapBytes;
++    const unsigned reports = sustainedBytes + stageBytes + lossBytes + rgbBytes + timingBytes + gapBytes + cadenceBytes;
+     const unsigned journalCap = gapBytes && size < cap && reports < cap - size ? cap - reports : cap;
+     const auto appendDisplay = [&](unsigned limit) {
+         return Display::append(line, limit, size, displaySummary, displayBytes, touchSummary, touchBytes,
+@@ -1425,7 +1445,10 @@
+     if (timingBytes > remaining) timingBytes = 0;
+     remaining -= timingBytes;
+     if (gapBytes > remaining) gapBytes = 0;
+-    const unsigned queueCap = cap - sustainedBytes - lossBytes - stageBytes - rgbBytes - timingBytes - gapBytes;
++    remaining -= gapBytes;
++    if (!rgbBytes || cadenceBytes > remaining) cadenceBytes = 0;
++    const unsigned queueCap = cap - sustainedBytes - lossBytes - stageBytes - rgbBytes - timingBytes -
++        gapBytes - cadenceBytes;
+     // The original formatter appends display then touch immediately before
+     // CRLF. Match the exact bytes so the companion cannot outlive its DSI field.
+     if (displayBytes && size >= 2 + displayBytes + touchBytes &&
+@@ -1444,6 +1467,7 @@
+     size = Queue::append(line, cap, size, rgbSummary, rgbBytes);
+     size = Queue::append(line, cap, size, timingSummary, timingBytes);
+     size = Queue::append(line, cap, size, gapSummary, gapBytes);
++    size = Queue::append(line, cap, size, cadenceSummary, cadenceBytes);
+     namespace Vig = ZornVigMediaGeometry;
+     static_assert(__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__);
+     constexpr unsigned vigPrefix = sizeof(Vig::Prefix) - 1;

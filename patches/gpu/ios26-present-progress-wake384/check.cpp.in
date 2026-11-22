@@ -1,0 +1,149 @@
+#include "ZornGen7Present26.h"
+#include "ZornGen7PresentWake384.h"
+#include <cassert>
+#include <condition_variable>
+#include <cstdint>
+#include <functional>
+#include <mutex>
+#include <thread>
+
+using event_t = const void *;
+using thread_t = void *;
+constexpr auto THREAD_NULL = nullptr;
+constexpr auto THREAD_CONTINUE_NULL = nullptr;
+constexpr int THREAD_UNINT = 0, THREAD_WAITING = 1, THREAD_AWAKENED = 2;
+constexpr uint32_t NSEC_PER_MSEC = 1000000;
+static thread_t current_thread() { return reinterpret_cast<void *>(2); }
+static ZornPresentWake384::Event presentationWake384;
+static std::mutex issuerLock;
+static void IOLockUnlock(std::mutex *lock) { lock->unlock(); }
+
+struct WaitQueue {
+    std::mutex mutex;
+    std::condition_variable changed;
+    event_t key = nullptr;
+    bool enteredBlock = false, woken = false, defer = false;
+    unsigned arms = 0, cancels = 0, blocks = 0, wakes = 0, timeouts = 0;
+} queue;
+static std::function<void()> duringArm, beforeBlock;
+static bool rejectArm;
+
+static void reset()
+{
+    assert(!queue.key);
+    queue.enteredBlock = queue.woken = queue.defer = rejectArm = false;
+    queue.arms = queue.cancels = queue.blocks = queue.wakes = queue.timeouts = 0;
+    duringArm = beforeBlock = nullptr;
+}
+
+static void clock_interval_to_deadline(unsigned interval, uint32_t scale, uint64_t *deadline)
+{
+    assert(interval == 1 && scale == NSEC_PER_MSEC);
+    *deadline = 1234;
+}
+static int assert_wait_deadline(event_t key, int interrupt, uint64_t deadline)
+{
+    assert(interrupt == THREAD_UNINT && deadline == 1234 && key);
+    {
+        std::lock_guard lock(queue.mutex);
+        ++queue.arms;
+        if (rejectArm) return THREAD_AWAKENED;
+        assert(!queue.key);
+        queue.key = key;
+    }
+    if (duringArm) duringArm();
+    return THREAD_WAITING;
+}
+static void clear_wait(thread_t thread, int result)
+{
+    std::lock_guard lock(queue.mutex);
+    assert(thread == current_thread() && result == THREAD_AWAKENED && queue.key);
+    ++queue.cancels;
+    queue.key = nullptr;
+}
+static void thread_block(decltype(nullptr))
+{
+    if (beforeBlock) beforeBlock();
+    std::unique_lock lock(queue.mutex);
+    assert(queue.key);
+    ++queue.blocks;
+    queue.enteredBlock = true;
+    queue.changed.notify_all();
+    if (queue.defer) queue.changed.wait(lock, [] { return queue.woken; });
+    else if (!queue.woken) ++queue.timeouts;
+    queue.key = nullptr;
+}
+static void thread_wakeup(event_t key)
+{
+    assert(issuerLock.try_lock());
+    issuerLock.unlock();
+    std::lock_guard lock(queue.mutex);
+    assert(key == queue.key);
+    ++queue.wakes;
+    queue.woken = true;
+    queue.changed.notify_all();
+}
+
+struct Storage {
+    std::mutex *issuer = &issuerLock;
+    thread_t issuerThread = THREAD_NULL;
+    ZornGen7PresentProgress26 presentProgress;
+    #include "notification-members.inc"
+    #include "issuer-unlock.inc"
+    void retired(uint32_t fence, bool failed = false)
+    {
+        issuer->lock();
+        issuerThread = current_thread();
+        presentProgress.retiredFence = fence;
+        presentProgress.failed = failed;
+        unlockIssuer();
+    }
+};
+
+#include "wait-functions.inc"
+
+int main()
+{
+    Storage driver;
+    const uint64_t initial = zorn_gen7_present_progress_epoch384();
+    driver.retired(0);
+    assert(zorn_gen7_present_progress_epoch384() == initial);
+    driver.retired(1);
+    assert(zorn_gen7_present_progress_epoch384() == initial + 1 && !queue.wakes);
+    zorn_gen7_present_wait_progress384(initial);
+    assert(!queue.arms && !queue.blocks);
+
+    reset();
+    duringArm = [&] { driver.retired(2); };
+    zorn_gen7_present_wait_progress384(initial + 1);
+    assert(queue.arms == 1 && queue.cancels == 1 && !queue.blocks && !queue.wakes);
+
+    reset();
+    beforeBlock = [&] { driver.retired(3); };
+    zorn_gen7_present_wait_progress384(initial + 2);
+    assert(queue.arms == 1 && queue.wakes == 1 && queue.blocks == 1 && !queue.timeouts);
+
+    reset();
+    queue.defer = true;
+    std::thread waiter([&] { zorn_gen7_present_wait_progress384(initial + 3); });
+    {
+        std::unique_lock lock(queue.mutex);
+        queue.changed.wait(lock, [] { return queue.enteredBlock; });
+    }
+    // A terminal producer outcome only triggers a recheck, just like progress.
+    driver.retired(3, true);
+    waiter.join();
+    assert(queue.wakes == 1 && !queue.timeouts && !queue.cancels);
+    assert(zorn_gen7_present_progress_epoch384() == initial + 4);
+
+    reset();
+    driver.retired(3, true);
+    zorn_gen7_present_wait_progress384(initial + 4);
+    assert(queue.arms == 1 && queue.blocks == 1 && queue.timeouts == 1 && !queue.wakes);
+    assert(zorn_gen7_present_progress_epoch384() == initial + 4);
+
+    reset();
+    rejectArm = true;
+    zorn_gen7_present_wait_progress384(initial + 4);
+    assert(queue.arms == 1 && !queue.blocks && !queue.cancels && !queue.wakes);
+}

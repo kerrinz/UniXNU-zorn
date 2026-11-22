@@ -1,0 +1,125 @@
+--- a/ZornScanoutSeconds482.h
++++ b/ZornScanoutSeconds482.h
+@@ -18,6 +18,16 @@
+     Bin bins[Seconds]{};
+     bool invalid = false;
+ 
++    // A value of false means the first full second has not elapsed.
++    bool previousSecond(uint32_t startUs, uint64_t nowUs, Bin &out) const
++    {
++        if (invalid || nowUs < startUs) return false;
++        const uint64_t second = (nowUs - startUs) / SecondUs;
++        if (!second || second > Seconds) return false;
++        out = bins[second - 1];
++        return true;
++    }
++
+     void note(uint32_t startUs, uint64_t doneUs, bool changed)
+     {
+         if (doneUs < startUs || doneUs - startUs >= uint64_t(Seconds) * SecondUs) {
+--- a/ZornOpticalPresentMarkers486.h
++++ b/ZornOpticalPresentMarkers486.h
+@@ -2,6 +2,7 @@
+ #pragma once
+ 
+ #include "ZornLogicalScanout480.h"
++#include "ZornScanoutSeconds482.h"
+ 
+ namespace ZornOpticalPresentMarkers486 {
+ 
+@@ -36,11 +37,31 @@
+ 
+ static_assert((X | Cell | Width | ZornLogicalScanout480::StridePixels) % 2 == 0);
+ 
++// The first strip has room at its left for DSI/RGB counts from the
++// preceding complete second. Each font row occupies three low bits.
++constexpr unsigned RateX = 4, RateY = Rows[0] + 8, RateWidth = 112, RateHeight = 20;
++static_assert(RateX % 2 == 0 && RateX + RateWidth <= X && RateY + RateHeight <= Rows[0] + Height);
++
++inline uint32_t ratePixel(const char (&text)[7], unsigned x, unsigned y)
++{
++    constexpr uint16_t glyphs[] = {
++        0x7b6f, 0x2c97, 0x73e7, 0x73cf, 0x5bc9, 0x79cf,
++        0x79ef, 0x7292, 0x7bef, 0x7bcf, 0x12a4, 0x01c0,
++    };
++    const unsigned column = (x % 16) / 4;
++    if (column == 3) return Black;
++    const char character = text[x / 16];
++    const unsigned glyph = character == '-' ? 11 : character == '/' ? 10 : unsigned(character - '0');
++    return glyphs[glyph] & (1u << ((4 - y / 4) * 3 + (2 - column))) ? White : Black;
++}
++
+ struct Overlay {
+     uint64_t saved[Bands][Height][Width/2]{};
++    uint64_t savedRate[RateHeight][RateWidth / 2]{};
+     bool valid = false;
++    bool rateValid = false;
+ 
+-    void draw(uint8_t *memory, uint32_t frameId, uint32_t tag)
++    void draw(uint8_t *memory, uint32_t frameId, uint32_t tag, bool showRate = false, const ZornScanoutSeconds482::Bin *rate = nullptr)
+     {
+         constexpr auto pitch = ZornLogicalScanout480::StridePixels;
+         auto *pixels = reinterpret_cast<volatile uint64_t *>(memory);
+@@ -59,6 +80,26 @@
+                 }
+             }
+         }
++        rateValid = showRate;
++        if (rateValid) {
++            char text[7] = {'-', '-', '-', '/', '-', '-', '-'};
++            const auto digits = [](char *out, unsigned value) {
++                out[0] = char('0' + value / 100);
++                out[1] = char('0' + value / 10 % 10);
++                out[2] = char('0' + value % 10);
++            };
++            if (rate) {
++                digits(text, rate->completed);
++                digits(text + 4, rate->changed);
++            }
++            for (unsigned y = 0; y < RateHeight; ++y) {
++                auto *row = pixels + ((RateY + y) * pitch + RateX) / 2;
++                for (unsigned x = 0; x < RateWidth / 2; ++x) {
++                    savedRate[y][x] = row[x];
++                    row[x] = uint64_t(ratePixel(text, 2*x + 1, y)) << 32 | ratePixel(text, 2*x, y);
++                }
++            }
++        }
+         valid = true;
+     }
+ 
+@@ -71,6 +112,10 @@
+             for (unsigned y = 0; y < Height; ++y)
+                 for (unsigned x = 0; x < Width / 2; ++x)
+                     pixels[((Rows[band]+y)*pitch + X) / 2 + x] = saved[band][y][x];
++        if (rateValid)
++            for (unsigned y = 0; y < RateHeight; ++y)
++                for (unsigned x = 0; x < RateWidth / 2; ++x)
++                    pixels[((RateY + y) * pitch + RateX) / 2 + x] = savedRate[y][x];
+     }
+ 
+     uint32_t pristine(const volatile uint32_t *pixels, unsigned y, unsigned x) const
+@@ -79,6 +124,9 @@
+             for (unsigned band = 0; band < Bands; ++band)
+                 if (y >= Rows[band] && y < Rows[band] + Height)
+                     return uint32_t(saved[band][y-Rows[band]][(x-X)/2] >> ((x & 1) * 32));
++        if (valid && rateValid && x >= RateX && x < RateX + RateWidth &&
++            y >= RateY && y < RateY + RateHeight)
++            return uint32_t(savedRate[y - RateY][(x - RateX) / 2] >> ((x & 1) * 32));
+         return pixels[y*ZornLogicalScanout480::StridePixels + x];
+     }
+ };
+--- a/MiniIOMobileFramebuffer.cpp
++++ b/MiniIOMobileFramebuffer.cpp
+@@ -3026,7 +3026,11 @@
+             static_assert(ZornSustainedScanout400::MaxAttempts < (1u << 11));
+             const uint32_t tag = kZornPlatformTrial[0] | (uint32_t(kZornPlatformTrial[1]) << 8) |
+                 ((uint32_t(kZornPlatformTrial[2]) & 3) << 16);
+-            opticalSlot486(targetAddress).draw(target, live->sustained.completed + 1, tag);
++            ZornScanoutSeconds482::Bin rate{};
++            const bool rateReady = zornActiveSeconds482.previousSecond(zornRgbActive453.startUs,
++                zornDisplayUptimeUs348(mach_absolute_time()), rate);
++            opticalSlot486(targetAddress).draw(target, live->sustained.completed + 1, tag,
++                                              true, rateReady ? &rate : nullptr);
+             __asm__ volatile("dsb sy" ::: "memory");
+         }
+         uint32_t guard = 0;

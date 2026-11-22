@@ -1,0 +1,364 @@
+{
+  "version": 502,
+  "baseline": {
+    "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/docs/evidence/k80-gpu-v501-overlay-cutover-offline-2026-11-21.json",
+    "bytes": 21458,
+    "sha256": "3decee3eaa105817650c96a2500d3b7eaa86a8bf62eb02c9133f294e581309f7"
+  },
+  "scope": "Extend the verified manual double-buffer owner and its reserve calculation to 72 seconds. Keep the independent watchdog, the 1536-attempt ceiling, restore conditions, and the 12-second overlay-free tail.",
+  "boot_tag": "8ca1f1679c5447479c335985ef5e34ee",
+  "architecture": "arm64e",
+  "cpu_page_bytes": 16384,
+  "device_ready": false,
+  "phone_access": false,
+  "hardware_qualified": false,
+  "physical_screen_fps_measured": false,
+  "boot_attempt_limit": 1,
+  "watchdog_seconds": 300,
+  "host_recovery_timeout_seconds": 600,
+  "live_te": 0,
+  "long_dsi_duration_us": 48000000,
+  "actual_linked_gpt_header": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v502-extended-manual-owner-8ca1f1679c5447479c335985ef5e34ee/source/ZornPlatformGptPins26.h",
+    "bytes": 3122,
+    "sha256": "0dbd77e5681523e846747f84de573fef80db3e71b66372e48e70bf32afdff4f9"
+  },
+  "retained_gpt_host_policy": {
+    "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/scripts/inspect-ios26-gpt-storage.py",
+    "bytes": 4915,
+    "sha256": "357acaaa82b7d084342937c5093af1bdf2f001866e71924aea923835431ffad7"
+  },
+  "gpt_policy_baseline": {
+    "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/docs/evidence/k80-gpu-v478-qseed-coefficient-offline-2026-11-21.json",
+    "bytes": 21980,
+    "sha256": "883278462ea9451bfc3e616f23bc7fb6f70b5949cb7ef0e18341ac286b017b2e"
+  },
+  "policy": {
+    "stop_deci_c": 800,
+    "maximum_sample_age_ms": 1000,
+    "request_ceiling_khz": [
+      1344000,
+      1708800,
+      1939200,
+      1824000
+    ],
+    "gpu_activation": "requires recent complete TSENS sample and all four request readbacks",
+    "partial_write_or_unexpected_request": "return to prearmed Recovery"
+  },
+  "prior_panic": {
+    "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/docs/evidence/k80-gpu-v480-logical-scanout-device-2026-11-21.json",
+    "bytes": 3204,
+    "sha256": "f0fb5e60ab318c13e8eb28d13bdb4543a883cf017e46e83f837e5d95ea7878bd"
+  },
+  "original_root_sha256": "951d3de636fb50a26886ac6b07e24db5bf3da6a0b58be2706542f28339fca301",
+  "package_readback": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v502-extended-manual-owner-8ca1f1679c5447479c335985ef5e34ee/host-tests/package-readback.json",
+    "bytes": 2118,
+    "sha256": "fdd708b6f277cb24933b8f2aae9bc03fa8baa659c292694d7a9e85b0a94e2ba2"
+  },
+  "verify_result": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v502-extended-manual-owner-8ca1f1679c5447479c335985ef5e34ee/verified-offline.json",
+    "bytes": 1170,
+    "sha256": "ab8da5bb6bc7e28fba7daa4c6a0976c9e0f06a80bd4861c466442d01ce5eac8c"
+  },
+  "link_command": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v502-extended-manual-owner-8ca1f1679c5447479c335985ef5e34ee/link-command.json",
+    "bytes": 18140,
+    "sha256": "532722e9c66e0535539e54c87e386c64051f0b8fb7e71e0d01b19a6b7b72d7e6"
+  },
+  "native_link_replay": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v502-extended-manual-owner-8ca1f1679c5447479c335985ef5e34ee/replay.py",
+    "bytes": 53545,
+    "sha256": "97f9d6be2dfbb8b2c24e181006126100fbbcac33ecc6246b4771c5e8b230fa15"
+  },
+  "source_delta": {
+    "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/patches/gpu/ios26-extended-manual-owner502/candidate.patch",
+    "bytes": 1523,
+    "sha256": "31bad038e5d83a991fa128e996ed0e85047d3e19e6c48dd4ca15d1dc22d603c0"
+  },
+  "fat": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v502-extended-manual-owner-8ca1f1679c5447479c335985ef5e34ee/release/ios-26.6.2-23G90/zorn_ios26/payload/payload.img",
+    "bytes": 201326592,
+    "sha256": "ebac2480ed9544d56013a6b1d01c2864a24bdfd948344dd08978102bbfdb0346"
+  },
+  "package_manifest": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v502-extended-manual-owner-8ca1f1679c5447479c335985ef5e34ee/release/ios-26.6.2-23G90/zorn_ios26/package.manifest.json",
+    "bytes": 1738,
+    "sha256": "f8e27428d0ebdfb247b2212b19ae6332b56567aa95a287417aec44abe7a7a736"
+  },
+  "scene_source": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v502-extended-manual-owner-8ca1f1679c5447479c335985ef5e34ee/source/ZornUiSceneService269.cpp",
+    "bytes": 44105,
+    "sha256": "fabe10707513bf720606880cb8729622bec71b745691f586a0cf262576a05376"
+  },
+  "boot": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v502-extended-manual-owner-8ca1f1679c5447479c335985ef5e34ee/release/ios-26.6.2-23G90/zorn_ios26/boot/boot.img",
+    "bytes": 12206080,
+    "sha256": "25d5dad00455a6b47cf1a30b571c84ea1217d8b6bda1954b178768563988f1e3"
+  },
+  "kernel": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v502-extended-manual-owner-8ca1f1679c5447479c335985ef5e34ee/release/ios-26.6.2-23G90/zorn_ios26/kernel/kernel.macho",
+    "bytes": 32176632,
+    "sha256": "24635889d15fb446aac7a5ef5c9270e48a19fb2e372930f9319c7eade6c03c02"
+  },
+  "FAT": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v502-extended-manual-owner-8ca1f1679c5447479c335985ef5e34ee/release/ios-26.6.2-23G90/zorn_ios26/payload/payload.img",
+    "bytes": 201326592,
+    "sha256": "ebac2480ed9544d56013a6b1d01c2864a24bdfd948344dd08978102bbfdb0346"
+  },
+  "release_manifest": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v502-extended-manual-owner-8ca1f1679c5447479c335985ef5e34ee/release/ios-26.6.2-23G90/zorn_ios26/package.manifest.json",
+    "bytes": 1738,
+    "sha256": "f8e27428d0ebdfb247b2212b19ae6332b56567aa95a287417aec44abe7a7a736"
+  },
+  "payload_metadata": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v502-extended-manual-owner-8ca1f1679c5447479c335985ef5e34ee/release/ios-26.6.2-23G90/zorn_ios26/payload/payload.json",
+    "bytes": 1946,
+    "sha256": "07a1153924dad278731bbbbb6d71e21cac30deffca83eecb31a2d32d8b6dc0a8"
+  },
+  "source_binding": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v502-extended-manual-owner-8ca1f1679c5447479c335985ef5e34ee/inputs.json",
+    "bytes": 4810,
+    "sha256": "fd9a5718d66da80b958010b3caf7cd5513e1730137e62ef1b7a6c47c75df18cf"
+  },
+  "link_receipt": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v502-extended-manual-owner-8ca1f1679c5447479c335985ef5e34ee/release/ios-26.6.2-23G90/zorn_ios26/kernel/native-inputs.json",
+    "bytes": 357298,
+    "sha256": "76ea3435580cfef251828344985f0661110a4af9139e294f2482414b40a1ddce"
+  },
+  "scene_dependencies": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v502-extended-manual-owner-8ca1f1679c5447479c335985ef5e34ee/scene-dependencies.json",
+    "bytes": 92367,
+    "sha256": "bdb4eeecbf41202db707f93daa0003117a2f918e827d3767678ff500863e7a81"
+  },
+  "root_dependencies": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v502-extended-manual-owner-8ca1f1679c5447479c335985ef5e34ee/root-dependencies.json",
+    "bytes": 85957,
+    "sha256": "69e84d3c84b443bcc0e814c22bd1ba9dfb33ee2d6f044f7e7efbb054a27498d2"
+  },
+  "display_dependencies": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v502-extended-manual-owner-8ca1f1679c5447479c335985ef5e34ee/display-dependencies.json",
+    "bytes": 114520,
+    "sha256": "1d7457fa87d857581e869a90c40ff9f43741f4fc7067123ae7f5c45c29777176"
+  },
+  "ordinary_scene_source": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v502-extended-manual-owner-8ca1f1679c5447479c335985ef5e34ee/source/ZornUiSceneService269.cpp",
+    "bytes": 44105,
+    "sha256": "fabe10707513bf720606880cb8729622bec71b745691f586a0cf262576a05376"
+  },
+  "native_overlay_pages": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v502-extended-manual-owner-8ca1f1679c5447479c335985ef5e34ee/source/ZornRootReadPages447.inc",
+    "bytes": 5342506,
+    "sha256": "034fb10fdb722372373ad24bc8db57559f032a091804e6e502ae7c3f91f55839"
+  },
+  "native_root_source": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v502-extended-manual-owner-8ca1f1679c5447479c335985ef5e34ee/source/ZornHfsRoot26.inc",
+    "bytes": 9382,
+    "sha256": "06ac959034b7397f2e38086fd0583c7e14b7d5acc32efa40c488a20370a4f424"
+  },
+  "framebuffer_source": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v502-extended-manual-owner-8ca1f1679c5447479c335985ef5e34ee/source/MiniIOMobileFramebuffer.cpp",
+    "bytes": 180266,
+    "sha256": "40234bafd641ed672811b591b1dfbb688689e0cac8b1bd8c7828995698b36bfb"
+  },
+  "cadence_recipe": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v502-extended-manual-owner-8ca1f1679c5447479c335985ef5e34ee/objects/1398-ZornUiSceneService269.o.command.json",
+    "bytes": 3510,
+    "sha256": "aaedbfa087bbd19c6775eb3cb0e2bbabf2c5075622fe5ce135b2643b9408ae9e"
+  },
+  "long_dsi_header": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v502-extended-manual-owner-8ca1f1679c5447479c335985ef5e34ee/source/ZornSustainedScanout400.h",
+    "bytes": 2084,
+    "sha256": "7b2ed1fa1e90c80e69bb4dcbd06479398f0b2cfd2ca8c459dd16424d772daff2"
+  },
+  "logical_header": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v502-extended-manual-owner-8ca1f1679c5447479c335985ef5e34ee/source/ZornLogicalScanout480.h",
+    "bytes": 3057,
+    "sha256": "389f275409dd873e2ec81a36706aff3c3a45ddf05503b99dec9ca1d5736e6a1f"
+  },
+  "logical_writer": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v502-extended-manual-owner-8ca1f1679c5447479c335985ef5e34ee/source/ZornGopLiveSession348.h",
+    "bytes": 5754,
+    "sha256": "250b54e23ec7aaea497e89c81961260d0aec9a47bee050adc7d9759b8ac3ec10"
+  },
+  "logical_host_check": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v482-logical-partial-seed-7bfd25eb595d45d4a6b21c9b2988c36d/host-tests/logical-scanout-test.json",
+    "bytes": 1283,
+    "sha256": "b2a7462137bc70012577ff106fe7c36f50b082b666fe3ce5ea1409e1d38b4cf5"
+  },
+  "cadence_header": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v502-extended-manual-owner-8ca1f1679c5447479c335985ef5e34ee/source/ZornScanoutSeconds482.h",
+    "bytes": 1260,
+    "sha256": "6d34b257e9e67a3c352970c61130302dd367d1c01820406f9d5223aac0a00c09"
+  },
+  "cadence_decoder482": {
+    "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/patches/gpu/ios26-extended-manual-scanout485/inspect-seconds.py",
+    "bytes": 3350,
+    "sha256": "ce08ee0b83e5342bba9c6d59efa8a2284124e1b7b1b9086332171539f1fb54a7"
+  },
+  "cadence_producer": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v502-extended-manual-owner-8ca1f1679c5447479c335985ef5e34ee/source/ZornUfsOwner26.cpp",
+    "bytes": 120725,
+    "sha256": "1a7c5729aeec2d024b966d40143af94103201d5a6ca1827d5bd925b3238d7aac"
+  },
+  "cadence_producer_dependencies": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v502-extended-manual-owner-8ca1f1679c5447479c335985ef5e34ee/objects/1230-ZornUfsOwner26.d",
+    "bytes": 99181,
+    "sha256": "5ae61955ff8acef6be3419a1aac3125dae5eeb7a0b19db3dc825821cc4309bfd"
+  },
+  "gap_header483": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v502-extended-manual-owner-8ca1f1679c5447479c335985ef5e34ee/source/ZornLongPresentGap483.h",
+    "bytes": 1510,
+    "sha256": "d9e50d85717f8a127a7315ffc93fdfde16c7858eec68ad5859062823c0ee6b4e"
+  },
+  "gap_decoder483": {
+    "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/patches/gpu/ios26-long-present-gap483/inspect-gaps.py",
+    "bytes": 3859,
+    "sha256": "c337549516841e2c9e87ce47078d0e39d66d7e0adb90c0b76dee246538d6e860"
+  },
+  "gap_test483": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v483-long-present-gap-d9d0b0bd0380462fac828dc7fd253d5d/host-tests/gap-test.json",
+    "bytes": 1229,
+    "sha256": "7d8f6e06cfa2cb8358ec26d7c4a11589d5320500280dfda41d87d24652714571"
+  },
+  "long_dsi_decoder": {
+    "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/patches/gpu/ios26-extended-manual-scanout485/inspect-auto.py",
+    "bytes": 2322,
+    "sha256": "d91967c30bdde4e17254eb6b9415f497208e2a9bff566584252a2ce91ef9b6dd"
+  },
+  "long_dsi_test": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v485-extended-manual-scanout-ddee896bafae4ae8a018303f8bdc9304/host-tests/restore-window-test.json",
+    "bytes": 1392,
+    "sha256": "14e786f2df807840a90031d5e4f2c8f789b4bab05eb953ca414daae079c391d5"
+  },
+  "board_dependencies": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v502-extended-manual-owner-8ca1f1679c5447479c335985ef5e34ee/board-dependencies.json",
+    "bytes": 132336,
+    "sha256": "46262983b49009ff439b8bcaddc8f1a39700e2bf08b8753ef6ded4260b303690"
+  },
+  "optical_header": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v502-extended-manual-owner-8ca1f1679c5447479c335985ef5e34ee/source/ZornOpticalPresentMarkers486.h",
+    "bytes": 6844,
+    "sha256": "14434d86a64a1b5fb4f1d809b50372d6ce57e2d351c90332a0f3b5c7b1827c81"
+  },
+  "optical_test": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v501-overlay-cutover-25a85ca5b9ce4492be7f016c86bf1dd7/host-tests/optical-test.json",
+    "bytes": 1254,
+    "sha256": "0727184eb0ac5ea854cc848409cf29cbd558d5d7ee680670f7f7357f4b792ca3"
+  },
+  "optical_decoder": {
+    "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/patches/gpu/ios26-optical-paired-writes487/inspect-optical.py",
+    "bytes": 6296,
+    "sha256": "8483e8ee8ea93b9842f081f2f71ebf74c1db58ec7fc88278315fcc9cfdfd3c1d"
+  },
+  "archive_space_probe": {
+    "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/patches/gpu/ios26-optical-paired-writes487/check-archive-space.py",
+    "bytes": 1273,
+    "sha256": "e6ea2e68edc8cc512619bff195b032d88200d76286bb8a0c63f6d3dc8377cafe"
+  },
+  "optical_capture": {
+    "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/patches/gpu/ios26-optical-present-markers486/capture-optical.py",
+    "bytes": 3169,
+    "sha256": "dd33d772cfb8f4db86e4f694cce615775c92b0f9ee80798cfc317397afd65e16"
+  },
+  "direct_source_test": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v501-overlay-cutover-25a85ca5b9ce4492be7f016c86bf1dd7/host-tests/direct-source-test.json",
+    "bytes": 1227,
+    "sha256": "fc842196ed8dd41c42912a6789d8614eae92432c85169004ebf0e0964949ebd7"
+  },
+  "manual_link_test": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v493-manual-link-timing-bound-e9a10d10242d4155bf2e6b8d474159a9/host-tests/manual-link-test.json",
+    "bytes": 1225,
+    "sha256": "e865fecc53d61cdda44125492a92b10f40c0ed6736a738fd0d34198b8fa7cf6e"
+  },
+  "manual_link_decoder": {
+    "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/patches/gpu/ios26-manual-link-timing493/inspect-link.py",
+    "bytes": 2394,
+    "sha256": "e56d6bf1ad25dca68e67c094963eb712f3b555755e77e99b19e3604b85cee980"
+  },
+  "progress225_decoder": {
+    "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/scripts/inspect_ios26_gpu_progress225.py",
+    "bytes": 3722,
+    "sha256": "1d3e18d0b4a532d5cf7aecf9697dad1d6ad075f7608312bcfdcb9b6fa1f0e064"
+  },
+  "confirmed_rgb_test": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v501-overlay-cutover-25a85ca5b9ce4492be7f016c86bf1dd7/host-tests/confirmed-rgb-test.json",
+    "bytes": 928,
+    "sha256": "30589595027932b5ada3c720f5694e6277d8a105c41314cd3f8705afc9284b10"
+  },
+  "optical_equivalence": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v495-contiguous-optical-rows-26cd62915dce41bb91a30a984a95f266/host-tests/optical-equivalence.json",
+    "bytes": 1285,
+    "sha256": "5ec58a85565c7e626a843a221cb69c57cbe223476c0baea8fe31b74337383196"
+  },
+  "replaced_overlay_test": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v501-overlay-cutover-25a85ca5b9ce4492be7f016c86bf1dd7/host-tests/replaced-overlay-test.json",
+    "bytes": 941,
+    "sha256": "1019c98117db5263b77c9d4e40c6c3957875d4a1df0ff70e679dd68c2b64eefd"
+  },
+  "ordinary_probe_plan_test": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v500-post-refresh-copies-01fd5e859f9a4b6aba4c2a7648450a7a/host-tests/ordinary-probe-plan-test.json",
+    "bytes": 944,
+    "sha256": "b706f167e10978627267e5ee09ea4f876d80d67c0385ab96c037f1e6f10a4e2d"
+  },
+  "dsi_busy_test": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v498-dsi-busy-timing-4a91863c6e6241c6b1e4e9e53b4c90cb/host-tests/dsi-busy-test.json",
+    "bytes": 1484,
+    "sha256": "2fcec050e67a959c84cb23bcba59c182554938794747743b327eca3e5011733e"
+  },
+  "dsi_busy_decoder": {
+    "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/patches/gpu/ios26-dsi-busy-timing498/inspect-busy.py",
+    "bytes": 2321,
+    "sha256": "01399e2b45f6c9acad9b49f4684415c6f9e26b2b7583fabdc90bdbb40b6d498b"
+  },
+  "vendor_dsi_status": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v498-dsi-busy-timing-4a91863c6e6241c6b1e4e9e53b4c90cb/host-tests/vendor-dsi-status.json",
+    "bytes": 1009,
+    "sha256": "2380f16efadf8893243298cb86d656fd5277b3f0dad8331561c0b78703a2aed8"
+  },
+  "te_phase_test": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v499-dsi-te-phase-84caa6eb487940b8aebc3105d6d7594e/host-tests/dsi-te-test.json",
+    "bytes": 1576,
+    "sha256": "d9a198504d3a3cd57ceb6326f599bb1bc8232079f8dc8dcda1161dd961ca9210"
+  },
+  "te_phase_decoder": {
+    "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/patches/gpu/ios26-dsi-te-phase499/inspect-phase.py",
+    "bytes": 1627,
+    "sha256": "0d5f050ea743861bf10883ffb3b73f23656ee46a9d94fa3bfcfcc2c49025e87f"
+  },
+  "post_refresh_header": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v502-extended-manual-owner-8ca1f1679c5447479c335985ef5e34ee/source/ZornPostAutoRefresh479.h",
+    "bytes": 2101,
+    "sha256": "b22d7ca1b175ac50bd7c1fb6377af69bd5353acbe1560c282a43d66f6bb2c82b"
+  },
+  "post_refresh_copy_test": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v500-post-refresh-copies-01fd5e859f9a4b6aba4c2a7648450a7a/host-tests/post-refresh-copies-test.json",
+    "bytes": 1263,
+    "sha256": "7dca01b116cd798c40c0cfb3a7a18c9f575b98b69fecf85fd1c2af55d2d898e0"
+  },
+  "post_refresh_copy_decoder": {
+    "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/patches/gpu/ios26-post-refresh-copies500/inspect-copies.py",
+    "bytes": 2061,
+    "sha256": "510507331ca4680e05a2f618a089bef6e62d101724a814cc78d8d2acc392fc5f"
+  },
+  "overlay_cutover_test": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v502-extended-manual-owner-8ca1f1679c5447479c335985ef5e34ee/host-tests/overlay-cutover-test.json",
+    "bytes": 1272,
+    "sha256": "4cbe20f75d6eef592b6874017cefe292ce8c37a33461ef64ae6c1aea63b319a4"
+  },
+  "overlay_cutover_decoder": {
+    "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/patches/gpu/ios26-overlay-cutover501/inspect-cutover.py",
+    "bytes": 2600,
+    "sha256": "12a0303d3a4cd2cf039f8af0a837777405d214875920beb38e5051661aab1da4"
+  },
+  "owner_window_test": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v502-extended-manual-owner-8ca1f1679c5447479c335985ef5e34ee/host-tests/manual-owner-test.json",
+    "bytes": 2109,
+    "sha256": "a69995a3bdb86cc5abed24217438f2a6dac61278bfcc963f78be889c9f939812"
+  },
+  "owner_window_decoder": {
+    "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/patches/gpu/ios26-extended-manual-owner502/inspect.py",
+    "bytes": 3861,
+    "sha256": "ae97ee523da08bebf6e1bc130b1a3c9441eaa4ae4ec558c83a67d9ed7a27126a"
+  }
+}

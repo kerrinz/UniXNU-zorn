@@ -1,0 +1,178 @@
+--- a/MiniIOMobileFramebuffer.cpp
++++ b/MiniIOMobileFramebuffer.cpp
+@@ -850,6 +850,26 @@
+ // The borrowed session is visible only while the present worker and this
+ // callback share fLock. Sleep releases that lock; teardown reacquires it
+ // before withdrawing the session or touching either backing store.
++// One board owner and the presenter serialize all mutation with fLock.
++static struct {
++    bool active;
++    unsigned layers;
++    uint32_t data[10]; // begin/end uptime in us, four groups of two time sums
++    uint32_t published;
++} scaleTrial530;
++
++extern "C" void zorn26_scale_trial530(bool active)
++{
++    scaleTrial530.active = active;
++}
++
++extern "C" bool zorn26_scale_times530(uint32_t (&out)[10])
++{
++    if (!__atomic_load_n(&scaleTrial530.published, __ATOMIC_ACQUIRE)) return false;
++    memcpy(out, scaleTrial530.data, sizeof(out));
++    return true;
++}
++
+ static constexpr size_t ZornScaledStageBytes407 = ZornScaledStageTrace408::Capacity;
+ static TUNABLE(uint32_t, gScaledStage408, "fb_stage_scaled", 1);
+ 
+@@ -1551,6 +1571,41 @@
+ 
+ // Each input row can have its own uniform color. Blend that pair once,
+ // then fill only the destination prefix whose contributors were checked.
++static inline uint32_t
++renderSameFlatPrefix528(const uint32_t *upper, const uint32_t *lower, const uint32_t *column,
++                       const uint16_t *weights, uint32_t *out, uint32_t n)
++{
++    const uint32_t first = column[0], middle = column[n / 2];
++    const uint32_t pixel = upper[first];
++    if (lower[first] != pixel || upper[middle] != pixel || lower[middle] != pixel) return 0;
++    const uint32_t last = column[n - 1] + (weights[n - 1] != 0);
++    const uint64_t pattern = uint64_t(pixel) | (uint64_t(pixel) << 32);
++    uint32_t different = first + 1;
++    while (different <= last && last - different >= 7) {
++        uint64_t a[4], b[4];
++        __builtin_memcpy(a, upper + different, sizeof(a));
++        __builtin_memcpy(b, lower + different, sizeof(b));
++        if (((a[0] ^ pattern) | (a[1] ^ pattern) | (a[2] ^ pattern) | (a[3] ^ pattern) |
++             (b[0] ^ pattern) | (b[1] ^ pattern) | (b[2] ^ pattern) | (b[3] ^ pattern)) != 0)
++            break;
++        different += 8;
++    }
++    while (different <= last && upper[different] == pixel && lower[different] == pixel) ++different;
++    uint32_t prefix = n;
++    if (different <= last) {
++        uint32_t low = 0, high = n;
++        while (low < high) {
++            const uint32_t mid = low + (high - low) / 2;
++            const uint32_t contributor = column[mid] + (weights[mid] != 0);
++            if (contributor < different) low = mid + 1;
++            else high = mid;
++        }
++        prefix = low;
++    }
++    for (uint32_t i = 0; i < prefix; ++i) out[i] = pixel;
++    return prefix;
++}
++
+ static __attribute__((noinline)) uint32_t
+ renderSharedFlatPrefix(const uint32_t *upper, const uint32_t *lower, const uint32_t *column,
+                        const uint16_t *weights, uint32_t *out, uint32_t n, uint32_t weight)
+@@ -1657,6 +1712,7 @@
+     const int64_t *rowOffsets = nullptr;
+     uint32_t repeatRowOffset = 0;
+     bool logical = false;
++    bool sameFlatPrefix = false;
+ #endif
+ };
+ 
+@@ -1725,8 +1781,12 @@
+ #if defined(ZORN_IOS26)
+                     const uint32_t n = uint32_t(cx1 - cx0);
+                     if (!fDiff && n >= 64) {
+-                        prefix = renderSharedFlatPrefix(upper, lower, fColumn + cx0,
+-                                                        fColumnWeight + cx0, to + cx0, n, weight);
++                        if (job->sameFlatPrefix)
++                            prefix = renderSameFlatPrefix528(upper, lower, fColumn + cx0,
++                                                            fColumnWeight + cx0, to + cx0, n);
++                        else
++                            prefix = renderSharedFlatPrefix(upper, lower, fColumn + cx0,
++                                                            fColumnWeight + cx0, to + cx0, n, weight);
+                         if (prefix == n) continue;
+                         if (prefix) first = fColumn[cx0 + prefix];
+                     }
+@@ -2103,6 +2163,14 @@
+     }
+     // Both live and ordinary GOP copies share the same row scheduler.
+     if (!fDiff && fThreads > 1) {
++        const unsigned layer = scaleTrial530.layers;
++        const bool sample = scaleTrial530.active && layer < 1024 && !logical && target == fBase &&
++            filter && sx == 0 && sy == 0 && sw == 1125 && sh == 2436 &&
++            cx0 == 0 && cy0 == 0 && cx1 == 1440 && cy1 == 3200 &&
++            px0 == cx0 && py0 == cy0 && px1 == cx1 && py1 == cy1;
++        // ABBA balances a linear workload drift within each four-layer block.
++        job.sameFlatPrefix = sample && (layer % 4 == 0 || layer % 4 == 3);
++        const uint64_t begin = sample ? mach_absolute_time() : 0;
+         job.dynamicRows = true;
+         IOLockLock(fHelperLock);
+         fZornRowClaims355.reset(cy0, cy1);
+@@ -2123,6 +2191,17 @@
+             IOLockSleep(fHelperLock, &fHelpersBusy, THREAD_UNINT);
+         const unsigned joins = fZornHelperJoins355;
+         IOLockUnlock(fHelperLock);
++        if (sample) {
++            const uint64_t end = mach_absolute_time();
++            if (!layer) scaleTrial530.data[0] = uint32_t(zornDisplayUptimeUs348(begin));
++            // Each sum is bounded by the board lease (under 245 s).
++            scaleTrial530.data[2 + 2*(layer/256) + !job.sameFlatPrefix] +=
++                uint32_t(zornDisplayUptimeUs348(end - begin));
++            if (++scaleTrial530.layers == 1024) {
++                scaleTrial530.data[1] = uint32_t(zornDisplayUptimeUs348(end));
++                __atomic_store_n(&scaleTrial530.published, 1u, __ATOMIC_RELEASE);
++            }
++        }
+         if (live && live->sampleAttempt) {
+             namespace Phase = ZornScanoutPhase349;
+             ++live->phase[Phase::DynamicRowLayers];
+--- a/ZornUiSceneService269.cpp
++++ b/ZornUiSceneService269.cpp
+@@ -36,6 +36,7 @@
+ extern "C" void zorn26_sample_apps_display_smmu336(uint32_t (&)[ZornDisplaySmmu336::Words]);
+ extern "C" void zorn26_display_live_trace348(uint32_t *);
+ extern "C" void zorn26_scanout_reservation_snapshot345(uint32_t *);
++extern "C" void zorn26_scale_trial530(bool);
+ extern "C" bool zorn26_native_writer_ready527(void *);
+ extern "C" void zorn26_with_native_writer527(uint32_t *, bool (*)(void *, void *), void *);
+ extern "C" void zorn26_ordinary_writer_delay524(void *, unsigned);
+@@ -885,6 +886,7 @@
+                 [&](unsigned ms){ zorn26_ordinary_writer_delay524(writer, ms); },
+                 ordinaryCopySnapshot474, ownsFront, autoCadence508, true,
+                 [](uint64_t armed, unsigned holdMs) {
++                    zorn26_scale_trial530(true);
+                     // v454 ScreenProbeWindow: 2 s warmup, 10 s measurement, 2 s exit.
+                     // Schedule the app inside the verified native interval without
+                     // delaying ordinary swaps or extending the display lease.
+@@ -897,6 +899,7 @@
+                     __atomic_store_n(&scanoutPlanPublished401, 1u, __ATOMIC_RELEASE);
+                     screenDisplayStage449(ZornScreenDisplayPlanPublished449);
+                 });
++            zorn26_scale_trial530(false);
+             if (!safe) {
+                 out[R::Retain] = 1;
+                 port.mmio.retainControllerMappings();
+--- a/ZornUfsOwner26.cpp
++++ b/ZornUfsOwner26.cpp
+@@ -1154,6 +1154,7 @@
+ #include "ZornQseedRoundTrip.h"
+ #include "ZornQseedTrace477.h"
+ #include "ZornPostAutoRefresh479.h"
++extern "C" bool zorn26_scale_times530(uint32_t (&)[10]);
+ extern "C" bool zorn26_auto_cadence_snapshot524(uint32_t (&)[12]);
+ extern "C" bool zorn26_two_te_live_snapshot510(uint32_t (&)[8]);
+ extern "C" bool zorn26_two_te_fault_snapshot512(uint32_t (&)[10]);
+@@ -1359,6 +1360,14 @@
+         if (count > 0 && unsigned(count) < sizeof(payload))
+             size = ZornQueueAdmission397::append(line, cap, size, payload, unsigned(count));
+     }
++    uint32_t scale[10]{};
++    if (zorn26_scale_times530(scale)) {
++        constexpr char prefix[] = ",sc530=";
++        char payload[sizeof(prefix) + zorn26_base64_size(sizeof(scale))];
++        memcpy(payload, prefix, sizeof(prefix)-1);
++        zorn26_base64_encode(payload + sizeof(prefix)-1, reinterpret_cast<const uint8_t *>(scale), sizeof(scale));
++        size = ZornQueueAdmission397::append(line, cap, size, payload, sizeof(payload)-1);
++    }
+     uint32_t cutover[3]{};
+     if (zorn26_overlay_cutover501(cutover)) {
+         char payload[40];

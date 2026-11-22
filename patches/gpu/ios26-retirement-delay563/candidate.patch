@@ -1,0 +1,133 @@
+--- a/ZornGen7HostRing26.cpp
++++ b/ZornGen7HostRing26.cpp
+@@ -71,7 +71,7 @@
+ uint32_t presentationCopyFence394=0;
+ // One atomic word binds an exact observed CP fence to its observation time.
+ // A stale or missing slot never contributes a sample or authorizes a read.
+-uint64_t observedFence561[32]{};
++uint64_t observedFence561[32]{}, retiredFence563[32]{};
+ uint32_t watchFences561 = 0;
+ ZornPresentWake384::Event presentationWake384;
+ enum class PresentWait550 : unsigned { Issuer, Startup, CpuState, Submission, Fence, CpuWake, Count };
+@@ -312,6 +312,14 @@
+         const bool progressed = presentProgress.retiredFence != lastNotifiedRetirement384 ||
+                                 presentProgress.failed != lastNotifiedFailure384;
+         if (progressed) {
++            // This issuer owns the retirement ledger. Stamp the exact last fence
++            // of the batch after successful resource retirement, before unlock.
++            const uint32_t fence = presentProgress.retiredFence;
++            if (fence != lastNotifiedRetirement384 && fence && !presentProgress.failed &&
++                __atomic_load_n(&watchFences561, __ATOMIC_RELAXED)) {
++                const uint64_t stamp = (uint64_t(fence) << 32) | uint32_t(ZornGen7HostRing26::nativeNow(nullptr));
++                __atomic_store_n(&retiredFence563[fence % 32], stamp, __ATOMIC_RELAXED);
++            }
+             lastNotifiedRetirement384 = presentProgress.retiredFence;
+             lastNotifiedFailure384 = presentProgress.failed;
+         }
+@@ -2606,6 +2614,11 @@
+     const uint64_t stamp = __atomic_load_n(&observedFence561[fence % 32], __ATOMIC_RELAXED);
+     return uint32_t(stamp >> 32) == fence ? uint32_t(stamp) : 0;
+ }
++extern "C" uint32_t zorn26_retired_fence_us563(uint32_t fence)
++{
++    const uint64_t stamp = __atomic_load_n(&retiredFence563[fence % 32], __ATOMIC_RELAXED);
++    return uint32_t(stamp >> 32) == fence ? uint32_t(stamp) : 0;
++}
+ void ZornGen7HostRing26::awaitApplicationLatestFenceIrq303(uint64_t timeoutNs)
+ {
+     if(!storage_ || !normal() || !timeoutNs)return;
+--- a/MiniIOMobileFramebuffer.cpp
++++ b/MiniIOMobileFramebuffer.cpp
+@@ -904,6 +904,7 @@
+
+ // Only accessed with the ordinary writer's fLock. The board's register reader
+ // is borrowed for the native callback and withdrawn before that callback exits.
++extern "C" uint32_t zorn26_retired_fence_us563(uint32_t);
+ extern "C" void zorn26_watch_fences561(bool);
+ extern "C" uint32_t zorn26_observed_fence_us561(uint32_t);
+ namespace {
+@@ -921,6 +922,7 @@
+     } candidate{};
+     // Among changed and scan-qualified swaps with an exact fence read before
+     // cache acquisition, select the longest observed ready-to-readable delay.
++    uint32_t retirementUs = 0;
+     uint32_t matched[8]{}; // count, swap, fence, queue, CP observation, readable, copy, scan delta
+     uint32_t frame[10]{}; // count, candidate fields, next scan, observation time, RGB
+     void sample(void *fb, const uint8_t *pixels, bool after,
+@@ -979,6 +981,7 @@
+                                 matched[5] = candidate.readableUs;
+                                 matched[6] = candidate.copiedUs;
+                                 matched[7] = elapsed;
++                                retirementUs = zorn26_retired_fence_us563(candidate.fence);
+                             }
+                         }
+                         ++frame[0];
+@@ -1004,6 +1007,7 @@
+ };
+ NativeScan535 nativeScan535;
+ uint32_t publishedScan535[10]{}, publishedFrame555[10]{};
++uint32_t publishedRetirement563 = 0;
+ uint32_t publishedMatched561[8]{}, scanReady535 = 0;
+ void NativeScan535::publish() const
+ {
+@@ -1011,6 +1015,7 @@
+     // CDC readers can keep copying the first, immutable observation.
+     if (__atomic_load_n(&scanReady535, __ATOMIC_ACQUIRE)) return;
+     zorn26_watch_fences561(false);
++    publishedRetirement563 = retirementUs;
+     memcpy(publishedMatched561, matched, sizeof(matched));
+     memcpy(publishedScan535, row, sizeof(publishedScan535));
+     memcpy(publishedFrame555, frame, sizeof(frame));
+@@ -1031,6 +1036,10 @@
+     nativeScan535.read = nullptr;
+     nativeScan535.cookie = nullptr;
+     nativeScan535.publish();
++}
++extern "C" uint32_t zorn26_snapshot_retired563()
++{
++    return __atomic_load_n(&scanReady535,__ATOMIC_ACQUIRE) ? publishedRetirement563 : 0;
+ }
+ extern "C" bool zorn26_snapshot_matched561(uint32_t (&out)[8])
+ {
+--- a/ZornUfsOwner26.cpp
++++ b/ZornUfsOwner26.cpp
+@@ -1158,6 +1158,7 @@
+ #include "ZornQseedRoundTrip.h"
+ #include "ZornQseedTrace477.h"
+ #include "ZornPostAutoRefresh479.h"
++extern "C" uint32_t zorn26_snapshot_retired563();
+ extern "C" bool zorn26_snapshot_matched561(uint32_t (&)[8]);
+ extern "C" bool zorn26_snapshot_frame555(uint32_t (&)[10]);
+ extern "C" bool zorn26_snapshot_native_scan535(uint32_t (&)[10]);
+@@ -1655,13 +1656,16 @@
+             size = Queue::append(line, cap, size, payload, sizeof(payload)-1);
+         }
+     }
++    bool emittedMatched563 = false;
+     if (scan535[1]) {
+         uint32_t matched[8]{};
+         if ((completedFrames & 1u) && zorn26_snapshot_matched561(matched)) {
+             constexpr unsigned encoded = 4*((sizeof(matched)+2)/3);
+             char payload[7+encoded+1] = ",fm561=";
+             zorn26_base64_encode(payload+7, reinterpret_cast<const uint8_t *>(matched), sizeof(matched));
++            const unsigned before = size;
+             size = Queue::append(line, cap, size, payload, sizeof(payload)-1);
++            emittedMatched563 = size > before;
+         }
+         ordinaryCost549.observe(scan535[1]);
+     }
+@@ -1707,6 +1711,14 @@
+         zorn26_base64_encode(mapPayload + 7, reinterpret_cast<const uint8_t *>(ordinaryCost549.mapSamples),
+                              sizeof(ordinaryCost549.mapSamples));
+         size = Queue::append(line, cap, size, mapPayload, sizeof(mapPayload)-1);
++    }
++    // Append only to packets that actually carried the matched fence. Leave
++    // all established fields their existing priority in a nearly full packet.
++    if (emittedMatched563) {
++        char stamp[24];
++        const int n = snprintf(stamp,sizeof(stamp),",rr563=%x",zorn26_snapshot_retired563());
++        if (n > 0 && unsigned(n) < sizeof(stamp))
++            size = Queue::append(line, cap, size, stamp, unsigned(n));
+     }
+     return size;
+ }

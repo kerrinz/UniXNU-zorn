@@ -1,0 +1,83 @@
+--- a/MiniIOMobileFramebuffer.cpp
++++ b/MiniIOMobileFramebuffer.cpp
+@@ -75,8 +75,7 @@
+ #include "ZornGen7PresentWake384.h"
+ #include "ZornQueueAdmission397.h"
+ #include "ZornScaledStageTrace408.h"
+-static ZornSerialMenu297 zornSerialShot265;
+-extern "C" bool zorn26_ui_menu_capture_ready313();
++static ZornSerialShot265 zornSerialShot265;
+ extern "C" unsigned zorn26_serial_shot_packet265(char *out,unsigned cap,unsigned offset,const uint8_t (&tag)[16]){return zornSerialShot265.packet(out,cap,offset,tag);}
+ extern "C" bool zorn26_serial_shot_ready265(void){return zornSerialShot265.ready();}
+ 
+@@ -945,28 +944,17 @@
+ #if defined(ZORN_IOS26)
+ void IOMobileFramebuffer::captureSerialFrame310()
+ {
+-    // Caller holds fLock. Pixels and the completed present ledger are paired.
+-    if (fZornLiveScanout348 && fZornLiveScanout348->logical) return;
+-    if (!__atomic_load_n(&zornGopTransferUncertain339, __ATOMIC_ACQUIRE) &&
+-        zorn26_ui_menu_capture_ready313() && fZornLastShownRecord310[1] >= 64 &&
+-        fZornLastShownRecord310[9] && zornSerialShot265.pending()) {
+-        (void)zornSerialShot265.capture(reinterpret_cast<const volatile uint32_t *>(visiblePixels348()),
+-            fPanelWidth, fPanelHeight, fRowBytes, fZornCheckedExtent265, fZornLastShownRecord310);
+-    }
++    // Only the ordinary present completion calls this with the new ledger and
++    // the native GOP alias protected by the writer lock.
++    if (__atomic_load_n(&zornSerialShot265.state, __ATOMIC_ACQUIRE) != 1 ||
++        fZornLiveScanout348 || __atomic_load_n(&zornGopTransferUncertain339, __ATOMIC_ACQUIRE)) return;
++    (void)zornSerialShot265.capture(reinterpret_cast<const volatile uint32_t *>(fBase),
++        fPanelWidth, fPanelHeight, fRowBytes, fZornCheckedExtent265, fZornLastShownRecord310);
+ }
+ 
+ extern "C" void zorn26_serial_shot_request265(void)
+ {
+     (void)zornSerialShot265.request();
+-    if (!zornSerialShot265.pending() || !zorn26_ui_menu_capture_ready313() ||
+-        !preemption_enabled() || ml_at_interrupt_context() || !ml_get_interrupts_enabled() ||
+-        !__atomic_load_n(&houji26FBPublished, __ATOMIC_ACQUIRE)) return;
+-    // The one-shot factory and active presenter retain this published instance.
+-    // CDC polls without waiting on display or GPU work.
+-    auto *fb = gFramebuffer;
+-    if (!fb || !IOLockTryLock(fb->fLock)) return;
+-    fb->captureSerialFrame310();
+-    fb->unlockExternalWriter395();
+ }
+ #endif
+ 
+--- a/ZornUfsOwner26.cpp
++++ b/ZornUfsOwner26.cpp
+@@ -1552,7 +1552,7 @@
+     return size;
+ }
+ struct ZornSerialProvider265 {
+-    enum {Bytes=ZornSerialMenu297::Bytes,PacketHeader=ZornSerialMenu297::PacketHeader};
++    enum {Bytes=ZornSerialShot265::Bytes,PacketHeader=ZornSerialShot265::PacketHeader};
+     bool ready()const{return zorn26_serial_shot_ready265();}
+     unsigned packet(char *out,unsigned cap,unsigned offset,const uint8_t (&tag)[16])const{return zorn26_serial_shot_packet265(out,cap,offset,tag);}
+ };
+@@ -1569,7 +1569,14 @@
+     unsigned enabled=0;
+     const bool selected=PE_parse_boot_argn("zorn26_gpu_cdc",&enabled,sizeof(enabled)) && enabled==1;
+     const bool idle=selected && zorn_serial_idle265(cookie);
+-    if(idle)zorn26_serial_shot_request265();
++    if (idle && !zorn26_serial_shot_ready265()) {
++        uint32_t refresh[ZornPostAutoRefresh479::Words]{};
++        if (zorn26_post_refresh_snapshot479(refresh)) {
++            zorn26_serial_shot_request265();
++            if (zornSerialMux265.normal >= 30 && zornTsensTimeUS441() < 250000000)
++                return ZORN_CDC_PENDING270;
++        }
++    }
+     if (idle && zornSerialMux265.normal >= 28 && zornSerialMux265.normal < 30) {
+         namespace Display = ZornEarlyDsiTiming381;
+         uint32_t display[Display::Words]{};
+@@ -1581,7 +1588,7 @@
+             return ZORN_CDC_PENDING270;
+     }
+     const ZornSerialProvider265 actual{};
+-    return zornSerialMux265.next(cookie,line,cap,completed,zorn_gpu_progress_next201,
++    return zornSerialMux265.ZornUiSceneMux269::next(cookie,line,cap,completed,zorn_gpu_progress_next201,
+         actual,ZornUiSceneProvider269{},kZornPlatformRecordTrial,idle);
+ }
+ static void zorn_gpu_progress_cdc201(ZornUfsOwner26 *owner){

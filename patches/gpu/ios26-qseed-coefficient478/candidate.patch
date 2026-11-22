@@ -1,0 +1,33 @@
+--- a/ZornUiSceneService269.cpp
++++ b/ZornUiSceneService269.cpp
+@@ -421,4 +421,23 @@
+     return zorn26_present_snapshot245(record) ? ordinaryCopy474(record) : 0;
+ }
++
++bool buildQseedK80478(const uint32_t (&geometry)[ZornVigMediaGeometry::Words],
++                       uint64_t bytes, ZornQseedScanout::Configuration &output)
++{
++    namespace Q = ZornQseedScanout;
++    Q::Configuration plan{};
++    // build() restricts this path to both K80 VIGs with scaler version 0x3003.
++    if (!Q::build(geometry, bytes, plan)) return false;
++    for (unsigned pipe = 0; pipe != 2; ++pipe) {
++        const auto opMode = ZornDpuHandoff321::PipeOffsets[pipe] + ZornVigMediaGeometry::Qseed + 0x04;
++        auto &operation = plan.pipes[pipe][Q::PipeRegisters - 1];
++        if (operation.offset != opMode || operation.value != 0xa0034401u) return false;
++        // MiCode programs one bit from blend_cfg at bit 31. The K80 v477
++        // first-fault readback cleared that bit with all other bits intact.
++        operation.value &= ~(1u << 31);
++    }
++    output = plan;
++    return true;
++}
+ }
+ 
+@@ -623,5 +642,5 @@
+                 [&](uint32_t offset, uint32_t &value) { return p.readMdp(offset, value); }, geometry);
+             Scan::Configuration scaled{};
+-            if (!Scan::build(geometry, c.mapping->getLength(), scaled)) {
++            if (!buildQseedK80478(geometry, c.mapping->getLength(), scaled)) {
+                 qseedRoundTrip476[Q::Status] = Q::SnapshotUnavailable;
+                 __atomic_store_n(&qseedRoundTripPublished476, 1u, __ATOMIC_RELEASE);

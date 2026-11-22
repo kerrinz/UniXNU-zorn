@@ -1,0 +1,123 @@
+--- a/direct-runtime/ZornGen7DirectVm26.cpp
++++ b/direct-runtime/ZornGen7DirectVm26.cpp
+@@ -123,7 +123,7 @@
+ IOReturn ZornGen7DirectVm26::fail(ZornSmmuSparse4KStatus status)
+ {
+     poisoned_=true;result_.operation=status;result_.complete=false;
+-    for(size_t i=0;mappings_ && i<ZornGen7DirectVm26MaxObjects;++i)if(mappings_[i].memory)mappings_[i].memory->quarantine();
++    for(size_t i=0;mappings_ && i<objects_;++i)if(mappings_[i].memory)mappings_[i].memory->quarantine();
+     for(auto &r:regions_)if(r.arena) {r.tables->quarantine();r.state->poisoned=1;}
+     result_.quarantine=streams_->fault(streams_->cookie);
+     return kIOReturnIOError;
+@@ -298,7 +298,7 @@
+     return kIOReturnSuccess;
+ }
+ ZornGen7DirectVm26::Mapping *ZornGen7DirectVm26::find(uint64_t handle)
+-{if(handle && mappings_)for(size_t i=0;i<ZornGen7DirectVm26MaxObjects;++i)if(mappings_[i].handle==handle && mappings_[i].memory)return &mappings_[i];return nullptr;}
++{if(handle && mappings_)for(size_t i=0;i<objects_;++i)if(mappings_[i].handle==handle && mappings_[i].memory)return &mappings_[i];return nullptr;}
+ /* The n ranges just past the table's end (one mapping's spans, consecutive in IOVA and all in one gap) take their sorted place. */
+ void ZornGen7DirectVm26::insert(size_t n,unsigned upper)
+ {
+@@ -328,9 +328,14 @@
+     ZornSmmuSparse4KStatus status=observeCheap();if(status)return fail(status);
+     clock.lap(0,1);
+     checked=memory->holdForDevice();if(checked)return zorn_failure_return261(ZornFailureMapHold262,checked,ZornFailureBackend261,ZornFailureReference261);
+-    Mapping *record=nullptr;for(size_t i=0;i<ZornGen7DirectVm26MaxObjects;++i)if(!mappings_[i].memory){record=&mappings_[i];break;}
+-    if(!record) {memory->quarantine();return fail(ZornSmmuSparse4KStateMismatch);}
+-    *record={memory,0,iova,memory->spanCount(),0,permissions,writeback,shareability,0};++objects_;
++    // The serialized VM owner keeps the live records packed. Publish the
++    // held record before later fallible steps so fail() can quarantine it.
++    if (objects_ >= ZornGen7DirectVm26MaxObjects || mappings_[objects_].memory) {
++        memory->quarantine();
++        return fail(ZornSmmuSparse4KStateMismatch);
++    }
++    Mapping *record = &mappings_[objects_++];
++    *record={memory,0,iova,memory->spanCount(),0,permissions,writeback,shareability,0};
+     if(coherentMapping(writeback,shareability))zorn_direct_coherent_skips[0]=zorn_direct_coherent_skips[0]+1;
+     else {
+         checked=memory->publishForDevice(0,memory->bytes(),permissions&ZornSmmuSparse4KWrite,distrust_write_combined_);
+@@ -418,7 +423,12 @@
+     if(record->memory->retireAfterQuiescence()!=kIOReturnSuccess)return fail(ZornSmmuSparse4KStateMismatch);
+     clock.lap(1,5);clock.done(1,record->memory->bytes());
+     if(record->surface246)zorn_surface_drop246(record->surface246);
+-    *record={};--objects_;result_.complete=true;return kIOReturnSuccess;
++    // Handles identify records, and all Mapping pointers are call-local.
++    // Move the last record only after unmap, TLBSYNC and reference return.
++    Mapping &last = mappings_[--objects_];
++    if (record != &last) *record = last;
++    last = {};
++    result_.complete=true;return kIOReturnSuccess;
+ }
+ IOReturn ZornGen7DirectVm26::describe(uint64_t handle,uint64_t *iova,size_t *bytes,
+     unsigned *permissions) const
+@@ -426,7 +436,7 @@
+     if(!iova || !bytes || !permissions)return kIOReturnBadArgument;
+     *iova=0;*bytes=0;*permissions=0;
+     if(!attached_ || poisoned_)return kIOReturnNotReady;
+-    for(size_t m=0;mappings_ && m<ZornGen7DirectVm26MaxObjects;++m)if(mappings_[m].handle==handle && mappings_[m].memory) {
++    for(size_t m=0;mappings_ && m<objects_;++m)if(mappings_[m].handle==handle && mappings_[m].memory) {
+         const Mapping &mapping=mappings_[m];
+         *iova=mapping.iova;*bytes=mapping.memory->bytes();*permissions=mapping.permissions;
+         return mapping.mapped_spans==mapping.spans?kIOReturnSuccess:kIOReturnNotReady;
+@@ -449,7 +459,7 @@
+ IOReturn ZornGen7DirectVm26::publishMapped()
+ {
+     if(!attached_ || poisoned_)return kIOReturnNotReady;
+-    for(size_t i=0;i<ZornGen7DirectVm26MaxObjects;++i) {
++    for(size_t i=0;i<objects_;++i) {
+         const Mapping &m=mappings_[i];
+         if(!m.memory)continue;
+         if(coherentMapping(m.writeback,m.shareability)) {zorn_direct_coherent_skips[2]=zorn_direct_coherent_skips[2]+1;continue;}
+@@ -460,7 +470,7 @@
+ IOReturn ZornGen7DirectVm26::acquireImported()
+ {
+     if(!attached_ || poisoned_)return kIOReturnNotReady;
+-    for(size_t i=0;i<ZornGen7DirectVm26MaxObjects;++i) {
++    for(size_t i=0;i<objects_;++i) {
+         const Mapping &m=mappings_[i];
+         if(!m.memory || !m.memory->imported() || !(m.permissions&ZornSmmuSparse4KWrite))continue;
+         if(coherentMapping(m.writeback,m.shareability)) {zorn_direct_coherent_skips[3]=zorn_direct_coherent_skips[3]+1;continue;}
+@@ -475,7 +485,7 @@
+     *cached=*dram=~0u;
+     if(!attached_ || poisoned_)return kIOReturnNotReady;
+     if(iova&3)return kIOReturnBadArgument;
+-    for(size_t i=0;i<ZornGen7DirectVm26MaxObjects;++i) {
++    for(size_t i=0;i<objects_;++i) {
+         const Mapping &m=mappings_[i];
+         if(!m.memory || iova<m.iova || iova-m.iova>=m.memory->bytes())continue;
+         const size_t offset=(size_t)(iova-m.iova);
+@@ -498,7 +508,7 @@
+ {
+     if(!reset)return kIOReturnBadArgument;
+     if(!attached_ || poisoned_)return kIOReturnNotReady;
+-    for(size_t i=0;i<ZornGen7DirectVm26MaxObjects;++i) {
++    for(size_t i=0;i<objects_;++i) {
+         const Mapping &m=mappings_[i];
+         if(!m.memory)continue;
+         const IOReturn status=m.memory->reassertWriteCombined(reset);
+@@ -512,7 +522,7 @@
+     if(!attached_ || poisoned_)return kIOReturnNotReady;
+     if(!zorn_direct_line_audit)return kIOReturnUnsupported;
+     if(!bytes || iova>UINT64_MAX-bytes)return kIOReturnBadArgument;
+-    for(size_t i=0;i<ZornGen7DirectVm26MaxObjects;++i) {
++    for(size_t i=0;i<objects_;++i) {
+         const Mapping &m=mappings_[i];
+         if(!m.memory || iova<m.iova || iova-m.iova>=m.memory->bytes())continue;
+         if(!m.memory->writeCombined())return kIOReturnSuccess;   /* maintained before every submission anyway */
+@@ -541,7 +551,7 @@
+ {
+     if(!out || !attached_ || poisoned_)return kIOReturnBadArgument;
+     for(size_t k=0;k<count;++k)out[k]=0;
+-    for(size_t i=0;i<ZornGen7DirectVm26MaxObjects;++i) {
++    for(size_t i=0;i<objects_;++i) {
+         const Mapping &m=mappings_[i];
+         if(!m.memory || !m.memory->mapping() || iova<m.iova || iova-m.iova>=m.memory->bytes())continue;
+         const size_t offset=(size_t)(iova-m.iova);
+@@ -611,6 +621,6 @@
+ void ZornGen7DirectVm26::noteSurfaceCompletion246(uint32_t fence)
+ {
+     if(!fence || !attached_ || poisoned_)return;
+-    for(size_t i=0;mappings_ && i<ZornGen7DirectVm26MaxObjects;++i){const auto &m=mappings_[i];
++    for(size_t i=0;mappings_ && i<objects_;++i){const auto &m=mappings_[i];
+         if(m.surface246 && m.memory && (m.permissions&ZornSmmuSparse4KWrite))zorn_surface_completed246(m.surface246,fence);}
+ }

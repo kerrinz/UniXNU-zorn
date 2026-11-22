@@ -1,0 +1,84 @@
+--- a/ZornDpuAutoRefreshTransfer340.h
++++ b/ZornDpuAutoRefreshTransfer340.h
+@@ -48,7 +48,7 @@
+ enum Refusal : uint32_t {
+     CtlBusy = 1, AutoBusy = 2, TearOwned = 4, DsiOwnedOrError = 8,
+     ArmLease = 16, ArmAck = 32, ArmRead = 64, ArmDirty = 128, ArmDeadline = 256,
+-    ArmTearAdvanced = 512, ArmSamplingGap = 1024, ArmLatePhase = 2048,
++    ArmTearAdvanced = 512, ArmSamplingGap = 1024, ArmLatePhase = 2048, ArmEpochChanged = 4096,
+ };
+ // Bits are interpreted in the context of the result. WrongTopology uses
+ // these bits; ExistingActivity and ArmFailed retain their refusal masks.
+@@ -169,8 +169,8 @@
+     const bool live = liveMode(mode);
+     if (mode != Mode::Inherited && (!live || !target)) return;
+     const uint32_t deadlineUs = live ? LiveDeadlineUs : DeadlineUs;
+-    const bool quickCompletion = completionDelay &&
+-        (mode == Mode::LiveOneTe || (mode == Mode::Live && armWindow && armWindow->safeLines));
++    const bool qualifiedTwoTe = mode == Mode::Live && armWindow && armWindow->safeLines;
++    const bool quickCompletion = completionDelay && (mode == Mode::LiveOneTe || qualifiedTwoTe);
+     uint32_t maxPolls = live ? LiveDeadlineUs / 1000 : MaxPolls;
+     out[Status] = LeaseUnavailable;
+     if (!port.lease()) return;
+@@ -339,19 +339,26 @@
+     }
+     if (live) {
+         uint32_t tear = 0, dsi = 0, latestFlush = 0, tearAfter = 0;
+-        if (!port.readTear(TearStatus, tear) || !port.readDsi(Cmd::DsiInterrupt, dsi) ||
++        // A completed autonomous scan before this qualified arm cannot
++        // count toward the transfer we're about to program. Capture the
++        // new baseline inside the epoch guarded by tearBefore/tearAfter.
++        if ((qualifiedTwoTe && !port.readIntf(Cmd::InterfaceFrames, out[InitialInterfaceFrame])) ||
++            !port.readTear(TearStatus, tear) || !port.readDsi(Cmd::DsiInterrupt, dsi) ||
+             !port.readMdp(Cmd::CtlFlush, latestFlush) || !port.readIntf(TearReadCounter, tearAfter)) {
+             if (timing) timing->guard = ArmRead;
+             return;
+         }
++        if ((tear & TearDoneMask) || (dsi & (Cmd::DsiDone | Cmd::DsiError)) ||
++            (dsi & Cmd::DsiEnableMask) != initialDsiEnables || latestFlush) {
++            if (timing) timing->guard = ArmTearAdvanced;
++            return;
++        }
++        if ((tearAfter >> 16) != (tearBefore >> 16)) {
++            if (timing) timing->guard = qualifiedTwoTe ? ArmEpochChanged : ArmTearAdvanced;
++            return;
++        }
+         if (armWindow && !armWindow->permits(tearAfter)) {
+             if (timing) timing->guard = ArmLatePhase;
+-            return;
+-        }
+-        if ((tearAfter >> 16) != (tearBefore >> 16) ||
+-            (tear & TearDoneMask) || (dsi & (Cmd::DsiDone | Cmd::DsiError)) ||
+-            (dsi & Cmd::DsiEnableMask) != initialDsiEnables || latestFlush) {
+-            if (timing) timing->guard = ArmTearAdvanced;
+             return;
+         }
+     }
+@@ -460,7 +467,7 @@
+                 lost(AutoStatusUnreadable);
+                 return;
+             }
+-            if (waitingForIdle && !port.readDsi(DsiStatus, dsiStatus)) {
++            if (qualifiedTwoTe && !port.readDsi(DsiStatus, dsiStatus)) {
+                 lost(SampleFailed);
+                 return;
+             }
+--- a/ZornScanoutLive348.h
++++ b/ZornScanoutLive348.h
+@@ -32,10 +32,13 @@
+                  notice, noticeContext, completionDelay, armWindow);
+     };
+     arm();
+-    // A late phase leaves the new pixels in an invisible buffer and has
+-    // not attempted a source/FLUSH store. Recheck once without redrawing.
++    // A rejected arm leaves the prepared target invisible. A qualified
++    // two-TE arm that raced another tear can try once more under the same
++    // deadline, just as when the sampled phase was already too late.
++    const bool phaseRetry = times.guard == Dpu::ArmLatePhase ||
++        (mode == Dpu::Mode::Live && times.guard == Dpu::ArmEpochChanged);
+     if (armWindow && report[Dpu::Status] == Dpu::ArmFailed && !report[Dpu::Sequence] &&
+-        !report[Dpu::Retain] && times.guard == Dpu::ArmLatePhase &&
++        !report[Dpu::Retain] && phaseRetry &&
+         Dpu::waitForTearArmWindow(port, *armWindow, deadline)) {
+         for (auto &word : report) word = 0;
+         arm();

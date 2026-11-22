@@ -1,0 +1,15 @@
+--- a/MiniIOMobileFramebuffer.cpp
++++ b/MiniIOMobileFramebuffer.cpp
+@@ -2850,7 +2850,11 @@
+     }
+     ZornStagedLayer420 stagedSources[SWAP_LAYERS]{};
+     bool stagedFrame = false;
+-    if (fZornScaledStage407 && gpuReadLease && (!fRecBase || fRecDone) &&
++    // For the logical target QSEED does the final scale. Read the source
++    // under the existing GPU lease and avoid the extra CPU snapshot copy.
++    // The logical draw helpers finish before the common lease release and
++    // DSI programming. The physical-size software path still uses scratch.
++    if (!logical && fZornScaledStage407 && gpuReadLease && (!fRecBase || fRecDone) &&
+         (fPanelWidth != fWidth || fPanelHeight != fHeight)) {
+         const uint64_t began = live ? mach_absolute_time() : 0;
+         const size_t bytes = zorn26StageScaledLayers420(fZornScaledStage407, ZornScaledStageBytes407,

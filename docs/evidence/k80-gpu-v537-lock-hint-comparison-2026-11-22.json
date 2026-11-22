@@ -1,0 +1,920 @@
+{
+  "decoder": {
+    "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/patches/gpu/ios26-single-fence-preflight536/compare-lock-hint.py",
+    "bytes": 2073,
+    "sha256": "00d6144e5176202ac609ad71ddf1d0ac1a87ba0df93db0dadb0926c22f917a2a"
+  },
+  "inputs": [
+    {
+      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/docs/evidence/k80-gpu-v535-native-rgb-scan-device-2026-11-22.json",
+      "bytes": 17916,
+      "sha256": "7b472249460cabb0ff475065f978a2708a0caa3540b31e7c464a1f0453192ec0"
+    },
+    {
+      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/docs/evidence/k80-gpu-v537-native-table-index-device-2026-11-22.json",
+      "bytes": 17935,
+      "sha256": "cedaa25e7dba37837f8e0013aee680cf77a8ac4d3f05f00c9015157ad2de639c"
+    }
+  ],
+  "runs": [
+    {
+      "boot_tag": "a98ec20433fe42b0af3041fbc97edade",
+      "video_sha256": "76e7ca3ea11189cbf1a18e209b86dd8ab17ef4e1cba2ce16c54b5c7ab3ffac6f",
+      "windows": {
+        "30": {
+          "pts": [
+            30,
+            50
+          ],
+          "frames": 599,
+          "indicator_range": [
+            252,
+            255
+          ],
+          "levels": {
+            "8": {
+              "rise": {
+                "per_fade": [
+                  8,
+                  8,
+                  9,
+                  9
+                ],
+                "median": 8.5
+              },
+              "fall": {
+                "per_fade": [
+                  6,
+                  5,
+                  6
+                ],
+                "median": 6
+              }
+            },
+            "16": {
+              "rise": {
+                "per_fade": [
+                  7,
+                  6,
+                  6,
+                  6
+                ],
+                "median": 6.0
+              },
+              "fall": {
+                "per_fade": [
+                  5,
+                  5,
+                  5
+                ],
+                "median": 5
+              }
+            },
+            "32": {
+              "rise": {
+                "per_fade": [
+                  4,
+                  4,
+                  5,
+                  4
+                ],
+                "median": 4.0
+              },
+              "fall": {
+                "per_fade": [
+                  4,
+                  4,
+                  4
+                ],
+                "median": 4
+              }
+            }
+          }
+        },
+        "60": {
+          "pts": [
+            60,
+            80
+          ],
+          "frames": 599,
+          "indicator_range": [
+            249,
+            255
+          ],
+          "levels": {
+            "8": {
+              "rise": {
+                "per_fade": [
+                  9,
+                  9,
+                  9,
+                  9
+                ],
+                "median": 9.0
+              },
+              "fall": {
+                "per_fade": [
+                  5,
+                  5,
+                  5
+                ],
+                "median": 5
+              }
+            },
+            "16": {
+              "rise": {
+                "per_fade": [
+                  6,
+                  7,
+                  7,
+                  6
+                ],
+                "median": 6.5
+              },
+              "fall": {
+                "per_fade": [
+                  5,
+                  5,
+                  5
+                ],
+                "median": 5
+              }
+            },
+            "32": {
+              "rise": {
+                "per_fade": [
+                  4,
+                  4,
+                  4,
+                  4
+                ],
+                "median": 4.0
+              },
+              "fall": {
+                "per_fade": [
+                  4,
+                  4,
+                  4
+                ],
+                "median": 4
+              }
+            }
+          }
+        },
+        "90": {
+          "pts": [
+            90,
+            110
+          ],
+          "frames": 600,
+          "indicator_range": [
+            250,
+            255
+          ],
+          "levels": {
+            "8": {
+              "rise": {
+                "per_fade": [
+                  10,
+                  11,
+                  11,
+                  8
+                ],
+                "median": 10.5
+              },
+              "fall": {
+                "per_fade": [
+                  5,
+                  5,
+                  6
+                ],
+                "median": 5
+              }
+            },
+            "16": {
+              "rise": {
+                "per_fade": [
+                  5,
+                  6,
+                  7,
+                  6
+                ],
+                "median": 6.0
+              },
+              "fall": {
+                "per_fade": [
+                  5,
+                  5,
+                  5
+                ],
+                "median": 5
+              }
+            },
+            "32": {
+              "rise": {
+                "per_fade": [
+                  4,
+                  4,
+                  3,
+                  4
+                ],
+                "median": 4.0
+              },
+              "fall": {
+                "per_fade": [
+                  4,
+                  4,
+                  4
+                ],
+                "median": 4
+              }
+            }
+          }
+        },
+        "120": {
+          "pts": [
+            120,
+            140
+          ],
+          "frames": 600,
+          "indicator_range": [
+            248,
+            255
+          ],
+          "levels": {
+            "8": {
+              "rise": {
+                "per_fade": [
+                  9,
+                  9,
+                  9,
+                  10
+                ],
+                "median": 9.0
+              },
+              "fall": {
+                "per_fade": [
+                  5,
+                  6,
+                  6
+                ],
+                "median": 6
+              }
+            },
+            "16": {
+              "rise": {
+                "per_fade": [
+                  6,
+                  7,
+                  5,
+                  6
+                ],
+                "median": 6.0
+              },
+              "fall": {
+                "per_fade": [
+                  4,
+                  5,
+                  4
+                ],
+                "median": 4
+              }
+            },
+            "32": {
+              "rise": {
+                "per_fade": [
+                  4,
+                  4,
+                  4,
+                  4
+                ],
+                "median": 4.0
+              },
+              "fall": {
+                "per_fade": [
+                  3,
+                  4,
+                  4
+                ],
+                "median": 4
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "boot_tag": "3b11f69154cb40ceb8e82211b608423a",
+      "video_sha256": "d15e157a542c993bd12c7ddaaff8e52533f6bd3385845ca23c4f880663214dfe",
+      "windows": {
+        "30": {
+          "unusable": "Home indicator reference is absent or unstable"
+        },
+        "60": {
+          "unusable": "Home indicator reference is absent or unstable"
+        },
+        "90": {
+          "unusable": "Home indicator reference is absent or unstable"
+        },
+        "120": {
+          "unusable": "Home indicator reference is absent or unstable"
+        }
+      }
+    }
+  ],
+  "scope": "Observed luminance steps in four matched 20-second lock-hint windows; no physical frame identity.",
+  "tracked_control": {
+    "decoder": {
+      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/patches/gpu/ios26-table-page-index537/track-lock-hint.py",
+      "bytes": 3129,
+      "sha256": "94edf174312c8a9af80842aa1b1b220e8c9cc9460c1dcbed77b1c544ec737a54"
+    },
+    "runs": [
+      {
+        "boot_tag": "a98ec20433fe42b0af3041fbc97edade",
+        "video_sha256": "76e7ca3ea11189cbf1a18e209b86dd8ab17ef4e1cba2ce16c54b5c7ab3ffac6f",
+        "windows": {
+          "30": {
+            "pts": [
+              30,
+              50
+            ],
+            "frames": 599,
+            "indicator_range": [
+              253,
+              255
+            ],
+            "levels": {
+              "8": {
+                "rise": {
+                  "per_fade": [
+                    9,
+                    12,
+                    11,
+                    12
+                  ],
+                  "median": 11.5
+                },
+                "fall": {
+                  "per_fade": [
+                    5,
+                    5,
+                    5
+                  ],
+                  "median": 5
+                }
+              },
+              "16": {
+                "rise": {
+                  "per_fade": [
+                    7,
+                    8,
+                    7,
+                    8
+                  ],
+                  "median": 7.5
+                },
+                "fall": {
+                  "per_fade": [
+                    4,
+                    5,
+                    5
+                  ],
+                  "median": 5
+                }
+              },
+              "32": {
+                "rise": {
+                  "per_fade": [
+                    4,
+                    4,
+                    4,
+                    4
+                  ],
+                  "median": 4.0
+                },
+                "fall": {
+                  "per_fade": [
+                    3,
+                    3,
+                    4
+                  ],
+                  "median": 3
+                }
+              }
+            }
+          },
+          "60": {
+            "pts": [
+              60,
+              80
+            ],
+            "frames": 599,
+            "indicator_range": [
+              250,
+              255
+            ],
+            "levels": {
+              "8": {
+                "rise": {
+                  "per_fade": [
+                    12,
+                    11,
+                    12,
+                    11
+                  ],
+                  "median": 11.5
+                },
+                "fall": {
+                  "per_fade": [
+                    5,
+                    5,
+                    5
+                  ],
+                  "median": 5
+                }
+              },
+              "16": {
+                "rise": {
+                  "per_fade": [
+                    7,
+                    7,
+                    8,
+                    6
+                  ],
+                  "median": 7.0
+                },
+                "fall": {
+                  "per_fade": [
+                    5,
+                    5,
+                    5
+                  ],
+                  "median": 5
+                }
+              },
+              "32": {
+                "rise": {
+                  "per_fade": [
+                    4,
+                    4,
+                    5,
+                    4
+                  ],
+                  "median": 4.0
+                },
+                "fall": {
+                  "per_fade": [
+                    4,
+                    3,
+                    4
+                  ],
+                  "median": 4
+                }
+              }
+            }
+          },
+          "90": {
+            "pts": [
+              90,
+              110
+            ],
+            "frames": 600,
+            "indicator_range": [
+              252,
+              255
+            ],
+            "levels": {
+              "8": {
+                "rise": {
+                  "per_fade": [
+                    12,
+                    11,
+                    12,
+                    11
+                  ],
+                  "median": 11.5
+                },
+                "fall": {
+                  "per_fade": [
+                    5,
+                    6,
+                    5
+                  ],
+                  "median": 5
+                }
+              },
+              "16": {
+                "rise": {
+                  "per_fade": [
+                    8,
+                    7,
+                    8,
+                    8
+                  ],
+                  "median": 8.0
+                },
+                "fall": {
+                  "per_fade": [
+                    4,
+                    5,
+                    4
+                  ],
+                  "median": 4
+                }
+              },
+              "32": {
+                "rise": {
+                  "per_fade": [
+                    5,
+                    4,
+                    5,
+                    4
+                  ],
+                  "median": 4.5
+                },
+                "fall": {
+                  "per_fade": [
+                    4,
+                    4,
+                    3
+                  ],
+                  "median": 4
+                }
+              }
+            }
+          },
+          "120": {
+            "pts": [
+              120,
+              140
+            ],
+            "frames": 600,
+            "indicator_range": [
+              252,
+              255
+            ],
+            "levels": {
+              "8": {
+                "rise": {
+                  "per_fade": [
+                    11,
+                    12,
+                    12,
+                    13
+                  ],
+                  "median": 12.0
+                },
+                "fall": {
+                  "per_fade": [
+                    6,
+                    5,
+                    6
+                  ],
+                  "median": 6
+                }
+              },
+              "16": {
+                "rise": {
+                  "per_fade": [
+                    6,
+                    7,
+                    8,
+                    7
+                  ],
+                  "median": 7.0
+                },
+                "fall": {
+                  "per_fade": [
+                    4,
+                    4,
+                    5
+                  ],
+                  "median": 4
+                }
+              },
+              "32": {
+                "rise": {
+                  "per_fade": [
+                    4,
+                    4,
+                    4,
+                    4
+                  ],
+                  "median": 4.0
+                },
+                "fall": {
+                  "per_fade": [
+                    4,
+                    3,
+                    4
+                  ],
+                  "median": 4
+                }
+              }
+            }
+          }
+        }
+      },
+      {
+        "boot_tag": "3b11f69154cb40ceb8e82211b608423a",
+        "video_sha256": "d15e157a542c993bd12c7ddaaff8e52533f6bd3385845ca23c4f880663214dfe",
+        "windows": {
+          "30": {
+            "pts": [
+              30,
+              50
+            ],
+            "frames": 599,
+            "indicator_range": [
+              253,
+              255
+            ],
+            "levels": {
+              "8": {
+                "rise": {
+                  "per_fade": [
+                    10,
+                    10,
+                    12,
+                    12
+                  ],
+                  "median": 11.0
+                },
+                "fall": {
+                  "per_fade": [
+                    5,
+                    6,
+                    6,
+                    5
+                  ],
+                  "median": 5.5
+                }
+              },
+              "16": {
+                "rise": {
+                  "per_fade": [
+                    7,
+                    7,
+                    7,
+                    8
+                  ],
+                  "median": 7.0
+                },
+                "fall": {
+                  "per_fade": [
+                    5,
+                    5,
+                    6,
+                    5
+                  ],
+                  "median": 5.0
+                }
+              },
+              "32": {
+                "rise": {
+                  "per_fade": [
+                    4,
+                    4,
+                    4,
+                    5
+                  ],
+                  "median": 4.0
+                },
+                "fall": {
+                  "per_fade": [
+                    3,
+                    3,
+                    4,
+                    4
+                  ],
+                  "median": 3.5
+                }
+              }
+            }
+          },
+          "60": {
+            "pts": [
+              60,
+              80
+            ],
+            "frames": 599,
+            "indicator_range": [
+              253,
+              255
+            ],
+            "levels": {
+              "8": {
+                "rise": {
+                  "per_fade": [
+                    10,
+                    10,
+                    10,
+                    12
+                  ],
+                  "median": 10.0
+                },
+                "fall": {
+                  "per_fade": [
+                    4,
+                    4,
+                    5,
+                    6
+                  ],
+                  "median": 4.5
+                }
+              },
+              "16": {
+                "rise": {
+                  "per_fade": [
+                    8,
+                    7,
+                    7,
+                    7
+                  ],
+                  "median": 7.0
+                },
+                "fall": {
+                  "per_fade": [
+                    4,
+                    4,
+                    5,
+                    5
+                  ],
+                  "median": 4.5
+                }
+              },
+              "32": {
+                "rise": {
+                  "per_fade": [
+                    4,
+                    4,
+                    4,
+                    4
+                  ],
+                  "median": 4.0
+                },
+                "fall": {
+                  "per_fade": [
+                    2,
+                    4,
+                    4,
+                    5
+                  ],
+                  "median": 4.0
+                }
+              }
+            }
+          },
+          "90": {
+            "pts": [
+              90,
+              110
+            ],
+            "frames": 600,
+            "indicator_range": [
+              253,
+              255
+            ],
+            "levels": {
+              "8": {
+                "rise": {
+                  "per_fade": [
+                    12,
+                    11,
+                    12,
+                    12
+                  ],
+                  "median": 12.0
+                },
+                "fall": {
+                  "per_fade": [
+                    5,
+                    6,
+                    6,
+                    6
+                  ],
+                  "median": 6.0
+                }
+              },
+              "16": {
+                "rise": {
+                  "per_fade": [
+                    9,
+                    7,
+                    7,
+                    7
+                  ],
+                  "median": 7.0
+                },
+                "fall": {
+                  "per_fade": [
+                    4,
+                    5,
+                    5,
+                    5
+                  ],
+                  "median": 5.0
+                }
+              },
+              "32": {
+                "rise": {
+                  "per_fade": [
+                    5,
+                    4,
+                    4,
+                    5
+                  ],
+                  "median": 4.5
+                },
+                "fall": {
+                  "per_fade": [
+                    4,
+                    4,
+                    4,
+                    4
+                  ],
+                  "median": 4.0
+                }
+              }
+            }
+          },
+          "120": {
+            "pts": [
+              120,
+              140
+            ],
+            "frames": 600,
+            "indicator_range": [
+              253,
+              255
+            ],
+            "levels": {
+              "8": {
+                "rise": {
+                  "per_fade": [
+                    10,
+                    11,
+                    11,
+                    10
+                  ],
+                  "median": 10.5
+                },
+                "fall": {
+                  "per_fade": [
+                    6,
+                    5,
+                    6,
+                    6
+                  ],
+                  "median": 6.0
+                }
+              },
+              "16": {
+                "rise": {
+                  "per_fade": [
+                    6,
+                    7,
+                    8,
+                    7
+                  ],
+                  "median": 7.0
+                },
+                "fall": {
+                  "per_fade": [
+                    6,
+                    4,
+                    4,
+                    4
+                  ],
+                  "median": 4.0
+                }
+              },
+              "32": {
+                "rise": {
+                  "per_fade": [
+                    4,
+                    5,
+                    5,
+                    5
+                  ],
+                  "median": 5.0
+                },
+                "fall": {
+                  "per_fade": [
+                    4,
+                    3,
+                    3,
+                    4
+                  ],
+                  "median": 3.5
+                }
+              }
+            }
+          }
+        }
+      }
+    ],
+    "scope": "Same per-frame home-bar position criteria for both cameras. Only windows with continuous control accepted."
+  }
+}

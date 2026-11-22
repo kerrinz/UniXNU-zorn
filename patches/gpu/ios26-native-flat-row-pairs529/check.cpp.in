@@ -1,0 +1,46 @@
+#include <algorithm>
+#include <cassert>
+#include <chrono>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <string>
+#include <vector>
+#include <random>
+/* NATIVE HELPERS */
+int main(int argc,char **argv){
+    const bool timed=argc==2 && std::string(argv[1])=="timed";
+    std::mt19937 rng(529);
+    using Clock=std::chrono::steady_clock;
+    for(unsigned scene=0;scene<4;++scene){
+        long long oldNs=0,newNs=0;
+        for(unsigned k=0;k<64;++k){
+            unsigned width=timed?1125:2+rng()%200, n=timed?1440:1+rng()%260;
+            unsigned offset=k%2, weight=1+rng()%255;
+            std::vector<uint32_t> t(width+1,rng()), b(width+1,scene==0?t[0]:rng());
+            auto *top=t.data()+offset,*bottom=b.data()+offset;
+            unsigned edge=scene<=1?width:scene==2?width*3/4:0;
+            for(unsigned x=edge;x<width;++x){top[x]=rng();bottom[x]=rng();}
+            std::vector<uint32_t> a(n+2,42),z=a,expected=a,col(n),mix(width);
+            std::vector<uint16_t>w(n);
+            for(unsigned x=0;x<n;++x){
+                uint32_t pos=(uint64_t(x)*(width-1)*256)/(n>1?n-1:1);
+                auto c=col[x]=pos/256;auto h=w[x]=pos%256;
+                auto v=original::blend(top[c],bottom[c],weight);
+                expected[offset+x]=h?original::blend(v,original::blend(top[c+1],bottom[c+1],weight),h):v;
+            }
+            auto run=[&](auto render,auto &out){
+                auto begin=Clock::now();
+                for(unsigned i=0;i<(timed?400:1);++i){
+                    render(top,bottom,width,weight,col.data(),w.data(),out.data()+offset,n,mix.data());
+                    asm volatile("" ::: "memory");
+                }
+                assert(out==expected);
+                return std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now()-begin).count();
+            };
+            if(k%2){newNs+=run(updated::render,z);oldNs+=run(original::render,a);}
+            else {oldNs+=run(original::render,a);newNs+=run(updated::render,z);}
+        }
+        if(timed) std::printf("scene %u baseline_ns %lld candidate_ns %lld\n",scene,oldNs,newNs);
+    }
+}

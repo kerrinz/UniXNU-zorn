@@ -1,0 +1,91 @@
+diff --git a/ScreenProbe.mm b/ScreenProbe.mm
+--- a/ScreenProbe.mm
++++ b/ScreenProbe.mm
+@@ -3,6 +3,7 @@
+ #import <UIKit/UIKit.h>
+ #include <atomic>
+ #include <cerrno>
++#include <cmath>
+ #include <sys/sysctl.h>
+ #include "ZornScreenProbeSync401.h"
+ #include <cstdio>
+@@ -20,10 +21,16 @@
+ uint64_t uptimeUs(CFTimeInterval uptime)
+ {return uint64_t(uptime * 1000000);}
+ 
++struct FrameTiming {
++    uint64_t submittedUs = 0;
++    std::atomic<uint64_t> completedUs{0}, presentedUs{0};
++};
++
+ struct FrameLedger {
+     dispatch_semaphore_t slots = dispatch_semaphore_create(2);
+-    std::atomic<unsigned> complete{0}, presented{0}, failed{0};
++    std::atomic<unsigned> failed{0};
+     std::atomic<bool> endPresented{false};
++    FrameTiming frames[ScreenProbe::MaxFrame];
+ };
+ }
+ 
+@@ -170,8 +177,19 @@
+     // Snapshot asynchronous completion without holding the app or blocking the run loop.
+     const uint32_t runTag = _runTag;
+     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{
++        unsigned completed = 0, presented = 0;
++        for (unsigned i = 0; i < submitted; ++i) {
++            const auto &frame = ledger->frames[i];
++            const auto completeUs = frame.completedUs.load();
++            const auto presentUs = frame.presentedUs.load();
++            completed += completeUs != 0;
++            presented += presentUs != 0;
++            fprintf(stderr, "ScreenProbeFrame build=%s run=%08x id=%u submit_us=%llu complete_us=%llu present_us=%llu\n",
++                    SCREEN_PROBE_BUILD_ID, runTag, i + 1, (unsigned long long)frame.submittedUs,
++                    (unsigned long long)completeUs, (unsigned long long)presentUs);
++        }
+         fprintf(stderr, "ScreenProbe drain build=%s run=%08x submitted=%u completed=%u presented=%u failed=%u\n",
+-                SCREEN_PROBE_BUILD_ID, runTag, submitted, ledger->complete.load(), ledger->presented.load(), ledger->failed.load());
++                SCREEN_PROBE_BUILD_ID, runTag, submitted, completed, presented, ledger->failed.load());
+     });
+ }
+ 
+@@ -221,7 +239,9 @@
+     [encoder endEncoding];
+     if (measured) {
+         [drawable addPresentedHandler:^(id<MTLDrawable> shown) {
+-            if (shown.presentedTime > 0) ++ledger->presented;
++            const auto when = shown.presentedTime;
++            if (std::isfinite(when) && when > 0 && when <= CACurrentMediaTime())
++                ledger->frames[frame - 1].presentedUs.store(uptimeUs(when));
+         }];
+     } else if (phase == Phase::SubmitEnd) {
+         const auto startedAt = _startedAt;
+@@ -236,13 +256,15 @@
+     [command addCompletedHandler:^(id<MTLCommandBuffer> done) {
+         if (!__atomic_exchange_n(&completionOwnsSlot, false, __ATOMIC_ACQ_REL)) return;
+         if (done.status != MTLCommandBufferStatusCompleted) ++ledger->failed;
+-        else if (measured) ++ledger->complete;
++        else if (measured) ledger->frames[frame - 1].completedUs.store(uptimeUs(CACurrentMediaTime()));
+         dispatch_semaphore_signal(ledger->slots);
+     }];
+-    if (!_window.mayCommit(phase, CACurrentMediaTime() - _startedAt)) {
++    const auto commitTime = CACurrentMediaTime();
++    if (!_window.mayCommit(phase, commitTime - _startedAt)) {
+         dispatch_semaphore_signal(ledger->slots);
+         return SubmitResult::Deadline;
+     }
++    if (measured) ledger->frames[frame - 1].submittedUs = uptimeUs(commitTime);
+     [command presentDrawable:drawable];
+     __atomic_store_n(&completionOwnsSlot, true, __ATOMIC_RELEASE);
+     [command commit];
+diff --git a/build.py b/build.py
+--- a/build.py
++++ b/build.py
+@@ -29,7 +29,7 @@
+         'CFBundleIdentifier': 'org.unixnu.screen-probe',
+         'CFBundlePackageType': 'APPL',
+         'CFBundleShortVersionString': '1.2',
+-        'CFBundleVersion': '6',
++        'CFBundleVersion': '7',
+         'UIRequiredDeviceCapabilities': ['metal'],
+         'UIDeviceFamily': [1, 2],
+         'UILaunchScreen': {},
