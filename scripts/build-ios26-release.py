@@ -85,6 +85,26 @@ def new_output_paths(arguments, object_file):
             arguments[index + 1] = str(outputs[option])
 
 
+def apply_kernel_patches(source_root, entries):
+    """Apply the selected OS fixes to a fresh, pinned source copy before compiling."""
+    results = []
+    for entry in entries:
+        patch = (DEVICE / entry['patch']).resolve(strict=True)
+        source = (source_root / entry['source']).resolve(strict=True)
+        if not patch.is_relative_to(DEVICE / 'patches') or not source.is_relative_to(source_root.resolve()):
+            raise ValueError('kernel patch or target leaves the selected tree')
+        require_hash(patch, entry['patch_sha256'])
+        require_hash(source, entry['source_sha256'])
+        changed = subprocess.check_output(['git', 'apply', '--numstat', patch], text=True).splitlines()
+        if len(changed) != 1 or changed[0].split('\t')[2:] != [entry['source']]:
+            raise ValueError('kernel patch changes an unpinned source')
+        checked(['git', 'apply', '--check', patch], cwd=source_root)
+        checked(['git', 'apply', '--whitespace=error', patch], cwd=source_root)
+        require_hash(source, entry['result_sha256'])
+        results.append(dict(entry))
+    return results
+
+
 class NativeBuild:
     def __init__(self, inputs, work, jobs):
         self.plan = read_json(PROFILE)
@@ -99,6 +119,7 @@ class NativeBuild:
         self.support = self.scratch / 'kernel-support'
         self.components = self.scratch / 'components'
         self.patched_components = {}
+        self.kernel_patches = []
         self.old = self.plan['recorded_workspace']
         self.base = self.old + '/' + self.plan['base']
         self.transforms = {
@@ -152,6 +173,7 @@ class NativeBuild:
     def build_core(self):
         self.source.parent.mkdir(parents=True)
         checked(['/bin/cp', '-cR', self.input_file(self.plan['source']), self.source])
+        self.kernel_patches = apply_kernel_patches(self.source, self.plan.get('kernel_patches', []))
         self.components.mkdir()
         self.build_support()
         recipe = self.recipe('build_command')
@@ -274,6 +296,7 @@ class NativeBuild:
             'profile': 'ios-26.6.2-23G90', 'cpu_page_bytes': 16384, 'objects': len(objects),
             'rebuilt_components': len(self.plan['recipes']), 'native_base_objects': len(objects) - len(self.plan['recipes']),
             'source_plan_sha256': sha256(PROFILE), 'kernel_sha256': sha256(kernel),
+            'kernel_patches': self.kernel_patches,
             'component_patches': {str(p.relative_to(self.scratch)): sha256(p)
                                   for p in self.patched_components.values()},
             'undefined_symbols': 0, 'device_ready': False,
@@ -295,6 +318,9 @@ def pack(inputs, work, uefi, *, reuse_payload=False):
     kernel = work / 'kernel/kernel.macho'
     receipt = read_json(work / 'kernel/native-inputs.json')
     require_hash(kernel, receipt['kernel_sha256'])
+    require_hash(PROFILE, receipt['source_plan_sha256'])
+    if receipt.get('kernel_patches', []) != profile.get('kernel_patches', []):
+        raise ValueError('linked kernel OS fixes differ from the selected release profile')
     v371 = read_json(REFERENCE)
     historical = Path(v371['exact_package']['path']).relative_to(profile['recorded_workspace'])
     verified = require_hash(inputs / historical, v371['exact_package']['sha256'])

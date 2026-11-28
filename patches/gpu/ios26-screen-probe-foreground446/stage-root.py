@@ -22,10 +22,10 @@ CLIENTS = 'System/Library/Extensions/NativeAdrenoMetal.clients'
 
 
 @contextmanager
-def donor_image(image, mount):
+def donor_image(image, mount, *, owners=True):
     mount.mkdir()
     data = subprocess.check_output(['/usr/bin/hdiutil', 'attach', '-imagekey', 'diskimage-class=CRawDiskImage',
-                                   '-readonly', '-nobrowse', '-owners', 'on', '-mountpoint', mount,
+                                   '-readonly', '-nobrowse', '-owners', 'on' if owners else 'off', '-mountpoint', mount,
                                    '-plist', image], timeout=60)
     entities = plistlib.loads(data)['system-entities']
     devices = {row['dev-entry'] for row in entities if 'dev-entry' in row}

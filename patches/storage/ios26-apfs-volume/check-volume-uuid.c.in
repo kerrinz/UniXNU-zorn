@@ -1,0 +1,52 @@
+/* Exercise the selected XNU filesystem getter with the upstream image reader. */
+#define main upstream_reader_main
+#include "upstream-reader.c"
+#undef main
+#include <assert.h>
+#include <sys/attr.h>
+#include <sys/param.h>
+#include <uuid/uuid.h>
+
+struct apfs_mount { struct apfs_nx am_nx; struct apfs_vol am_vol; };
+typedef struct apfs_mount *mount_t;
+typedef void *vfs_context_t;
+struct vfs_attr {
+	unsigned active, supported;
+	char f_vol_name[MAXPATHLEN];
+	uuid_t f_uuid;
+	vol_capabilities_attr_t f_capabilities;
+};
+enum { bit_f_uuid = 1, bit_f_vol_name = 2, bit_f_capabilities = 4 };
+#define APFS_MP(mp) (mp)
+#define VFSATTR_RETURN(attr, field, value) ((void)(value))
+#define VFSATTR_IS_ACTIVE(attr, field) ((attr)->active & bit_##field)
+#define VFSATTR_SET_SUPPORTED(attr, field) ((attr)->supported |= bit_##field)
+
+/* XNU_GETTER */
+
+int
+main(int argc, char **argv)
+{
+	struct apfs_mount am = {0};
+	if (argc != 2 || open_image(argv[1], &am.am_nx, &am.am_vol) != 0) return 1;
+	char container[37];
+	uuid_unparse_upper(am.am_nx.uuid, container);
+	for (unsigned index = 0; index < APFS_NX_MAX_FILE_SYSTEMS; ++index) {
+		if (!am.am_nx.fs_oid[index]) continue;
+		if (apfs_vol_open(&am.am_nx, index, &am.am_vol) != 0) return 1;
+		struct vfs_attr attrs = { .active = bit_f_vol_name };
+		uuid_t untouched;
+		memset(untouched, 0xa5, sizeof(untouched));
+		memcpy(attrs.f_uuid, untouched, sizeof(untouched));
+		assert(apfs_vfs_getattr(&am, &attrs, NULL) == 0);
+		assert(attrs.supported == bit_f_vol_name && uuid_compare(attrs.f_uuid, untouched) == 0);
+		attrs.active |= bit_f_uuid;
+		assert(apfs_vfs_getattr(&am, &attrs, NULL) == 0);
+		assert(attrs.supported == (bit_f_uuid | bit_f_vol_name));
+		char volume[37];
+		uuid_unparse_upper(attrs.f_uuid, volume);
+		printf("%s\t%s\t%s\n", attrs.f_vol_name, container, volume);
+	}
+	apfs_nx_close(&am.am_nx);
+	return 0;
+}

@@ -1,0 +1,140 @@
+/* SPDX-License-Identifier: BSD-2-Clause-Patent */
+/* Execute the pinned XNU syscall body with controlled VFS results and refcounts. */
+#include <assert.h>
+#include <errno.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#define CONFIG_UNION_MOUNTS 1
+#define CONFIG_MACF 1
+#define NULLVP NULL
+#define FREAD 1
+#define O_EVTONLY 2
+#define VDIR 1
+#define MNT_UNION 1
+#define FSOPT_LIST_SNAPSHOT 1
+#define FSOPT_ATTR_CMN_EXTENDED 2
+#define ATTR_CMN_OBJTYPE 1
+#define ATTR_BULK_REQUIRED 1
+#define LIST_DIR_ATTRS 1
+#define ATTR_CMN_UUID 2
+#define ATTR_CMN_GRPUUID 4
+#define ATTR_CMN_EXTENDED_SECURITY 8
+#define KAUTH_VNODE_LIST_DIRECTORY 1
+#define KAUTH_VNODE_SEARCH 2
+#define UT_KERN_RAGE_VNODES 1
+#define Z_WAITOK 0
+#define Z_ZERO 0
+#define ZV_NAMEI 0
+#define VNON 0
+#define UIO_READ 0
+#define IS_64BIT_PROCESS(p) 1
+#define UIO_STACKBUF(name, n) char name[64]
+#define VATTR_INIT(p) memset(p, 0, sizeof(*(p)))
+#define kalloc_type(t, flags) calloc(1, sizeof(t))
+#define kfree_type(t, p) free(p)
+#define kfree_data(p, n) do { free(p); (p) = NULL; } while (0)
+#define zalloc_flags(z, f) calloc(1, 64)
+#define zfree(z, p) free(p)
+#define panic(s) abort()
+#define FV_LOCK(p) assert(!locked++)
+#define FV_UNLOCK(p) assert(locked-- == 1)
+typedef void *proc_t;
+typedef void *vfs_context_t;
+typedef unsigned kauth_action_t;
+enum uio_seg { UIO_USERSPACE64, UIO_USERSPACE32 };
+struct mount { int mnt_flag; };
+struct vnode { int v_type; struct mount *v_mount; int refs, ios; };
+typedef struct vnode *vnode_t;
+struct fd_vn_data {
+    uint64_t fv_offset, fv_soff, fv_eoff;
+    void *fv_buf;
+    size_t fv_bufallocsiz, fv_bufsiz, fv_bufdone;
+    int fv_eofflag;
+};
+struct fileglob { int fg_flag; uint64_t fg_offset; void *fg_vn_data; vnode_t node; };
+struct fileproc { struct fileglob *fp_glob; };
+struct attrlist { unsigned commonattr, volattr, fileattr, dirattr; };
+struct getattrlistbulk_args { int dirfd; uint64_t options; void *alist; uintptr_t attributeBuffer; size_t bufferSize; };
+struct vnode_attr { char *va_name; };
+struct uthread { int uu_flag; };
+typedef struct uthread *uthread_t;
+struct uio { uint64_t offset; };
+typedef struct uio *uio_t;
+static struct mount upper_mount, lower_mount;
+static struct vnode upper, lower;
+static struct fd_vn_data fddata;
+static struct fileglob glob;
+static struct fileproc fp;
+static struct uthread thread;
+static struct uio io;
+static int locked, dropped, traversed, upper_count, upper_error, lookup_error, deny, mac_deny, ref_error;
+static int fp_getfvp(proc_t p, int fd, struct fileproc **f, vnode_t *v) { *f=&fp; *v=glob.node; return 0; }
+static int vnode_getwithref(vnode_t v) { ++v->ios; return 0; }
+static void vnode_put(vnode_t v) { assert(v->ios > 0); --v->ios; }
+static vfs_context_t vfs_context_current(void) { return NULL; }
+static uthread_t current_uthread(void) { return &thread; }
+static int vnode_isvroot(vnode_t v) { return 1; }
+static int vnode_get_snapdir(vnode_t v, vnode_t *out, vfs_context_t ctx) { *out=v; ++v->ios; return 0; }
+static int mac_file_check_change_offset(void *cred, struct fileglob *f) { return 0; }
+static void *vfs_context_ucred(vfs_context_t ctx) { return NULL; }
+static int copyin(uintptr_t from, void *to, size_t bytes) { memcpy(to,(void *)from,bytes); return 0; }
+static int mac_vnode_check_readdir(vfs_context_t ctx, vnode_t v) { return v==&lower ? mac_deny : 0; }
+static int vnode_authorize(vnode_t v, void *d, unsigned action, vfs_context_t ctx) { return v==&lower ? deny : 0; }
+static uio_t uio_createwithbuffer(int n, uint64_t offset, enum uio_seg seg, int rw, void *buf, size_t size) { io.offset=offset; return &io; }
+static void uio_addiov(uio_t u, uintptr_t b, size_t size) {}
+static uint64_t uio_offset(uio_t u) { return u->offset; }
+static void getattrlist_setupvattr_all(struct attrlist *al, struct vnode_attr *a, int type, void *v, int wide, int flags) {}
+static int VNOP_GETATTRLISTBULK(vnode_t v, struct attrlist *al, struct vnode_attr *a, uio_t u, void *b, uint64_t options, int *eof, int *count, vfs_context_t ctx) {
+    *count=v==&upper ? upper_count : 3; *eof=1; u->offset=40; return v==&upper ? upper_error : 0;
+}
+static int readdirattr(vnode_t v, struct fd_vn_data *f, uio_t u, struct attrlist *al, uint64_t opt, int *count, int *eof, vfs_context_t ctx) {
+    return VNOP_GETATTRLISTBULK(v,al,NULL,u,NULL,opt,eof,count,ctx);
+}
+static int lookup_traverse_union(vnode_t v, vnode_t *out, vfs_context_t ctx) {
+    ++traversed; if(lookup_error) return lookup_error; *out=&lower; ++lower.ios; return 0;
+}
+static int vnode_ref_ext(vnode_t v, int flags, int x) { if(ref_error) return ref_error; ++v->refs; return 0; }
+static void fp_set_data(struct fileproc *f, vnode_t v) { f->fp_glob->node=v; }
+static void vnode_rele_internal(vnode_t v, int a, int b, int c) { assert(v->refs > 0); --v->refs; }
+static void file_drop(int fd) { ++dropped; }
+
+/* XNU_BODY */
+
+static void reset(void) {
+    upper_mount=(struct mount){MNT_UNION}; lower_mount=(struct mount){0};
+    upper=(struct vnode){VDIR,&upper_mount,1,0}; lower=(struct vnode){VDIR,&lower_mount,0,0};
+    fddata=(struct fd_vn_data){.fv_offset=9,.fv_eofflag=1};
+    glob=(struct fileglob){FREAD,9,&fddata,&upper}; fp=(struct fileproc){&glob};
+    thread=(struct uthread){0};
+    locked=dropped=traversed=upper_count=upper_error=lookup_error=deny=mac_deny=ref_error=0;
+}
+static void check(int error, int count, unsigned options, int moved) {
+    struct attrlist al={.commonattr=ATTR_BULK_REQUIRED};
+    struct getattrlistbulk_args args={.dirfd=3,.options=options,.alist=&al,.bufferSize=4096};
+    int32_t result=-1;
+    assert(getattrlistbulk(NULL,&args,&result)==error); assert(result==count);
+    assert(!locked && dropped==1 && !thread.uu_flag && !upper.ios && !lower.ios);
+    assert(upper.refs==!moved && lower.refs==moved);
+    assert(glob.node==(moved ? &lower : &upper));
+}
+int main(void) {
+    reset(); check(0,EXPECT_UNION ? 3 : 0,0,EXPECT_UNION);
+    if (!EXPECT_UNION) { puts("BASELINE reproduces lower-directory omission"); return 0; }
+    assert(traversed==1 && glob.fg_offset==40);
+    reset(); upper_count=2; fddata.fv_eofflag=0; check(0,2,0,0); assert(!traversed);
+    reset(); upper_mount.mnt_flag=0; check(0,0,0,0); assert(!traversed);
+    reset(); check(0,0,FSOPT_LIST_SNAPSHOT,0); assert(!traversed);
+    reset(); lookup_error=ENOENT; check(0,0,0,0);
+    reset(); lookup_error=EIO; check(EIO,0,0,0);
+    reset(); lower.v_type=2; check(ENOTDIR,0,0,0);
+    reset(); deny=EACCES; check(EACCES,0,0,0);
+    reset(); mac_deny=EPERM; check(EPERM,0,0,0);
+    reset(); ref_error=ENOENT; check(0,0,0,0);
+    reset(); ref_error=EIO; check(EIO,0,0,0);
+    reset(); fddata.fv_eofflag=0; upper_error=EIO; check(EIO,0,0,0); assert(!traversed);
+    reset(); fddata.fv_buf=malloc(16); fddata.fv_bufallocsiz=16;
+    check(0,3,0,1); assert(!fddata.fv_buf);
+    puts("PASS actual syscall body: upper/lower enumeration, snapshot isolation, errors, authorization, vnode ownership");
+}

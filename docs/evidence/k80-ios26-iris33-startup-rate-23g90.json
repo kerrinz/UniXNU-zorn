@@ -1,0 +1,119 @@
+{
+  "board": "Redmi K80 zorn, iOS 26.6.2 23G90, 16 KiB arm64e",
+  "upstream": "38d50357db2728300a61b6f757f2d3a09651c155",
+  "sources": [
+    {
+      "path": "UniXNU-zorn/native/ios26-video/IRIS33-POWER-SOURCES.json",
+      "sha256": "352bdf934bb60b686651a4931cdd503abe03ad112e8b7ac1d558936147c303a0"
+    },
+    {
+      "path": "UniXNU-zorn/native/ios26-video/RCG-SOURCES.json",
+      "sha256": "74b99e7445b62be3b37c43662960b5b449cb9e64036d38f8b7fc07ec12f7ce68"
+    },
+    {
+      "path": "references/iris33-pineapple-38d50357db27/msm_vidc_power.h",
+      "url": "https://raw.githubusercontent.com/OnePlusOSS/android_kernel_modules_and_devicetree_oneplus_sm8650/38d50357db2728300a61b6f757f2d3a09651c155/vendor/qcom/opensource/video-driver/driver/vidc/inc/msm_vidc_power.h",
+      "blob": "b408a6b8df5d1cfdba481d90c141dabe3809c9bf",
+      "sha256": "3fdbf072ecdb2f2e2a6a7f7c8c12d9d16e32c778377c3d5b879af739cf2ad18d"
+    },
+    {
+      "path": "UniXNU-zorn/native/clock/NativeOwnedVddSupply.cpp",
+      "sha256": "7a06366d17f8942689142076a8657a204588f013556eae9799f42b0d355f7e99"
+    }
+  ],
+  "clock": {
+    "binding": [
+      "video_cc_mvs0_clk_src",
+      3
+    ],
+    "cold_codec_hz": 533333333,
+    "source_multiplier": 3,
+    "source_request_hz": 1599999999,
+    "selected_row_hz": 1600000000,
+    "measured_hardware_hz": null
+  },
+  "implementation": "Vendor non-MMRM direct CCF variant on XNU. Bind the registered RCG consumer before starting power. After MVS0 gate acquisition use NativeCcfSetRate, record real CCF rate and status. A returned pre-change refusal can continue at a valid old rate; partial or unknown completion retains dependencies.",
+  "locking": "Mark the board transition under startup, release it around CCF enable, disable and set-rate so the native ARC supply accepts its context. Recheck board health before publishing the result. Reentrant power and unwind are refused while the lease is in transition.",
+  "checks": [
+    {
+      "path": "out/zorn/iris-hfi-20261126/iris33-source-clock-23g90-checked/build/clocks/probe-host/owner-run.log",
+      "sha256": "f26bf85fa6de56ee9045ca34f9911d25f1d76cf9d8d76c4c411b452b89be7c4d"
+    },
+    {
+      "path": "out/zorn/iris-hfi-20261126/iris33-source-clock-23g90-checked/build/clocks/branch-objects-host/controller-run.log",
+      "sha256": "32957100fdccd92192c3f3b524302401bec3f693ce3dbf216719bad2c369d350"
+    },
+    {
+      "path": "out/zorn/iris-hfi-20261126/iris33-source-clock-23g90-checked/build/clocks/rcg-host/modified-video.trace",
+      "sha256": "9c0c8e11a0b34e0f2a4842568f71519f3c72f6afd3215c36abd6ba662f1e9309"
+    },
+    {
+      "path": "out/zorn/iris-hfi-20261126/iris33-source-clock-23g90-checked/build/clocks/icc-host/run.log",
+      "sha256": "b4f2aeef137c2521ce8117b9e464d61cdc844575656939e2eb765d01ae26c91b"
+    },
+    {
+      "path": "out/zorn/iris-hfi-20261126/iris33-source-clock-23g90-checked/build/clocks/rcg-host/original-gpu.trace",
+      "sha256": "92af5f9f3ab358c4879a60b1702c0bb6e9b00e3d34a65843ffc9da7fd6d8eaaa"
+    },
+    {
+      "path": "out/zorn/iris-hfi-20261126/iris33-source-clock-23g90-checked/build/clocks/rcg-host/modified-gpu.trace",
+      "sha256": "92af5f9f3ab358c4879a60b1702c0bb6e9b00e3d34a65843ffc9da7fd6d8eaaa"
+    },
+    {
+      "path": "out/zorn/iris-hfi-20261126/iris33-source-clock-23g90-checked/build/clocks/probe-host/result.json",
+      "sha256": "e99338f24d8f6cd0be610d7564d5d64bfeae4dd6c3a5e2888e4d369c1297c97f"
+    },
+    {
+      "path": "out/zorn/iris-hfi-20261126/iris33-source-clock-23g90-checked/build/clocks/branch-objects-host/result.json",
+      "sha256": "81a50ee374614e725cce191cdbd4224ab0982098d1b107e4b6df24f35a99f830"
+    },
+    {
+      "path": "out/zorn/iris-hfi-20261126/iris33-source-clock-23g90-checked/build/clocks/rcg-host/result.json",
+      "sha256": "d9abb46a6f938b335e239e175bccdf6146270e1793be07bcc60be1bfa3450e04"
+    }
+  ],
+  "build": [
+    {
+      "path": "out/zorn/iris-hfi-20261126/iris33-source-clock-23g90-checked/command.json",
+      "sha256": "69147453c673ae57b4c32b357afc09e614a3441f5b71bc7283dab9074d47947a"
+    },
+    {
+      "path": "out/zorn/iris-hfi-20261126/iris33-source-clock-23g90-checked/build/result.json",
+      "sha256": "df291436b2d763fc31cff700ee5cf6022e043795c65c120c62f2a0578361f724"
+    },
+    {
+      "path": "out/zorn/iris-hfi-20261126/iris33-source-clock-23g90-checked/build/kernel-link-command.json",
+      "sha256": "380b9b75cd163e639cf2c6eaee1fe8dc6361ad3ab0c645822736444ddf0fd02b"
+    },
+    {
+      "path": "out/zorn/iris-hfi-20261126/iris33-source-clock-23g90-checked/build/clocks/1333-1333-ZornGen7NativeClockRoot.cpo",
+      "sha256": "52990603377d20dcd8fde2d13866a6f14eb52eab98fda051e8d80cd9f02cfd89"
+    },
+    {
+      "path": "out/zorn/iris-hfi-20261126/iris33-source-clock-23g90-checked/build/clocks/1374-ZornGen7DarwinBoardOwner.cpo",
+      "sha256": "6e88d24a754cd62309c918def33f8d6e9e196b7ec682dd1f048f3066e311c066"
+    },
+    {
+      "path": "out/zorn/iris-hfi-20261126/iris33-source-clock-23g90-checked/build/clocks/1341-1341-ZornGen7NativeCcfSetRate.cpo",
+      "sha256": "7c7cd1320f3faba3a90d64a0d135899e187d406740869eb68dd69edee518b426"
+    },
+    {
+      "path": "out/zorn/iris-hfi-20261126/iris33-source-clock-23g90-checked/build/clocks/1352-1352-ZornGen7GmuRcg2.cpo",
+      "sha256": "073f5005aa4210733ef1d881668dcd7c64bbd507bc006276b4a4ba1e97cf2425"
+    },
+    {
+      "path": "out/zorn/iris-hfi-20261126/iris33-source-clock-23g90-checked/build/kernel-link-only.macho",
+      "sha256": "ec336575cffb925f8f1919e5e841ec3b89f123ac147e5ee2e181509123234cf5"
+    },
+    {
+      "path": "out/zorn/iris-hfi-20261126/iris33-source-clock-23g90-checked/build/kernel-link.log",
+      "sha256": "74fb40e052dd7e4b349b43f1e0d9b0560244edfa4848d2a6812e0b2053b6442c"
+    },
+    {
+      "path": "out/zorn/iris-hfi-20261126/iris33-source-clock-23g90-checked/build/kernel-undefined.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  ],
+  "hardware_verified": false,
+  "limits": "Host tests use simulated MMIO, rate outcomes and scheduling; native full link uses production provider and setter. No VIDC main-register mapping, IRQ, firmware boot or HEIC decode established by this test."
+}

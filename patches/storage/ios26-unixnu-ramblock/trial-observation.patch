@@ -1,0 +1,16 @@
+--- a/ramblock/NativeRamBlock.cpp
++++ b/ramblock/NativeRamBlock.cpp
+@@ -255,3 +255,3 @@
+   online = true;
+-  native_ram_block_ready = 1;
++  __atomic_store_n(&native_ram_block_ready, 1, __ATOMIC_RELEASE);
+   registerService();
+@@ -380,2 +380,8 @@
+   IOBlockStorageDevice::free();
++}
++
++extern "C" uint32_t zorn26_retained_ramblock_observation(uint64_t *reads)
++{
++  *reads = __atomic_load_n(&native_ram_block_reads, __ATOMIC_RELAXED);
++  return __atomic_load_n(&native_ram_block_ready, __ATOMIC_ACQUIRE);
+ }

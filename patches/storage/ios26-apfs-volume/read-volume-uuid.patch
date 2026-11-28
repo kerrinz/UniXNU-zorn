@@ -1,0 +1,11 @@
+diff --git a/bsd/miscfs/apfs/apfs_lib.c b/bsd/miscfs/apfs/apfs_lib.c
+--- a/bsd/miscfs/apfs/apfs_lib.c
++++ b/bsd/miscfs/apfs/apfs_lib.c
+@@ -1211,6 +1211,7 @@
+ 	vol->num_dirs = le64(blk + 192);
+ 	vol->num_symlinks = le64(blk + 200);
+ 	vol->num_snapshots = le64(blk + 216);
++	memcpy(vol->uuid, blk + offsetof(struct apfs_superblock, apfs_vol_uuid), sizeof(vol->uuid));
+ 	vol->integrity_meta_oid = le64(blk + 1024);
+ 	vol->fs_flags = le64(blk + 264);
+ 	memcpy(vol->name, blk + 704, APFS_VOLNAME_LEN);

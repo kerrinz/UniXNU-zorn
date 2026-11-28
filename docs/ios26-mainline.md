@@ -1,5 +1,209 @@
 # K80 iOS 26 主线
 
+**已完成 `hfs-nopersona-lsd-r20..r36` HFSX 持久化 Data + 原生系统 App 里程碑：47 个完整可执行原厂 iOS 26.6.2 系统 App（总计 1.1 GB）已安装并注册，恢复 295B `com.apple.migration.plist` 后消除 DataMigration 进度条，操作者实机确认进入桌面并显示全部系统 App。**
+- 关键内核兼容修复（`patches/storage/ios26-unixnu-ramblock/build-writable.py`、`ZornHideAppPlaceholders26.inc`、`ZornNativeStagedApps26.inc`）：
+  1. `vfs_attrlist.o` 为 `pid > 1`（排除 `mount_hfs`/`fsck_hfs`/`newfs_hfs`）在 `/` 与 `/private/var` 上将 `ATTR_VOL_FSTYPENAME` 伪装为 `"apfs"`，清除 `MIInstallerErrorDomain Code=166` 与 `Code=233`。
+  2. `0468-vfs_syscalls.o` 在 `clonefile_internal` 前增加 `zorn_clonefile_fallback`（`VREG` 清除 `UF_COMPRESSED` + 64 KiB 复制 / `VLNK` 软链复制，并对 `installd`/`MobileInstallationHelperService`/`installcoordinationd` 增加 O(1) `VNOP_LINK` 快路径），清除 `NSPOSIXErrorDomain Code=45 (ENOTSUP)`。
+  3. `sys_persona.o` 扩展 `kpersona_pidinfo_syscall` 回落至 `persona_lookup(100)`，清除 `MIContainerManagerErrorDomain Code=76 (INVALID_PERSONA)`。
+  4. `zorn_is_hidden_app_placeholder` 在 `/private/var/staged_system_apps/<App>` 已消费后隐藏 `/System/Library/AppPlaceholders/<App>`，防止多轮续启时被 `SystemAppMigrator` 卸载为占位符。
+  5. `zorn26_hide_placeholders_reset_once` 在 `MigrationInfo.plist` 就绪后恢复完整的 `com.apple.DataMigration.plist`（138 B）与 `com.apple.migration.plist`（295 B，覆盖不完整的 156 B 文件），跳过挂起的 DataMigration 进度条。
+- 实机核对（`r32`–`r36`）：`containers/Bundle/Application` 保留全部 47 个完整系统 App（1.1 GB，含 `Weather.app`、`Calculator.app`、`Photos.app`、`MobileNotes.app`、`MobileSafari.app`、`Camera.app`、`Maps.app` 等，均带 `_CodeSignature`），`staged_system_apps` 清零，`skipsetup` 保留；`r36` 直接进入锁屏并由操作者上滑确认桌面出现全部系统 App。
+- 已知待处理问题：当前桌面响应卡顿，初步离线排查 `r35` 快照确认两项原因：（1）`r36` 仍开启 6 项内核调试 trace 开关；（2）`CrashReporter` 存在 `cryptexd`/`syncdefaultsd`/`MessagesBlastDoorService`/`pkd`/`lsd` 等后台守护进程反复崩溃重启。下一步关闭调试 trace 并排查上述守护进程崩溃原因，随后继续任务 3（Iris33/HEIC 壁纸）。
+
+**已完成 `879eabba0355`（`hfs-nopersona-lsd-r2`）HFSX 任务 2 真机突破：`lsd` 零新增崩溃并重建 `com.apple.LaunchServices-20971545-v2.csstore`，`Weather.app` 与 `Calculator.app` 完成数据库登记且 `skipsetup` 与用户 Data 完整保留。**
+- 根因与最小内核修复：在 `build-writable.py` 新增 `--hfs-nopersona-system-proxy`（仅作用于 `0703-kern_exec.o` 中 `spawn_persona_adopt`），当 `persona_lookup()` 返回无路径（`pna_path == NULL`）的 `PERSONA_SYSTEM_PROXY`（type 6）时释放引用并回落至仅凭据路径（`p->p_persona == NULL`），使 HFSX 续启下的 `lsd` / `containermanagerd` 与首次启动基线 `084643f0` 一致以 `NOPERSONA` 运行。
+- 真机验证（`879eabba0355`，300s 完整窗口，335.85s 自动回 TWRP）：`cdc.raw` 记录 GPU `state=2, point=6, ack=6, failed=0`、`DIM10 307->30`、`CADS571` 60 FPS 显示扫描持续到 288s（143 帧窗口）、`SAOPEN=0x00ff`（`lsd` 与 `installd` 打开全部目标 App）。
+- 快照核对（527,546 页，`85401a2c…`，本地日志回放 `1582f5af…`）：无新增 `lsd` 崩溃；`mobile/Containers/Data/InternalDaemon/902831BA-D540-4ADD-AB5E-2797E63FB261/Library/Caches/` 生成 `com.apple.LaunchServices-20971545-v2.csstore`（5,390,336 B）与 `SystemDataOnly-com.apple.LaunchServices-20971545-v2.csstore`（5,383,984 B），库内已登记 `com.apple.weather`（12 处）/ `Weather.app`、`com.apple.calculator`（4 处）/ `Calculator.app`、`com.apple.Preferences`、`com.apple.mobileslideshow`；`com.apple.purplebuddy.plist`（`SetupDone=true`/`ForceNoBuddy=true`）与 6 个 App 容器完整保留。推进任务 3（Iris33/HEIC 壁纸）。
+
+**已完成 `7c03a9bc569d` 与 `0d8f8c148a43` 两轮真机续启验证，持久用户 Data 跨启动完整保留并跑满 300s 窗口，定位 `lsd` 崩溃根因（`SYSTEM_PROXY` -> `INVALID_PERSONA`）。**
+- `7c03a9bc569d`（`resume-unsecure-cache`）：补齐 `--stock-launchd-cache-development`（`launchd_unsecure_cache=1`），并在 `pack-trial.py` 与 `prepare-writable-trial.py` 中打通 HFSX 开发缓存校验。真机成功越过 `launchd_cache_loader` 并执行全部 `launchd` 启动任务，拉起 `backboardd`（打开 `IOMobileFramebuffer` / `IOAcceleratorES` / `ZornGen7AppIoService26` / `IOCoreSurfaceRoot` / `ZornFT3683Touch`），随后因原生 `watchdogd[146]` 以 `namespace 2 subcode 0x5` 退出触发 panic（173.62s 自动回 TWRP）。回收快照（338,907 页，`template-proof.json` 本地日志回放）首次生成并保留 6 个 `mobile/Containers/Data/Application` 容器。
+- `0d8f8c148a43`（`resume-no-watchdogd`）：适配 `prepare-watchdog-policy.py` 与 `ZornStockWatchdogPolicy26.inc` 在 HFSX `disabled.plist` 尚不存在时的 `ZORN26_POLICY_CREATE` 创建分支（`check-watchdog-policy.py` 回归通过），仅禁用原生 `com.apple.watchdogd` 作业（保留独立 300s 硬件 Recovery 看门狗）。真机完整运行 300s 窗口（336.49s 自动回 TWRP），串口 `cdc.raw` 记录 GPU `state=2, point=6, ack=6, failed=0`、开机暗屏 `DIM10 307->30`、`CADS571` 60 FPS 显示扫描窗口持续到 288s（188 帧窗口）、`installd` 打开 `/Applications/{Calculator,Weather,Preferences,Photos}.app/Info.plist`（`SAOPEN=0x3500`）。回收快照（423,040 页，`d8a2d0dc…`，本地日志回放 `2b5b32b4…`）确认：`.zorn26-template-v1`（inode 268，SHA-256 `28da6abb…`）、全部 50 个 `staged_system_apps`（含 `Weather.app`、`Calculator.app`）、6 个 App 容器（`mobilesafari`、`mobilenotes`、`podcasts`、`iBooks`、`facetime`、`Maps`）、8 个 System 容器、109 份 `mobile/Library/Preferences`（含 `com.apple.springboard.plist`）、`skipsetup`（`com.apple.purplebuddy.plist` `SetupDone=true`/`ForceNoBuddy=true`）、`keybags/{persona.kb,usersession.kb}` 及 `disabled.plist` 均跨启动保留。
+- 遗留共享阻塞（任务 1/2 原生应用登记与桌面）：解析 Data 中 `mobile/Library/Logs/CrashReporter/lsd-*.ips` 确认 `lsd` 在 `_LSServerMain -> -[_LSDefaults preSydroFSecurePreferencesFileURL] -> -[_LSDefaults userContainerURL]` 中 `SIGABRT`（`abort()`），`SABOOT` 仅分配 `0x070`（`SYSTEM`/`DEFAULT`/`SYSTEM_PROXY`）而无 `PERSONAL` persona（HFSX 上 `usermanagerd` 因 `UserVolumeAPFSNative`/`STATFS` 失败），导致 `lsd` 以 `SYSTEM_PROXY` 查询容器被拒（`INVALID_PERSONA`）且未生成 `com.apple.LaunchServices-*.csstore`。23G90 可写 APFS kext 尚缺独立可链接包，任务 1/2 的个人会话/App 登记阻塞在此记录，同步继续推进任务 3（壁纸/HEIC）、任务 4（音量+-/电源键）与任务 5（Wi-Fi）。
+
+**已完成 `b48bba1533b5` 续启回收 Data 的只读核对，并定位 `launchd_cache_loader` 报错及模板标记丢目录项两项问题。** 在 `b48bba1533b5` 的 4 GiB HFSX 快照（`da264df5…`，294,417 页）本地日志回放副本（`e7838090…`）上只读核对确认：`.zorn26-template-v1`（18 字节，SHA-256 `28da6abb…`，`inode 268`）与 `cd989630` 完全一致；`staged_system_apps` 保留全部 50 个原厂 App（18,627 项），含 `Weather.app`（353 项，可执行文件 15,072,192 字节，`d2a5a309…`）与 `Calculator.app`（130 项，可执行文件 1,770,432 字节，`3a5516a2…`）；`com.apple.purplebuddy.plist`（183 字节，`SetupDone=true`、`SetupFinishedAllSteps=true`、`ForceNoBuddy=true`）与 `com.apple.springboard.plist`（369 字节，`f9a7f671…`）均逐字节保留，`keybags/{persona.kb,usersession.kb}`（133 / 892 字节）存在；`mobile/Containers/Data/Application` 与 `AppGroup` 尚未生成，原因是 `cd989630` 与 `b48bba1533b5` 的 `unixnu.toml` 均遗漏了 `launchd_unsecure_cache=1`（`--stock-launchd-cache-development`），导致 `launchd_cache_loader[25]` 在 70.296s 报 `Unable to find AMFI` 退出并触发 panic（133.30s 自动回 TWRP）。此外已修正 `ZornPersistentDataInit26.inc` 在 `renameatx_np` 后改用 `fsctl(FSIOC_SYNC_VOLUME, FSCTL_SYNC_WAIT)` 同步目录项，`check-frozen.py` 对照显示修复前日志回放后 `marker=None`，修复后 `marker='K80 23G90 Data v1\n'` 完整保留。下一步构建带 `launchd_unsecure_cache=1` 与新 `ZornPersistentDataInit26.inc` 的续启候选上机验证。
+
+已定位续启时重复复制 1,122 MiB App 的一个原因。原实现同步了完成标记文件，标记的目录项仍可能丢失。在同一份 K80 HFSX 快照上，发布标记后、卸载前截取镜像并在另一份副本回放日志，旧版未找回标记，新版能找回。新版在发布前后等待所选 Data 卷同步，APFS 本机对照也能找回标记。两种配置均已完成 16 KiB arm64e 构建和封包，真机重启后的复用与耗时待测。已从 23G90 的 OS、AppOS、SystemOS 三个原版文件系统递归核对扩展包元数据，均未找到独立的 AMFI 包。上次真机确认的启动阻塞仍在。[对照实验、镜像来源与构建哈希](evidence/k80-ios26-staging-volume-commit-23g90.json)
+
+真机续启 `cd989630` 沿用 `0a9247c5` 的 HFSX Data。板级补建官方清单中的容器父目录后，内核报告目录准备成功、新建 11 个目录。原版 `launchd` 随后执行启动任务，到 `launchd_cache_loader` 报告 `Unable to find AMFI` 并触发 panic。串口完整回传 panic 帧，163.52 秒时主机再次识别到 TWRP。两轮回读中的模板标记 inode、时间及 SpringBoard 初始偏好摘要相同。App 已复制，原生注册、启动和移动用户会话仍待验收；后续需要接通与 23G90 匹配的完整性服务。[构建、串口和两轮快照对照](evidence/k80-ios26-resume-launchd-cache-23g90.json)
+
+真机启动 `0a9247c5` 使用全新 HFSX Data。修复了板级 PID1 在首次写完成标记时若被中断、续启会拒绝部分标记的问题。Recovery 回读确认完整的 18 字节标记与 50 个原版 App 暂存包，包括计算器和天气。约 254 秒时实拍仍为启动控制台，335.23 秒时已自动回到 TWRP。此次 Data 中仅有空日志迁移标记，原生注册、应用启动及跨启动用户会话仍待验证。[精确构建和回读证据](evidence/k80-ios26-pid1-first-boot-23g90.json)
+
+已修正 APFS Data 候选在执行原版 `launchd` 前的一处阻断。`05af3f55` 的 App 暂存会对可写 APFS 返回 `EROFS`，会话目录准备也只接受 HFS。新候选 `4d530dfa` 按卷 UUID 和种子选择设备，再核对实际挂载设备、读写状态与挂载点。APFS 与 HFSX 两份 16 KiB arm64e 构建均已完整链接并回读启动包。23G90 可写 APFS 驱动和原生 App 登记仍待真机验收。[源码依据、启动标识与回归记录](evidence/k80-ios26-apfs-data-23g90.json)
+
+已用最近一次真机回收 `7b916b74` 生成独立的 4 GiB APFS Data 镜像。只读核对了 `mobile` 中 1,411 个文件和 772 个目录，以及 `keybags` 中的两个文件和一个目录，路径和文件内容均一致。TWRP 只读回传了这次快照对应的卷头和位图，主机 RamBlock 冷读和五处中断回滚均通过。手机仍使用 HFSX。现有 iOS Data 是可重建的测试数据，后续可用全新安装和一次正常续启验收持久化。23G90 的可写 APFS 组件与实际用户会话仍待接通。[转换、只读对照和回滚证据](evidence/k80-ios26-apfs-data-23g90.json)
+
+对照能进入桌面的 `529067fb` 与保留 Data 的 `7b916b74`，两者都曾报告没有个人 persona。后者的 `usermanagerd` 已识别 UID 501 的内核 SYSTEM_PROXY，随后两次查找会话均返回 POSIX 2（ENOENT）。首次返回空列表和 LaunchServices 首次取不到用户容器均早于会话 501 的首次 `statfs` 错误。前者的 LaunchServices 完成了数据库重建。两轮的 Data 种子和根卷覆盖内容均不同，仍需定位会话记录的创建与查找为何未能对应。旧桌面的 SpringBoard 还在小组件活动期间报告过文件夹布局缺少列表并回退默认布局，适用范围尚未定位到主屏幕。[按启动 UUID 核对的原生日志与输入](evidence/k80-ios26-apfs-data-23g90.json)
+
+真机启动 `7b916b74` 从已有 HFSX Data 继续启动。串口确认 `cfprefsd` 完整读取 mobile 目录中上次启动留下的 SpringBoard 偏好，230 字节的 SHA-256 与上一次回收一致。安装模板中的同名文件是 369 字节。读取凭据 UID 为 0，取自文件描述符。回收后该文件仍逐字节匹配，跳过设置标志保留。本轮原生日志有 17 次 LaunchServices 报告个人身份无效并取不到用户容器，未记录天气和计算器的登记。约第 277 秒的实拍仍显示苹果标志和进度条，第 336.70 秒自动回到 TWRP。个人会话、桌面和可写 APFS 仍待验收。后续卷转换须以本轮新快照核对来源。[串口、回收快照与原生日志](evidence/k80-ios26-apfs-data-23g90.json)
+
+首次从 HFSX 切换到 APFS 已接入启动准备工具。候选 `05af3f55` 从 `d123c2b1` 真机快照核对转换来源，按 Recovery 的读取方式计算转换后 454,824 个已写页的摘要。只读挂载前后两卷后，逐项比对了用户偏好目录，112 个文件的路径和内容一致，SpringBoard 偏好和两个跳过设置标志都保留。启动前必须在 Recovery 读到相同卷头、位图和页内容。用生成的启动检查代码回放时，旧 HFSX 卷头、改动一个字节的数据页和变化的相邻块都被拒绝。手机仍使用 HFSX，23G90 可写 APFS 和个人会话尚待实机验收。[首次切换的输入与回归](evidence/k80-ios26-apfs-data-23g90.json)
+
+K80 的 iOS 26 Data 优先采用 APFS。候选 `05af3f55` 修正了持久 Data 写入的同步顺序。用上一版驱动做主机对照时，数据页已经写出、记录该页的位图还未落盘，同步调用就能返回成功。新驱动让同步等待整个写入结束，并向调用者报告写入错误。该构建已完成 16 KiB arm64e 链接和启动包回读，真机仍使用 HFSX。K80 内核已链接 Apple 开源 IOStorageFamily 的 15 个对象，仍需接入可链接的 23G90 可写 APFS，并验证它与存储层的兼容性。个人会话、天气和计算器的 APFS 实机验收尚未完成。[同步回归与构建记录](evidence/k80-ios26-apfs-data-23g90.json)
+
+官方 sheng 的 iPadOS 27.0.1（24A446）先加载原厂 IOStorageFamily 和 APFS，从固定安装种子创建 NativeRamBlock，再按卷 UUID 挂载可写 Data。默认普通启动启用 `data-persist=2`，保留改动页。K80 在 TWRP 只读取回了现有 HFSX 的头部及位图。在本机独立副本上切换至 APFS 时需写 2,637 个数据页，其中 377 页原先对 HFSX 可见。官方 RamBlock 分别从原 HFSX、转换后的 APFS 和恢复后的 HFSX 冷读完整 4 GiB，三个摘要均与各自的基准一致。随后在五个写入位置中断主机进程，均从独立回滚日志恢复了同一份 HFSX。新卷头只写完首个 512 字节时，RamBlock 已可识别新种子，因此切换顺序要求先同步所有数据和位图，再发布新卷头。真机 UFS 掉电行为仍待验证。[官方配置](https://github.com/UniXNU/UniXNU-sheng/blob/c8f92b208068eeaa4cd2b0f592671f04ee70076e/board.toml#L54-L88) · [K80 迁移演练](evidence/k80-ios26-apfs-data-23g90.json)
+
+HFSX 实机基线已确认一份用户 501 的 SpringBoard 偏好能跨启动保留。`084643f0` 启动时更新了 `last_label_cache_cleanup`，接续启动 `c764984a` 回收后，整个文件的 2,231 字节仍一致。三次快照中两个跳过设置标志均为真。第二次启动的 LaunchServices 有 12 次报告 `INVALID_PERSONA`，并记录无法取得用户容器 URL。现有日志尚未证实 SpringBoard 在第二次启动读取了这项偏好。天气和计算器的系统登记仍待验证。[跨启动文件、串口与系统日志](evidence/k80-ios26-apfs-data-23g90.json)
+
+前一候选 `ad435f8a` 改为先请求加载原厂 APFS，成功后才发布 Data 介质，消除了内置只读驱动优先匹配同名挂载的问题。卷 UUID 修复涉及的七个对象已进入常规链接。根镜像内的原版 23G90 启动缓存及分离签名通过校验。[构建与回归记录](evidence/k80-ios26-apfs-data-23g90.json)
+
+前一候选 `1ac6564d` 已接通按本机卷 UUID 选盘和板级 PID 1。PID 1 在 `/private/var` 挂载后核对实际块设备、文件系统、读写标志和原有模板标记，检查通过才继续启动。[挂载检查](evidence/k80-ios26-apfs-data-23g90.json)
+
+Recovery 回读工具已支持 APFS。使用本地保留数据回放时，工具重建了写入测试文件后的 4 GiB 卷。macOS 独立只读挂载确认文件之前不存在，重建后内容正确，六个容器身份及跳过设置标志均可读。真机跨启动验收将比较首次启动前及两次回收后的同一文件，以确认设备实际保存了本次会话的变化。[回读记录](evidence/k80-ios26-apfs-data-23g90.json)
+
+**K80 的持久 Data 优先沿用官方 sheng 的 APFS 路线。** 在保留原卷 UUID 和 `skipsetup` 的前提下，官方 DarwinBoot 将 K80 初始模板打包为 1,863,936 字节的种子。官方 RamBlock 用该种子和本机保存的数据重新打开了完整 4 GiB 卷，SHA-256 与真机回读转换出的 APFS 镜像一致。在副本上创建、同步和重命名文件后，K80 所用的 RamBlock 写入代码提交了 41 个变更页。另一进程重新打开后，全卷和文件内容均与 macOS 的提交结果一致。真机当前仍用 HFSX。23G90 原厂内核集合含 APFS 和 IOStorageFamily，K80 当前内核只接入了只读 APFS。下一步是接通该版本的可写文件系统，在机上复测保留数据和原版 App 登记。[构建、存储回放和原厂组件核对](evidence/k80-ios26-apfs-data-23g90.json)
+
+23G90 的 K80 内核已修正 APFS 卷 UUID 查询。同一容器中的两个卷此前都返回了容器 UUID，修正后各自与 macOS 读到的卷 UUID 一致。用同一版代码重读保留数据中的天气和计算器，76 个文件均与原厂文件一致。此项改变影响 APFS 路径，HFSX 实机中的个人会话及 App 登记问题仍待验收。[双卷回归与文件核对](evidence/k80-ios26-apfs-data-23g90.json)
+
+**已从真机回读生成可独立挂载的 4 GiB APFS Data 候选。** 在本机转换副本后，卷 UUID、6 个已有容器标识、两个 Setup 完成标志以及天气和计算器在内的 5,961 份原厂文件均通过回读。基于最近的真机原始快照，只需替换 2,601 个 4 KiB 存储页即可重建相同的 APFS 镜像。当前 K80 的 16 KiB 内核链接了只读 APFS 实现，实机可写 Data 仍由 HFSX 提供。后续需接通匹配 23G90 的原生可写 APFS 后端，再验证个人会话与 App 登记。[离线转换、独立挂载与重放证据](evidence/k80-ios26-migration-catalog-23g90.json)
+
+**天气和计算器仍待原生登记和启动验收。** `f3b09784` 继承了全部 50 个 App 的暂存结果，仅在 RAM 副本中移除同版本迁移标记，保留 `skipsetup`。系统识别了完成标记，本次复制 0 个文件。13 组串口样本覆盖到第 290 秒，临时 Data 全程零 I/O 错误。原版 `usermanagerd` 用空路径调用 `statfs64`，得到 `ENOENT`。截至最后一个样本，该进程在两条已监测的 `getfsstat` 路径上均未进入挂载表遍历。第 171 秒相机显示苹果标志和进度条，设备于 336.37 秒后自动回到 TWRP，七处保护窗口一致。[本轮构建、串口与回收证据](evidence/k80-ios26-migration-catalog-23g90.json)
+
+**持久 Data 中的 App 文件已核对。** `d123c2b1` 的 Recovery 快照中，5,961 个文件的字节与原厂来源一致，12,667 个目录及全部文件的模式、501:501 属主符合复制配方，6 个原有容器与两个 Setup 完成标志均保留。天气和计算器的安装容器尚未建立。原生 `lsd` 以用户 501 的 SYSTEM_PROXY 身份查询容器，17 次收到 `INVALID_PERSONA` 并在扫描应用前退出。`containermanagerd` 同轮记录 183 次个人身份列表查询失败。更早的 `084643f0` 也报告缺少个人身份，但其用户容器查询成功，LaunchServices 完成目录扫描，两款 App 仅登记为占位项。这两次启动的区别有助于区分用户容器失败与占位项安装这两个环节。后续持久 Data 连续性以 `d123c2b1` 的完整回读为准。[原始文件核验和逐次启动的容器查询](evidence/k80-ios26-migration-catalog-23g90.json)
+
+**系统 App 仍待安装、登记和启动验收。** 保留 `skipsetup` 的两轮真机对照均观察到原生迁移进程及其插件宿主启动。迁移进程读取了 57 份原厂插件清单中的 55 份，包括 `SystemAppMigrator` 的插件清单。只有 `00LaunchServicesMigrator` 与 `ContainerMigrator` 的可执行文件出现打开记录，尚不能据此判断哪个插件完成或阻塞。全量组成功复制 5,961 个文件，随后临时 Data 达到 1,280 MiB 上限，累计 319 次 I/O 错误。只保留天气和计算器时，76 个文件全部复制，临时 Data 全程零 I/O 错误，仍未观察到读取两款 App 的清单。两轮均在 337 秒内自动回到 TWRP。此前 K80 曾在相同的两个 Setup 完成标志下读到过两款 App 的清单。[精确构建、串口与回收证据](evidence/k80-ios26-migration-catalog-23g90.json)
+
+K80 在保留 `skipsetup` 的两次 23G90 真机对照中，都通过 UniXNU 原生复制路径把 50 个原厂 App 对应的 5,961 个文件写入临时 Data。串口都返回完成、1,122 MiB、零错误，与离线清单一致。修正了复制计数被后续串口字段覆盖的问题，独立结束报文也已在两轮收到。两组均移除了同版本的 `LastSystemVersion`，第二组另移除 `DMUserDataDisposition`。原生 `datamigrator` 均已启动，随后分别收到 11 和 12 个迁移状态样本，均未观察到迁移进程打开 `SystemAppMigrator` 或天气、计算器清单。**暂存已在真机验证，两款 App 的安装、登记和启动仍待验收。** 两轮分别于 336.55 秒和 337.23 秒自动回到 TWRP，七处保护窗口回读一致。[精确构建、串口、Data 对照和回归](evidence/k80-ios26-native-staging-23g90.json)
+
+23G90 系统 App 仍未通过登记和启动验收。本轮保留 `skipsetup`，在同一份 RAM Data 上恢复原厂 `installcoordinationd` 的 `LaunchEvents` 和 `KeepAlive`。串口确认天气、计算器的暂存可执行文件哈希匹配，原生迁移进程已启动。观察期内未记录到迁移插件打开目标清单，也未收到 LaunchServices 登记样本。K80 于 336.05 秒后自动回到 TWRP，七处保护窗口回读一致。另查重置后保留的 Data 快照，根镜像有原厂清单中的 50 个 App，Data 缺少 `staged_system_apps`。在离线副本里仅移除同版本迁移标记后，该目录仍缺失。此前另一轮在保留 `skipsetup` 且备有暂存文件时，原生迁移插件实际打开过两款 App 的清单。后续须核对从读取清单到原生安装、登记和启动的过程。[真机构建与 Data 快照对照](evidence/k80-ios26-coordination-launch-events-23g90.json)
+
+在 23G90 上对照了跳过设置向导与首启迁移。两轮都保留官方 PurpleBuddy 的完成标记。第一轮仅移除 12 份同版本迁移偏好，第二轮在其基础上补齐 5 个 Data 目录。两轮串口均确认原生 datamigrator 已启动、天气和计算器暂存可执行文件的哈希匹配。相机采样均显示苹果标志和进度条，观察期内均未收到完整的 LaunchServices 注册结果。设备分别于 336.67 和 336.57 秒自动回到 TWRP，七处保护窗口逐一相同。此前使用已有 Data 的试验已在保留 skipsetup 时读到两款 App 的迁移清单。系统 App 仍待正式登记和启动验证。[精确构建、串口与对照结果](evidence/k80-ios26-buddy-seed-control-23g90.json)
+
+视频时钟注册入口现在会向原生时钟框架发布 K80 的 VIDEOCC 节点。米核绑定共 22 个编号，19 个分别指向已注册的硬件对象。AHB、SLEEP、XO 三个常开门控对应空槽。主机执行实际命名空间代码，逐项查询 22 个编号，并覆盖越界、分配失败和发布后扫描失败。23G90 的 16 KiB arm64e 内核已完整链接。后续需接入复位控制器、probe 期间的电压投票、运行时电源管理和 VPU 启动，再在真机验证 HEIC 解码。[编号映射、内核和主机回归](evidence/k80-ios26-iris-provider-23g90.json)
+
+八个 K80 VIDEOCC 分支时钟已接入板级注册方法。23G90 原生构建中，供电调用曾间接引入旧 GPU 时钟根结构头文件。现由持有完整 ARC 类型的编译单元执行原有电压、使能和关闭操作，并逐项检查 Clang 实际选用的时钟头文件。清理旧镜像后重新完成 16 KiB arm64e 内核链接，未定义符号为零。原 GPU 分支轨迹对照、板级分支对象和供电故障回归通过。该构建只注册了时钟对象。[原生构建与回归记录](evidence/k80-ios26-iris-branches-23g90.json)
+
+四个视频只读分频器已复用原生 GPU HUB 后端，接入实际 CCF、板级对象和注册入口。寄存器位置、MVS0／MVS1 父时钟及回调行为均来自固定 K80 小米源码；分频寄存器只读，频率改变仍向真实父时钟传播。源码对照、原 GPU HUB 完整轨迹比较及板级故障回归通过。原生编译发现新增 include 引用了旧头文件，已补齐经内容核验的 VFS 映射；重新编译受影响对象并完整链接 16 KiB arm64e 内核通过，未定义符号为零。该次分频器构建尚未包含视频分支时钟。 系统 App 问题仍未解决；保留 dim10 和自动回收配置，未操作手机。[精确来源、构建与限制](evidence/k80-ios26-iris-dividers-2026-11-26.json)
+
+五个视频 RCG 已建立独立的板级对象，并接入实际原生注册入口。核对发现，现有图中的 `sleep_clk` 只有引用；新入口从真实 K80 ADT 读取固定时钟参数，复用既有后端，先注册并发布 sleep 父时钟，再注册五个 RCG。MVS0／MVS1 绑定实际 MMCX、MXC 电压类，保留 `pineapple-v2` 电压表。生产对象及板级方法的故障回归、受影响对象重编和完整 16 KiB arm64e 链接通过，未定义符号为零。**尚缺视频分频／分支时钟、完整 provider、正常 probe 结束及启动调用，不能据此认定解码或壁纸通过。** 未操作手机，保留 dim10 和自动回收配置；系统 App 问题仍未解决。[源码、构建及验证范围](evidence/k80-ios26-iris-rcg-objects-2026-11-26.json)
+
+视频 MMCX 电压类已离线接入实际带父链 ARC 后端。源码核对确认，PLL 的 MXC 无上游供电，视频 MMCX 则依赖 CX，不能直接套用单层后端。新实现保留真实父链，每次创建独立请求状态，正常停用通过既有递归释放处理；失败或未知结果停止后续请求并保留资源。未被借用的板级消费者可正常移除。生产后端及板级方法的主机故障回归、受影响对象重编和完整 16 KiB arm64e 链接通过，未定义符号为零。**仍待创建并注册视频 RCG 对象和完整 provider，没有启动调用或真机供电验证，HEIC／壁纸与系统 App 尚未验收。** 本轮保留 10% 亮度及既有回收配置，未操作手机。[实际源码、构建与生命周期限制](evidence/k80-ios26-iris-mmcx-2026-11-26.json)
+
+视频 RCG 后端已离线接入原生 CCF，使用 K80 `pineapple-v2` 的五组实际参数。AHB／MVS0／MVS1 保留安全停靠；XO／32 kHz sleep 按源码直接配置，频率重算不走 GPU 的 19.2 MHz 缓存回退。原 GPU 路径的完整操作记录保持一致，新视频时钟与小米原始重算函数、空电压表回调的对照通过；共享头文件使用方已重编，完整 16 KiB arm64e 链接通过，未定义符号为零。**板级子时钟对象、完整 provider 和启动调用仍待接通，尚未上机，不能视为 HEIC／壁纸或系统 App 验收。** 10% 亮度与回收配置继续保留。[精确源码、回归及限制](evidence/k80-ios26-iris-rcg-2026-11-26.json)
+
+视频 PLL 的板级初始化已连接真实后端：核对 K80 `pineapple-videocc-v2` 后，依次取得实际接口供电、配置 PLL0／PLL1、保持源码要求的 AHB／XO／sleep 时钟开启，再调用原生 CCF 注册并检查两路父时钟。配置的原始 `0/1` 返回分别保留；未知或失败结果停止后续操作并保留已取得的资源。生产板级顺序故障注入、原生配置后端和固定小米源码寄存器操作对照通过；受影响对象已重编，完整 16 KiB arm64e 链接通过，未定义符号为零。**这只是两路 PLL 父时钟入口，仍缺视频子时钟、完整 provider 和顶层启动调用。接口供电引用留给后续注册流程，不能提前当作完整 probe 结束释放。** 未上机，系统 App 与 HEIC／壁纸仍未验收，10% 亮度及既有回收配置保留。[实现、精确构建与限制](evidence/k80-ios26-iris-clock-parents-2026-11-26.json)
+
+23G90 视频候选已接入板级启动回调。设备树中的 VIDC 型号和启用状态匹配后，板级在 Metal 客户端发布成功后调度一次工作线程。线程从保留的设备树创建资源，启用 MVS0C 父电源，完成两级电源域、时钟与 IRQ 的初始化。此次探测止于固件启动前，正常结束时依次回收 IRQ、时钟、电源域和本次投票。主机故障注入和原生内核链接已通过。实际供电、IRQ、HEIC 解码和壁纸显示仍待真机验证。[构建、启动入口及历史验证记录](evidence/k80-ios26-iris33-board-probe-23g90.json)
+
+23G90 候选 `b48bba1533b5` 的串口以启动标识和实际传输槽报告 VIDC 探测状态。实机记录的槽 0 至 6 均为 `not-scheduled`。随后原厂 `launchd_cache_loader` 因 `Unable to find AMFI` 退出并触发 panic。本轮尚未执行 VIDC 上电或验证壁纸解码。[串口、构建和启动记录](evidence/k80-ios26-iris33-cdc-23g90.json)
+
+VIDC 板级上电入口在寄存器配置完成后，使用原有 GIC 接口注册 SPI 174，初始保持屏蔽。开始等待应答时打开这条线，一级中断屏蔽 SPI 并唤醒线程；线程读取 VIDC 状态后，向清除寄存器单写 1。主机回归覆盖提前到达、连续两次接收、超时、固件看门狗和正常释放。23G90 内核已完整链接。系统启动入口、固件队列和解码尚未联调，真机壁纸待验收。[输入、回归结果和链接记录](evidence/k80-ios26-iris33-irq-dispatch-23g90.json)
+
+VIDC 的中断已写入离线候选 ADT。Recovery 设备树指定高电平 SPI 174（GIC INTID 206）。23G90 的 `AddPHandle` 用 `AAPL,phandle` 登记中断父节点。对实际链接版本的 XNU 源码做主机回放，只给 GIC 加普通 `phandle` 时查找失败；补齐同值的 Darwin 属性后，XNU 解析得到唯一控制器和正确的三项中断描述。板级资源所有者在创建服务前检查此结果。16 KiB arm64e 完整链接通过，真机中断注册、HFI 应答和壁纸解码仍待验证。[源码回放与链接记录](evidence/k80-ios26-iris33-vidc-irq-binding-23g90.json)
+
+K80 的 VIDC v2 与 Pineapple Iris33 源码匹配同一固件名和四条复位线。候选增加了控制器时钟启用前的板级供电步骤。取得 XO 排他使用权并确认 MVS0C 电源域开启后，板级代码同时保持 AXI 和 MVS0C 复位至少 1 ms，再按顺序释放。主机测试覆盖复位读回失败、电源超时、同一控制器重复启停和父电源引用保护。23G90 完整链接通过。顶层 VPU 启动、带宽投票和解码尚未接通。[源码、寄存器轨迹与链接证据](evidence/k80-ios26-iris33-controller-23g90.json)
+
+VIDC 控制器现已在 MVS0C 上电前通过现有 GPU／显示互连管理器申请三条带宽，正常退出时撤销视频自己的请求。主机回归覆盖 GPU 与显示已有请求、两轮启停，以及每条路径在申请或撤销时失败的情况。真机带宽、视频解码及壁纸显示仍待验证。[板级实现与原生链接](evidence/k80-ios26-iris33-icc-23g90.json)
+
+K80 Recovery 设备树中，VIDC 主寄存器窗口从 `0x0aa00000` 起，长 `0xf0000`，紧邻 VIDEOCC。板级所有者独立取得两个映射，在电源和源时钟就绪后，按 Pineapple v2 顺序设置 12 个寄存器项，再直接写入 3 个单管线 NoC 寄存器。主机测试核对了访问顺序、屏障、XO 争用和窗口错误；中断接入、固件握手与壁纸解码仍待验证。[来源与离线验证](evidence/k80-ios26-iris33-vidc-registers-23g90.json)
+
+Iris33 两个电源域和三个门控时钟就绪后，板级入口通过原生 CCF 向 VIDEOCC 索引 3 的 `video_cc_mvs0_clk_src` 提交冷启动频率。Pineapple v2 将编解码频率表降序排列，取首项 533333333 Hz 后按源码乘 3，得到 1599999999 Hz；小米 MVS0 时钟表对应 1600000000 Hz 档。候选选用厂商提供的直接 CCF 分支。上轮板级流程持有 `startup` 调用 CCF，而原生共享电源后端要求释放该锁。本轮先标记时钟操作进行中，再释放锁执行 CCF；此时重入的上电和下电请求都会被拒绝。真实设备频率、固件启动及 HEIC 壁纸仍待验证。[频率来源、锁回归与完整链接](evidence/k80-ios26-iris33-startup-rate-23g90.json)
+
+Iris33 的板级上电入口现已覆盖 MVS0 硬件电源域。K80 Recovery 设备树把 VIDC 的 `vcodec-supply` 指向 MVS0，MVS0 的父域为 MVS0C。带宽、控制器、两路控制器时钟就绪后，入口取得 XO 复位独占权，上电 MVS0，等到电源应答后退还 XO，再启用 VIDEOCC 索引 2 并读回门控位。固件启动前可逆序撤销；缺失应答时保留父域及带宽。本阶段完成离线完整链接，启动频率、寄存器配置、固件启动及真机解码仍待验证。[MVS0 构建及回归记录](evidence/k80-ios26-iris33-hardware-power-23g90.json)
+
+Iris33 的控制器上电入口已接通 AXI0 和 MVS0C。复位释放后依次申请两个时钟，每次都通过现有 CCF 读回对应门控位。GCC 消费者使用运行时路径 `/gcc@100000` 和索引 188，VIDEOCC 使用索引 6。在启动视频硬件域之前，正常撤销按相反顺序退还时钟引用，再关闭控制器域和撤销视频带宽。已知读回为关及完成状态未知分别走回退和保留分支。此次验证覆盖主机回归与 23G90 内核完整链接；真机门控、视频硬件域和壁纸解码仍待验证。[实现与验证记录](evidence/k80-ios26-iris33-controller-clocks-23g90.json)
+
+K80 Recovery 设备树中的 VIDEOCC 接口使用 GCC 187（AHB）。小米 GCC 探测代码置位 `0x32004` 的 bit 0；视频解码器 AXI0 单独使用 GCC 188（`0x32018`）。候选已修正先前把 AXI0 注册到 187 的错误。板级接口准备会检查 AHB 使能读回，运行时切换供电引用时不会关闭 AXI0。四条 VIDC 复位线已按实际提供者绑定，主机测试覆盖相邻时钟位保护及复位脉冲。23G90 完整内核离线链接通过；VPU 上电调用、实机时钟和 HEIC 解码仍待验证。[构建、测试与源码依据](evidence/k80-ios26-iris-video-gcc-reset-23g90.json)
+
+视频 PLL 对象已离线接入实际板级所有者：两个原生 `NativeClockHardware` 使用独立可变字段，共享已准备的真实视频 MXC 电压类；父时钟复用现有 GCC／RPMh／sleep 节点，并与候选 ADT 的实际时钟引用核对。频率表与 K80 源码一致，没有固定返回的 XO 频率或替代供电回调。生产构造器及板级方法的 ASan／UBSan 故障注入通过，受影响对象已重编，完整 16 KiB arm64e 内核链接通过，未定义符号为零。下一步接通真实接口时钟和供电，再执行配置与 CCF 注册；本轮未接启动调用、未打启动包或操作手机，不是 VPU／HEIC／壁纸验收。开机低亮度设置继续保留。[精确源码、构建和限制](evidence/k80-ios26-iris-pll-objects-2026-11-26.json)
+
+视频运行时资源所有者已离线接入实际板级所有者：复用 K80 原生节点提升、独占打开、`getResources` 和受检查映射流程，完整校验候选 ADT 属性；VIDEOCC 只建立一份不可缓存映射，MVS0C／MVS0 使用其子范围。板级入口取得真实服务及映射后，接到既有 ARC 供电准备和独立 MXC 消费者。未借用时可以按真实解映射结果正常退还；借用后或不确定失败保留资源，设备树修改前的纯 CPU 分配失败正常释放。生产方法的主机故障注入、16 KiB arm64e 重编及完整链接通过。**仍缺 PLL 时钟对象、父时钟／接口时钟和启动调用；没有执行 MMIO、电源／时钟启用或真机验证，HEIC／壁纸未验收。** [来源、生命周期与精确验证](evidence/k80-ios26-iris-resources-2026-11-26.json)
+
+本轮纠正了视频资源入口的原生设备树格式：旧代码按 8 字节大端 FDT 读取 `reg`，实际 UniXNU ADT 使用 16 字节小端地址／长度。改用真实原生格式后，先前拒绝有效节点的回归通过；保留完整 64 位比较，拒绝截断或错误格式。另从固定 Recovery FDT 生成独立候选 ADT，新增 VIDEOCC、MVS0C 和 MVS0 节点，并将时钟／供电引用映射到已有 Darwin 节点；所有旧节点内容逐字节保留。主机测试直接消费该 ADT 的属性，实际 16 KiB arm64e 重编及完整链接通过。**原生服务创建、资源持有、时钟对象／注册和启动调用仍待接通；候选 ADT 未用于启动，HEIC／壁纸未验收。** [根因、最小修正及精确验证](evidence/k80-ios26-iris-native-adt-2026-11-26.json)
+
+本轮补齐视频 PLL 的电压调频入口，并建立独立 MXC 消费者。复查发现前一 CCF 候选的 `ClockVddRateChange` 仍拒绝视频类型；新增测试先复现失败，修正类型检查后，真实 PRE/POST 源码在升压、降压、错误／未知返回和重复调用下与原 GPU 路径一致。板级所有者现可复用既有 `NativeVddRail` 和电压等级类，完成无硬件操作的 PLL 供电对象准备；尚未发布时可正常移除本消费者，保留其他消费者。主机回归、实际 16 KiB arm64e 重编及完整链接通过。**视频 PLL 时钟对象、接口时钟和启动注册仍待连接，未上机、未验收壁纸。** [根因、实现、精确输入及风险](evidence/k80-ios26-iris-pll-mxc-2026-11-26.json)
+
+视频 PLL 已进入原生 CCF 分派：独立视频类型接入 round/recalc、注册类型检查、启动状态读取、父子关系校验、prepare/enable、正常 disable/unprepare 和 set-rate 的既有实现；保留原 GPU／GCC 枚举值与对应路径。实际 round/recalc 源码的旧 GPU／新 GPU／视频对照通过，公共头文件使用者全部重编，完整 16 KiB arm64e 链接通过。**这尚不是视频时钟注册完成**：板级仍须创建真实 MXC 电压消费者、持有 VIDEOCC 映射和接口时钟，再将视频 PLL、RCG／分频／分支时钟接到启动所有者。本轮未上机，完整 CCF 调频与供电生命周期仍待联测。[实际改动、精确构建与验证边界](evidence/k80-ios26-iris-ccf-2026-11-26.json)
+
+前一阶段已将视频 PLL 寄存器后端复用到现有原生 LUCID_OLE 实现：新增独立 VIDEOCC 类型，保留原 GPU／GCC 枚举值；两组 K80 配置逐字段对应固定小米源码。公共配置序列的旧 GPU／新 GPU／视频路径返回值及完整读写、延时轨迹对照通过。原生配置入口拒绝错误映射与上下文，禁止复制带自身引用的对象，保留真实返回和单次执行状态。所有受公共头文件影响的对象已重编，随后修正配置对象约束并仅重编该对象，最终完整 16 KiB arm64e 链接通过。**该阶段的 CCF 调频分派尚只选择 GPU 类型，视频时钟注册、父时钟／电压投票和启动调用尚未接通**；未打启动包、未上机，不能视为 HEIC／壁纸验收。[精确源码、构建、回归与限制](evidence/k80-ios26-iris-pll-2026-11-26.json)
+
+视频供电消费者已接入实际链接的 K80 板级所有者：VIDEOCC 的 MMCX／MXC 与 MVS0C 的 MXC→MMCX→CX 父链复用现有 ARC 聚合、RSC 及锁，不改用独立电源写入。正常停用后撤销本消费者引用；错误或未知返回保留资源并停止。主机测试覆盖三层引用释放、其他消费者保留及失败分支，所有受头文件影响的原生对象已重编，完整 16 KiB arm64e 链接通过。当前仅具备一次供电引用生命周期；VIDEOCC 时钟、GDSC 调用和启动所有者仍待接通，未上机、未验收 HEIC／壁纸。[实现、精确输入与验证](evidence/k80-ios26-iris-supplies-2026-11-26.json)
+
+视频电源域寄存器后端已离线接入：依据当前 K80 FDT，MVS0C／MVS0 使用 `CFG_GDSCR` 完成位，不能沿用 GPU CX 的 `PWR_ON` 路径。初始化、上电、HW／SW 控制切换及正常下电的完整读写／延时轨迹与固定小米源码对照通过；超时保留状态并停止后续操作。原生适配使用真实 IOKit 映射、锁检查和 MMIO，实际 16 KiB arm64e 完整链接通过。仍待接入父电源引用、VIDEOCC 时钟所有者及启动调用，未上机。[源码、回归与精确构建](evidence/k80-ios26-iris-gdsc-2026-11-26.json)
+
+VPU 固件认证调用链已离线接到现有 K80 SCM 后端：按顺序执行支持检查、元数据认证、内存设置、复制并封闭 CPU 窗口、AUTH 和视频保护配置，复用现有串行锁。另按小米 MDT 源码补齐元数据不可缓存属性，失败时保留不确定资源，成功后正常释放元数据。主机故障注入及 16 KiB arm64e 完整内核链接通过；仍缺实际电源／时钟所有者和启动调用，未进行真机认证，系统 App 与壁纸未验收。[精确源码、回归与限制](evidence/k80-ios26-iris-pas-2026-11-26.json)
+
+VPU 固件保留区的实际 CPU 映射路径已离线接入：复用 K80 ZAP 的保护机制，为 `0x9bb00000` 的 8 MiB 区域设置独立所有者，按运行时 XNU 内存范围拒绝重叠，拦截额外映射；复制后检查卸载结果并封闭窗口。三个受影响内核单元已重编，实际 arm64e 完整链接和主机并发／边界回归通过，GPU ZAP 原实现保留。该轮尚无启动调用者、PAS 或设备验证，不能宣称已取得真机保留区或修复壁纸。[实现、精确链接与限制](evidence/k80-ios26-iris-cpu-window-2026-11-26.json)
+
+视频固件加载已推进到实际 iOS26 内存接口：复用 houji 的 `QcomMdt`，K80 固件的元数据和全部加载段在主机缓冲中完成校验与复制；加载范围恰好为保留区的 8 MiB，元数据为 5,564 字节。实际 16 KiB arm64e 编译、完整 K80 内核链接和故障注入通过，完整链接未定义符号为零。当轮 Recovery FDT 已确认 `sm8650-vidc-v2` 的资源；尚未建立 XNU 对保留区的所有权，也未执行 PAS、VPU 或解码。链接验证产物未接启动入口、未打启动包；系统 App 与壁纸仍未验收。[来源、实现、风险和验证](evidence/k80-ios26-iris-firmware-loader-2026-11-26.json)
+
+视频解码初始化已接续：新增 HFI Gen2 初始化报文、版本查询及完整回包校验，与固定上游原函数逐字节对照通过，队列联测、ASan／UBSan 和 K80 16 KiB arm64e 部分链接通过。已从本机 `odm_a` 的只读 EROFS 中取得 `vpu33_4v.mbn`，设备端/本机 SHA-256 一致，来源为 `OS3.0.308.0.WOKCNXM`；临时挂载全部卸载，设备保持 TWRP。固件仅作原样复制与哈希核对，未认证、执行或嵌入内核。旧原厂 FDT 变体尚未与当前输入绑定，仍需板级所有者及解码接口；这不是壁纸或系统 App 验收。[精确源码、固件与验证记录](evidence/k80-ios26-iris-gen2-bootstrap-2026-11-26.json)
+
+壁纸解码离线实现：复用固定 Linux Iris 提交的真实队列收发算法，保留共享内存 ABI，并加入索引、长度、回绕和满队列边界检查。ASan／UBSan 与上游原函数对照通过；实际 K80 16 KiB arm64e 编译、驱动部分链接通过，未定义符号为零。原厂 FDT 存在 VIDC/v2 变体，并比参考 DTS 多一项复位，尚未选定运行变体或接通硬件。固件认证、电源/时钟、SMMU、IRQ、HEVC 会话和 OS 解码接口仍待实现；不能将此项记作 HEIC/壁纸验收。系统 App 原生个人会话问题仍未解决。[实现与使用条件](../native/video/README.md) · [精确来源和验证记录](evidence/k80-ios26-iris-hfi-queue-2026-11-26.json)
+
+本轮另修正了 KeyStore 输出错误处理：实际链接的 `MiniAppleKeyStore::answer()` 原先未检查复制字节数和结束传输结果，可能将短写报告为完整成功。故障注入复现四种错误；补丁后 11 项 ASan／UBSan 检查、16 KiB arm64e 完整链接及启动包回读通过。补丁同时进入通用 native release 和保留 Data 构建入口，不改变密钥格式、选择器或用户态。离线候选 `3f1b72d3…` 未上机；此缺陷与个人会话失败的因果关系仍未证实，不能宣称 App 已恢复。[源码、风险与验证](evidence/k80-ios26-keystore-output-2026-11-26.json)
+
+`dd0a871d9a3f441c800869b65f2e35a2` 再次确认低亮度写入和回读：DBV 307→30，一次写入、一次回读，ACK／超时均为 0。这里的 10% 是开机 DBV 的约十分之一，不是已校准的光学亮度或系统滑条百分比。单次启动在 337.19 秒后自动返回 TWRP，七处保护窗口一致；6 个容器、两个 keybag 文件身份及 `skipsetup` 保留。后续连续性检查使用本轮快照，不重置 Data。[精确构建与实机证据](evidence/k80-ios26-native-fs-control-2026-11-26.json)
+
+本轮将两槽原生输出观察替换为有界 `fsctl_internal` 结果记录，完整 16 KiB arm64e 编译、链接、封装及主机回归通过；不更改原生参数、返回值或生命周期。两个独立串口分片完整：`keybagd` 在 HFS `/private/var` 的一次 `0x40104a60` 调用返回 `ENOTTY`；尚未找到对应公开定义，不推断私有载荷或指令语义。`usermanagerd` 在本次快照范围没有进入该函数的调用，不代表所有文件系统操作都成功。[观察范围与源码](../patches/storage/ios26-unixnu-ramblock/README-native-fs-control.md)
+
+后续源码复查修正了上述观察器的挂载标志来源：`dd0a871d` 取自缓存 `vfsstatfs.f_flags`，其零值不能代表实时挂载能力；调用及返回值证据不受影响。新实现使用 `vfs_flags`，新增“缓存为零而实时标志非零”的回归先复现失败，修复后通过 ASan／UBSan、实际 16 KiB arm64e 编译和完整链接。离线内核 `543def8b…` 未打启动包、未上机，不因此重复诊断启动。[修正、测试与完整链接](evidence/k80-ios26-native-fs-flags-2026-11-26.json)
+
+系统 App 尚未恢复：仍有 17 次 `INVALID_PERSONA`、204 次个人身份列表读取失败，尚无 App 扫描。不能把这次不支持的控制调用直接认定为唯一根因。第 216.83、244.44 秒相机均为 Apple 标志；串口仅记录两个早期 Metal 会话，无后段扫描样本，CPU／GPU 已采样峰值为 44.6／39.6°C，不构成 GPU 或桌面验收。继续核对公开源码中的原生会话／卷初始化，不伪造能力或成功返回，不重复启动此诊断候选。
+
+`9f2951aa9ded4208ac8f54d402dd41cc` 保留 10% 开机亮度，串口再次确认 DBV 307→30；单次启动在 337.19 秒后自动返回 TWRP，七处保护窗口一致。6 个已有容器、两个 keybag 的 inode／长度／SHA 及 `skipsetup` 均保留。后续 Data 连续性检查使用本轮新快照。[精确构建与实机证据](evidence/k80-ios26-native-session-logging-2026-11-26.json)
+
+本轮只在独立只读根候选中开启原版 `usermanagerd` 的 Debug 持久日志，保留隐私配置和可执行文件。23G90 的该配置原本与 `bubbled` 共用 inode，合成时使用原生 HFS 文件操作拆分入口，并核验无关配置、launchd 签名和 GPU 文件不变。完整 16 KiB arm64e 编译、链接、封装及父镜像／缓存篡改拒绝检查通过。[配置工具与边界](../patches/storage/ios26-unixnu-ramblock/README-native-session-logging.md)
+
+原生详细日志现已生效：`usermanagerd` 收到的身份请求通过权限检查，能识别内核的 SYSTEM／100 和 SYSTEM_PROXY／200，但没有可返回的个人 persona；用户 501 的 `STATFS` 仍失败。日志中的用户卷类型仍为 `UserVolumeAPFSNative`、`NeedsMount=1`，两次不透明 keybag 读取成功。最早持久日志在启动约 82 秒，未覆盖全部早期初始化，不能把这些症状直接认作唯一根因。仍有 17 次 `INVALID_PERSONA`、205 次个人身份列表读取失败，没有 App 扫描，系统 App 尚未恢复。
+
+第 272.63 秒相机为 Apple 标志；串口只有两个早期 Metal 会话，没有后段扫描样本。已采样 CPU／GPU 峰值为 43.8／39.6°C，不构成完整 GPU 回归。下一步核对官方原生个人会话／卷发现路径与 K80 的真实卷接口，不把空路径失败改为成功，也不重复启动相同候选。
+
+`b255eba5f8ce48f480f1b1103f24b4ab` 保留 10% 开机亮度，DSI 再次读回 307→30；335.15 秒自动返回 TWRP，七处保护窗口一致。新 Data 的 6 个容器、两个 keybag 的 inode／长度／SHA 和 `skipsetup` 均跨启动保留。此次只扩大原生初始化输出观测，没有更改会话、文件系统、GPU 或用户态处理。[精确构建与本轮证据](evidence/k80-ios26-native-boot-output-two-part-2026-11-26.json)
+
+两个独立串口包收到 `usermanagerd` 120 字节和 `keybagd` 2794 字节，未报告淘汰、拷贝错误或锁争用丢失。可读消息显示系统 keybag 不存在、Crypto 加载及磁盘 keybag 更新失败；本次未出现原子交换失败消息。采样含少量非文本字节，完整传输不等于逐字节原始写入审计，也不证明个人会话建立成功。原生日志仍有 17 次 `INVALID_PERSONA`、204 次个人身份列表读取失败，未进入 App 扫描。
+
+两次相机观察均为 Apple 标志。本轮没有后段扫描样本，仅记录两个早期 Metal 会话，已采样 CPU／GPU 峰值为 43.2／39.6°C；不能沿用上一轮扫描结果宣称本轮 GPU 回归通过。主机回归验证新增两包之后，剩余 20 个槽仍容纳全部 300 个有序扫描样本，并拒绝混合快照或重叠分片。后续连续性核验使用本轮 `b255` 快照，继续保留低亮度设置；系统 App 和桌面仍未验收。
+
+`c73f899992d145bf84e36a20f9e12264` 已按机主要求启用暗环境低亮度：复用 K80 O11 DSI 传输，将实测开机 DBV 的约 10% 作为目标，并限制在原始值 15–64。真机一次写入使 307 降到 30，首次新鲜读回为 30，ACK／超时均为 0。这不是已校准的光学百分比，也不是系统滑条。iPadOS17 默认 dim64 行为保留；后续候选沿用 `--startup-dim10`。[本轮精确构建和真机证据](evidence/k80-ios26-native-boot-output-dim10-2026-11-26.json)
+
+本轮在 337.24 秒后自动回到 TWRP，七处保护窗口一致，没有再次重置 Data。回读确认重置后的 6 个容器全部跨启动保留，两个 keybag 的 inode、长度和完整 SHA 不变，`skipsetup` 有效。独立串口包完整收到原版 `usermanagerd` 的 120 字节早期初始化输出，包含 `DONE UMD_INIT`；`keybagd` 的尾部样本含 `DONE MKB_INIT`，但有 2282 字节被有界缓冲淘汰，不能冒充完整日志。标记只能证明执行到该输出，不能证明个人会话建立成功。仍有 16 次 `INVALID_PERSONA`、204 次个人身份列表读取失败，尚无 App 扫描；相机后段仍为 Apple 标志。
+
+188 个 2‑TE 窗口各有 60–61 次扫描、复制为 0；CPU／GPU 采样峰值 47.9／41.2°C，不构成 GPU 或 UI 功能验收。后续连续性核验使用本轮快照，种子仍为 `5356` 创建的新种子。[原版输出采样、传输完整性与低亮度边界](../patches/storage/ios26-unixnu-ramblock/README-native-boot-output.md)
+
+此前机主授权清除 iOS Data 后，`5356d567686445b999491b681e2ed328` 已完成重置及一次真机启动，334.99 秒后自动返回 TWRP。写入前逐页核对 `408bd41f` 的完整快照，只重置独立 iOS26 Data 区的 33 个头部／位图块；新种子保留初始模板与 `skipsetup`，不带旧会话文件或空 persona 模板。七处保护窗口一致，Android、分区布局和历史 iPadOS17 Data 未写入。旧 Data 原始回读快照保留在本机。[本轮构建、重置和回读证据](evidence/k80-ios26-fresh-data-reset-2026-11-26.json)
+
+新 Data 生成了 6 个容器，与旧 25 个容器无重合；原生服务重新生成 `persona.kb` 和 `usersession.kb`。但 `lsd` 仍有 17 次 `INVALID_PERSONA`，容器服务有 311 次个人身份列表读取失败，没有开始 App 扫描，天气和计算器未恢复。相机后段仍是 Apple 标志。此对照证明保留旧 Data 并非唯一原因；不能继续以保留旧会话数据作为阻碍，应修复原生会话／卷初始化。
+
+本轮 172 个 2‑TE 窗口各有 60–61 次扫描，但复制计数均为 0，早期 Metal 会话计数为 0，不构成 GPU 或桌面验收。CPU／GPU 已采样峰值为 50.3／43.6°C。34 条 Metal `BinaryArchiveMiss` 日志与清除前完全一致，不能作为此次重置新增故障的证据。后续构建须使用新种子 `ec9ba594…`、新 SHNGDATA 头和本轮快照；旧种子镜像不再匹配当前 Data。[重置工具与适用范围](../patches/storage/ios26-unixnu-ramblock/README-fresh-data.md)
+
+此前对照 `408bd41f7e634fbdba24ce743cdc09f5` 已在 337.23 秒后自动回到 TWRP。原版 `keybagd` 明确报告 `bootarg = 1` 和 enhanced APFS 模式，证明共享 Data 参数生效；但 `usermanagerd` 的个人会话错误与前一轮相同，仍有 `STATFS failed` 和个人 persona 缺失。`lsd` 17 次报告 `INVALID_PERSONA`，尚未开始 App 扫描，天气、计算器未恢复。本候选不作为修复采用，不重复启动相同输入。[原生日志对照与完整回读](evidence/k80-ios26-native-union-offline-2026-11-25.json)
+
+七处保护窗口一致，原 Data 标记、25 个已有容器、`skipsetup` 及目录元数据保留。身份文件没有重置，原空模板备份仍逐字节一致。第 161.06、275.87 秒相机均为苹果标志；串口只有两个早期 Metal 会话，没有后段扫描数据。已采样 CPU／GPU 峰值为 46.3／41.6°C，不构成完整 GPU 回归。后续必须使用本轮新 Data 快照核验连续性。
+
+前一目录对照 `757c4a716fef4572ab0b2a3ee2a4975b` 已完成单次真机验证，在 336.48 秒后自动回到 TWRP，七处保护窗口一致。回读确认九个缺失目录已创建，原有父目录的 inode、属主和权限未变，原 Data 标记、25 个已有容器和 `skipsetup` 保留。但个人会话仍未建立：原生日志有 17 次 `INVALID_PERSONA`、247 次个人身份列表读取失败，尚未开始 App 扫描，天气、计算器未恢复。第 151.56、261.89 秒相机均为苹果标志。串口有两个早期 Metal 会话，没有后段扫描数据；已采样 CPU／GPU 峰值为 45.3／42.0°C，不构成完整 GPU 回归。[本轮原生日志、目录元数据和回读](evidence/k80-ios26-native-union-offline-2026-11-25.json)
+
+目录准备复用固定 UniXNU `627c932a1573` 的会话目录清单，在原版 launchd 执行前检查父目录、挂载、属主及看门狗，仅补建缺少的空目录，失败时停止交接并保留现场。真实内核函数的 ASan／UBSan 主机测试、16 KiB arm64e 编译、完整链接和封装通过；本轮实机证明目录创建生效，也证明仅补目录不足以恢复个人会话。根镜像、Data 种子、GPU、固件、ADT 与菜单未改变。[源码与来源](../patches/storage/ios26-unixnu-ramblock/session-directories.json)
+
+本次重新查询 GitHub，固定官方主仓库 `3471aa3e8fba`、sheng `c8f92b208068` 和 houji iOS26 `98bc0960f960`。官方 [sheng PR #11](https://github.com/UniXNU/UniXNU-sheng/pull/11) 通过准备暂存 App 和移除临时存储标记恢复原生迁移；K80 当前精确 ADT 已无该标记。官方会话准备和检查脚本与本地固定版本一致；最新 App 暂存补丁只把 `sheng-staged-apps` 更名为 `staged-apps`，没有新增个人会话修复。houji iOS26 分支仍为已核验的同一提交。未采用 iPadOS27 的第三方 AppSync 用户态方案。[来源、精确提交及适用性核对](evidence/k80-ios26-native-union-offline-2026-11-25.json)
+
+该对照沿用官方文档的 `-apfs_shared_datavolume`，仅省去 `keepsyms=1` 以满足 1000 字节菜单上限，保留所有 GPU、触控和回收参数。16 KiB arm64e 编译、完整链接、打包回读及独立归档检查通过。官方会话用例使用 APFS／QEMU；K80 实机证明参数被接收，但 HFSX 上的用户 501 仍记录为需要挂载的 `UserVolumeAPFSNative`。这不足以确定卷格式是唯一根因，更不能把空路径查询的 `ENOENT` 改成成功。[参数来源](../patches/storage/ios26-unixnu-ramblock/shared-data-bootargs.json)
+
+官方 `AppleKeyStoreState` 已固定到 `6ff4f11d8fdf`，未修改的上游主机测试和 K80 实际 16 KiB arm64e 配方编译通过，尚未完整链接或部署。源码提供与板级身份绑定的软件密钥包装，仍不提供完整 keybag／个人会话后端；它与现有 MiniAppleKeyStore 的包装格式不同，直接替换会产生旧 Data 钥匙串兼容风险。本轮串口新增的 `keybagd` 不支持分支标记只标识调用者，无法确定具体操作或因果。下一步核对原生会话初始化的原始输出和实际卷后端，再选择有源码依据的最小修复；保留现有身份数据，不采用额外用户态补丁。[来源、编译及限制](evidence/k80-ios26-native-union-offline-2026-11-25.json)
+
+前一对照 `b8ae1c404c0845679875e337054e8a9d` 保留原生新清单、去掉一次性模板处理后，仍未建立个人会话。原生日志有 16 次 `INVALID_PERSONA` 和 247 次个人身份列表读取失败，未开始 App 扫描。回读确认清单字节、inode 和原模板备份保留；原 Data 标记、25 个已有容器和 `skipsetup` 一致。第 244 秒相机仍为苹果标志，335.18 秒自动回到 TWRP，七处保护窗口一致；两个早期 Metal 会话不构成完整 GPU 回归。[历史原生日志和回读](evidence/k80-ios26-native-union-offline-2026-11-25.json)
+
+前一真机对照 `92f9c707cab3471eae5654965fbc62ac` 确认：精确空模板被排他改名，备份仍为 inode 203、root:root、0600，内容逐字节一致；原生服务在原路径创建了新的 727 字节清单。只检查标准 plist 结构，看到一个不透明数据条目，没有解码其内容。`lsd` 仍有 17 次 `INVALID_PERSONA`，尚未进入 App 扫描；容器服务读取个人身份列表 247 次失败，天气、计算器未恢复。由此可知仅移走旧空模板不足以修复个人会话。[真机、文件回读与原生日志](evidence/k80-ios26-native-union-offline-2026-11-25.json)
+
+该轮在 336.42 秒后自动回到 TWRP，七处保护窗口一致，原 Data 标记、25 个已有容器与 `skipsetup` 保留。约第 145、291 秒相机均为苹果标志；串口记录两个早期 Metal 会话，未收到后段扫描计数，不能作为桌面或 GPU 完整回归通过。早期 CPU／GPU 采样峰值为 43.4／40.4°C，不代表完整运行期温度覆盖。该含一次性备份钩子的镜像不得重复部署。
+
+前一轮 `040233` 的容器日志确认系统组和系统 Data 缓存成功重建 19、12 个条目，用户应用缓存重建 6 个条目，个人身份列表则 225 次返回不存在。正常的系统容器访问与缺失个人身份并存，不能用所有容器或 SQLite 后端损坏解释这一结果。
+
+此前对照 `04023317c2604211a3aa24b03cd2f18d` 复用 UniXNU-sheng 的内核启动参数回退实现，将三个原有 K80 根卷开关作为内置默认值，命令行仍优先。实际菜单为 980 字节，恢复 `sb_wallpaper=0` 和 `keepsyms=1`，保留全部 GPU、看门狗和回收参数；根镜像、ADT、固件及 Data 种子未变。实际解析器的 ASan／UBSan 回归、16 KiB arm64e 编译、完整链接和封装通过。该选项仅用于原生任务缓存对照，未进入默认 release。[上游来源](../patches/storage/ios26-unixnu-ramblock/native-builtin-bootargs.json) · [构建与实机证据](evidence/k80-ios26-native-union-offline-2026-11-25.json)
+
+本轮于 336.97 秒自动回到 TWRP，七处保护窗口一致；新快照保留原 Data 标记、25 个已有容器及 `skipsetup`。串口记录两个 Metal 会话、187 个 2‑TE 窗口，每窗扫描 60–61 次；画面复制增量均为零，最后一个既有定时收尾窗口恢复慢扫并记录两次扫描。这不是屏幕可见 FPS 或桌面验收。相机在第 128.5 和 236 秒均拍到苹果标志，CPU／GPU 已采样峰值为 50.3／42.8°C。原生日志中 `lsd` 因 `INVALID_PERSONA` 无法取得用户容器，连续 16 次退出，尚未进入 App 扫描；保存的主屏布局仍缺天气、计算器。`usermanagerd` 仍报告个人 persona 不存在及会话 501 查询失败，内核对应记录为空路径查找返回 `ENOENT`，不能把正确的失败返回改成成功。34 条 Metal 缓存错误与前一对照相同，而前一对照已与能进入桌面的基线核对出相同消息集合，不能将这些消息单独定为根因。本候选不作为 App 或桌面修复采用；下一步核对原生个人会话的卷信息与初始化后端，继续以本轮新快照保证 Data 连续性。
+
+前一对照 `ea8fa1f0d3604124ab6205cf5703bace` 已完成 16 KiB arm64e 编译、完整链接和单次真机启动。内核按精确的保留 Data 输入加入可选 watchdogd 启动策略；回收快照确认文件内容及属主、权限、链接数符合预期，原有任务设置保留，独立 K80 回收看门狗继续启用。设备于 336.84 秒自动回到 TWRP，七处保护窗口一致，原 Data 标记、25 个已有容器和 `skipsetup` 保留。相机在第 168.9 秒拍到苹果标志，未取得桌面验收。原生日志中，`usermanagerd` 报告用户 501 的 `STATFS failed`，随后无法为该用户建立 persona voucher；`lsd` 连续 15 次因 SYSTEM_PROXY／`INVALID_PERSONA` 取不到用户容器而退出，尚未进入 App 扫描。回读布局仍只有设置和相册，缺天气、计算器。`backboardd` 记录 34 条 Metal `BinaryArchiveMiss` pipeline 加载错误；仅有早期串口进度，不能判定 GPU 回归通过，也不能将这些错误认定为唯一根因。该候选不作为修复采用。下一步核对原生用户会话的卷信息和 persona 建立条件，并与已能进入桌面的精确基线对照。后续 Data 连续性必须使用本轮新快照。[构建、回收与原生日志证据](evidence/k80-ios26-native-union-offline-2026-11-25.json)
+
+原生启动对照 `00adba44386a4fa193277c7d39afd174` 已完成 16 KiB arm64e 编译、完整链接和单次真机启动。沿用原版 23G90 任务缓存，按已固定的 houji 源码启用可选的缓存开发参数；该诊断模式不代表原生 AMFI 校验通过。串口记录启动任务越过 `launchd_cache_loader`，随后 `watchdogd` 退出触发 panic，尚未进入 GPU 桌面阶段，系统 App 恢复仍未验收。完整 panic 包的启动标识、CRC 和结束标记核对通过。设备于 153.73 秒自动回到 TWRP，七处保护窗口一致，CPU／GPU 采样峰值为 41.4／38.8°C。回收快照确认原 Data 标记、25 个已有容器和 `skipsetup` 保留。本轮四条 `watchdogd` 日志的正文均为 `<private>`，退出原因仍待核实；下一步核对已有 UniXNU 服务后端与启动策略，独立 K80 回收看门狗保持启用。[精确构建与实机结果](evidence/k80-ios26-native-union-offline-2026-11-25.json)
+
+组合候选 `c764984a0fb441a09b417b47a17f9226` 已完成 16 KiB arm64e 编译、完整链接和单次真机启动。原版 `usermanagerd --init` 退出码为 0，SYSTEM／DEFAULT／SYSTEM_PROXY 分配成功；本轮独立日志中，`lsd` 以 persona 200（SYSTEM_PROXY）查询用户容器，连续 12 次报告无法取得容器路径并退出，未进入 App 扫描。主屏布局仍有设置、相册，缺天气、计算器。设备于 335.01 秒自动回到 TWRP，七处保护窗口一致；原 Data 标记、25 个已有容器及 `skipsetup` 保留。串口记录两个 Metal 会话，但未收到后段呈现计数，不能判定完整 GPU 回归通过。此可选初始化组合不作为修复采用，上一轮基线保留；下一步核对完整个人会话的原生建立条件。后续 Data 连续性检查必须使用本轮新快照及其对应启动和挂载证明。[构建、原生失败与回收证据](evidence/k80-ios26-native-union-offline-2026-11-25.json)
+
+构建 `084643f08a2d49fb980265cf704c6193` 使用既有可写 iOS Data 卷保存原生日志。LaunchServices 完成重建，扫描 `/Applications` 的 10 个条目、CoreServices 的 16 个条目及 50 个占位条目；天气、计算器仍仅进入 `SystemAppPlaceholder` 检查。回收快照保留原 Data 标记、25 个已有容器和 `skipsetup`，主屏仍缺两款 App。设备于 334.86 秒自动回到 TWRP，七处保护窗口一致，串口记录两个 Metal 会话。当前 union 根镜像仍使用未调用原版 `usermanagerd --init` 的早期 PID 1；包含这一已有步骤的新 PID 1 随后与目录修复合并，结果见上方 `c764984a…` 记录。早先单独执行该初始化并未恢复 App，本轮会话错误也不足以证明它是唯一根因。[输入、回读与限制](evidence/k80-ios26-native-union-offline-2026-11-25.json)
+
+构建 `c5bffa6028884777bb0b6b2d9d30868d` 的内核串口观测确认：`lsd` 对应用目录执行 8 次批量枚举，累计返回 261 条目录记录（不是 261 个唯一 App），调用错误为零，覆盖 bindfs 和下层 HFS。既有成功打开记录为 `0x00ff`，包含天气、计算器的真实清单和可执行文件；最终两者仍登记为占位 App。先前 `MISTATE` 的零计数实际指安装服务的 `container type 1` 扫描，不能作为 `/Applications` 枚举失败的证据。下一步定位枚举之后的应用识别、校验及注册。设备于 334.9 秒自动回到 TWRP，七处保护窗口一致，建立两个 Metal 会话。[完整串口、枚举和回收证据](evidence/k80-ios26-native-union-offline-2026-11-25.json)
+
+构建 `274397e25c5e451a9ba95b01e0a742a9` 的串口确认 `/Applications` 挂载根与子文件的 ID 回查均通过，建立两个 Metal 会话。天气、计算器仍为占位 App；安装服务报告 `container type 1` 扫描为零，该数值不是 `/Applications` 的目录枚举结果。设备在 334.4 秒后自动回到 TWRP，七处保护窗口一致，CPU／GPU 采样峰值为 57.7／48.7°C。bindfs 根 ID 修正解决了接口错误，未解决完整的系统 App 注册问题。新增候选仅在内核观察目录枚举返回值，不新增用户态注册或暂存程序；主机并发计数、边界回归及 16 KiB arm64e 编译和完整链接通过。`builtin-apps` 明确保留为历史诊断和主机工具目录。[原生枚举证据](evidence/k80-ios26-native-union-offline-2026-11-25.json) · [历史目录说明](../patches/ios26/userland/builtin-apps/README.md)
+
 目标是 Redmi K80（`zorn`、SM8650-AB、Adreno 750v2／Gen7.9.1）上的 iOS 26.6.2（23G90）。当前工作覆盖 direct-ring GPU、Metal、显示呈现和 FT3683。完成标准包括同一精确构建的固件和 GPU 任务、Metal 渲染与呈现、真实触控及客户端和资源生命周期。
 
 ## 当前实机基线 · v572
@@ -9,6 +213,114 @@ iOS 26.6.2（23G90），16 KiB arm64e，启动标识 `9f7345c51b69420f891fe99af1
 v569 的 GPU 写回缓存一致性探针已完成离线编译、链接和受保护封装。其 CPU／GPU 双向可见性仍待该构建的实机证据。[离线构建](evidence/k80-gpu-v569-known-image-wb-offline-2026-11-22.json) · [封装记录](evidence/k80-gpu-v569-guarded-package-2026-11-22.json)
 
 v570 的串口包未覆盖完整操作期。v571 增设专用包，记录了定时恢复前后的显示状态。v572 沿用 v568 的呈现路径和 v571 的串口协议，在单次人工结束构建中取消健康状态下的定时重启和定时慢扫。故障看门狗、过温保护、已预置的 Recovery 和存储边界继续生效。本次仅启动一次，主机在 740.96 秒时确认 TWRP，七处保护窗口逐字节一致。[v570](evidence/k80-gpu-v570-manual-cadence-device-2026-11-22.json) · [v571](evidence/k80-gpu-v571-dedicated-cadence-device-2026-11-22.json) · [v572 封装清单](evidence/k80-gpu-v572-guarded-package-2026-11-22.json)
+
+持久 Data 的首次初始化启动建立了 2 个应用 Metal 会话。随后恢复同一份 Data 时，未加等待的对照未建立会话。`e25a33b2e5ca93ea200364439ff26aab` 在 PID 1 挂载 Data 前加入一次 6 秒等待，恢复了 2 个应用 Metal 会话，操作者确认图形加速工作。设备约 334 秒后自动回到 TWRP，回读确认 `skipsetup` 和 23 个已有系统容器保留。这次试验建立了时序对照，尚未定位最早缺失的依赖。计算器和天气仍只有占位登记。[持久 Data 对照证据](evidence/k80-ios26-built-in-apps-initial-audit.json)
+
+同一份 Data 的后续对照在 PID 1 挂载前等待 GPU 工作线程报告 GMU 就绪。10 秒构建因达到上限而放行，随后建立 2 个 Metal 会话。15 秒构建收到 GMU 就绪信号后放行，同样建立 2 个 Metal 会话。该工作线程仍由串口验证路径触发。内置 App 诊断候选复用同一根卷、固件和持久 Data 种子，记录 LaunchServices 和安装服务对所选原始 App 及占位文件的成功打开。[启动及诊断证据](evidence/k80-ios26-built-in-apps-initial-audit.json)
+
+串口后段确认原生 `lsd` 成功打开了完整计算器和天气的 plist 及可执行文件。Recovery 回读仍显示两者只有不完整占位登记，`skipsetup` 与已有系统容器保留。后续对照包使用从匹配 23G90 IPSW 直接提取的原始静态信任模块，沿用 DarwinBoot 的 TrustCache 加载路径。该包实机建立 2 个 Metal 会话，334.4 秒自动回到 TWRP。计算器和天气仍只有不完整占位登记。已取得的原生日志没有内核载入信任模块的直接确认。[App 登记及缓存对照](evidence/k80-ios26-built-in-apps-initial-audit.json)
+
+继承同一原厂信任模块的后续构建读取 XNU 自有的静态模块计数。实际启动的 17 个进度包均报告 `satc=0`。用该内核的编译配方预处理 `startup.c`，确认 ZORN 的头文件继承了 `BCM2837` 宏，相关条件省略了信任缓存运行时初始化和静态模块载入。23G90 供体清单存在原厂 AMFI、AppleImage4 和 CoreTrust，当前 K80 配置尚缺这三者的同构建早期启动接线。UniXNU 的 23F84 配置提供了该版本自己的早期 AMFI 入口。静态缓存未进入运行时已经确认，计算器和天气未登记的因果关系仍待验证。[启动诊断及源码证据](evidence/k80-ios26-built-in-apps-initial-audit.json) · [UniXNU 完整性与启动策略](https://unixnu.com/concepts/security)
+
+本机 23G90 构建的原生 XNU 配方启用了 persona。一次只读诊断启动建立 2 个 Metal 会话，334.6 秒自动返回 TWRP。回读确认数据标记、24 个已有系统容器及 `skipsetup` 保留。安装服务对计算器和天气均报告 persona 无法解析，两者仍为不完整占位。此次串口未收到后段 persona 诊断包，内核分配与查询结果仍未知。后续候选已编译链接、封装并回读，通过早期进度包发送同一掩码，待验证。 [实机回读和离线候选](evidence/k80-ios26-built-in-apps-initial-audit.json)
+
+后续构建 `35e98bdb7231403084875f7e60a20ee8` 在早期进度包和后续呈现采样中均记录到 `usermanagerd` 的 persona 信息查询返回 `ESRCH`。采样内未观察到分配或查找操作的返回，用户会话建立仍待定位。前一轮 Data 清单逐字节匹配 houji 的空白 persona 模板。该构建建立 2 个 Metal 会话，普通呈现有 164 个 2‑TE 窗口，每窗 60–61 次接口扫描，回收前最后一个恢复配置窗口有 2 次扫描。设备在 333.7 秒自动返回 TWRP，七处受保护窗口一致。本轮只读回读保留原 Data 标记、24 个系统容器和 `skipsetup`。计算器和天气仍是不完整占位，安装服务再次报告无效 persona，`usermanagerd` 记录找不到用户会话 keybag。[启动、串口和 Data 证据](evidence/k80-ios26-built-in-apps-initial-audit.json)
+
+构建 `329e741dd8ec4669858fe75bb795b574` 确认 MiniAppleKeyStore 发布成功，17 个早期进度包和 12 个后段包都只记录到发布位。三个观察组在采样内没有进入其调用入口，persona 仍只有信息查询返回 `ESRCH`。同轮建立 2 个 Metal 会话，166 个普通呈现窗口各记录 60–61 次接口扫描，334.9 秒自动回到 TWRP。只读回收确认 Data 标记、24 个容器和 `skipsetup` 保留，计算器和天气仍是不完整占位。当前证据将排查重点移到原生启动作业与会话建立的入口。[KeyStore 与 persona 串口证据](evidence/k80-ios26-built-in-apps-initial-audit.json)
+
+当前 K80 根卷所有者要求 `rd=md0`，切换为非 RAM 根启动会进入 XNU 的根卷认证检查。主机对 32 GiB 的实际 HFSX 根卷重新核验有效镜像 SHA-256，并用原版 VerifiedRoot C 实现和 RSA 测试签名验证 64 KiB 分组哈希表与签名策略。两者合计约 16.1 MiB。FAT 分配表实测显示原包空闲 157.3 MiB。此前记录的约 28.2 MiB 是归零的旧簇内容量。主机篡改检查和 arm64e 交叉编译通过。[主机证据](evidence/k80-ios26-built-in-apps-initial-audit.json) · [VerifiedRoot](https://unixnu.com/drivers/verified-root)
+
+构建 `d9e17cc12ed74ed0a271ab8546d773eb` 在 K80 UFS 根卷读取路径中按 64 KiB 验证内容。缓存未命中时，驱动读取 16 个 4 KiB 页、应用已核验的 overlay，再核对内核嵌入的分组 SHA-256。主机回归覆盖表、底层读取和 overlay 损坏。16 KiB arm64e 完整链接、启动包回读和本次真机只读根卷挂载均通过。设备建立 2 个 Metal 会话，177 个普通呈现窗口各记录 60–61 次接口扫描，335.9 秒自动回到 TWRP，七处保护窗口一致。新包 FAT 实测空闲 141.3 MiB。只读回查确认 Data 标记、24 个已有容器和 `skipsetup` 均保留。保存的桌面布局仍只有设置和相册，`usermanagerd` 仍报告找不到用户会话 keybag。启动沿用 `rd=md0`，原生启动模式的根认证仍待打通。[根卷读取与实机证据](evidence/k80-ios26-built-in-apps-initial-audit.json)
+
+构建 `70779c5eb4554a209b27c93b89520fe1` 使用 UniXNU VerifiedRoot 和 Mbed TLS 3.6.7 对同一只读根卷的分组表做 RSA-3072 签名验证。本轮使用测试签发密钥，主机回归拒绝错误签名、卷标识、代数和分组表，ASan／UBSan 检查通过。真机挂载签名根卷，建立 2 个 Metal 会话，176 个 2‑TE 普通呈现窗口各记录 60–61 次接口扫描，336.8 秒自动回到 TWRP，七处保护窗口一致。
+
+原生启动候选 `f4ba9a48dbd4487bac32c89906598716` 使用 `rootdev=md0` 选择同一 K80 UFS 根卷，保留 Apple 原根认证调用。HFS 返回不支持该 ioctl 时，仍须通过独立签名、只读 HFS 挂载、实际设备号和卷 UUID 检查。已复核参与链接的 HFS ioctl 与 UUID 源码，16 KiB arm64e 完整链接和启动包回读通过。单次真机试验在 88.4 秒后自动回到 TWRP，七处保护窗口一致。串口未收到该次数据，专用日志块仍为上次记录，Recovery 启动原因属性和 pstore 均未提供本次失败信息。参与链接的 IOKit 源码显示，最终根设备选择支持 `rootdev`，前置文件系统匹配等待只识别 `rd`。对 `rootdev=md0`，该路径会从 100 ms 等待上限走到 30 秒上限。候选 `a626f0dd63294159b59d2491b7e024f3` 将等待解析与最终选择对齐。实机仍在 88.3 秒后自动回到 TWRP，七处保护窗口一致。录像于 18–47 秒拍到 `IOPlatformExpert.cpp` 的平台驱动 panic。精确链接的 `ZornPlatformTrial26.c` 在 GenericARMPE 启动前仍强制要求 `rd=md0`，因此原生模式无法通过平台准入。候选 `f9661ca03eb74fabadc480c16585941a` 统一平台准入、根卷所有者与 IOKit 前置等待的选择判断。实际 XNU 解析器的 14 个主机用例通过 ASan／UBSan，完整链接、回读和单次启动归档通过。 [签名验读与原生启动候选](evidence/k80-ios26-built-in-apps-initial-audit.json)
+
+候选 `f9661ca03eb74fabadc480c16585941a` 单次真机启动已通过平台准入，原生模式挂载签名 HFS 根卷。串口记录 persona 操作成功和 GMU 启用，本轮在建立 Metal 会话前因 `launchd_cache_loader` 返回 `errSecCSStaticCodeNotFound` 触发 panic。完整 panic 文本传输及 CRC 校验通过，设备于 133.2 秒自动回到 TWRP，七处保护窗口一致。恢复后只读回查确认 Data 标记、24 个已有容器和 `skipsetup` 保留，并读到本次创建的 `usersession.kb`。回查的桌面布局仍缺天气和计算器。[原生启动及 Data 证据](evidence/k80-ios26-built-in-apps-initial-audit.json)
+
+构建配方在生成早期 K80 根卷时主动移除了 `/System/Library/xpc/launchd.plist`。对参与本次试验的三个本地根镜像逐一只读核对，确认该文件缺失，原版分离签名仍在。已从 iPhone18,1 的 Apple 23G90 IPSW 取回原版缓存，缓存及现有签名通过主机严格验签，单字节篡改被拒绝。复用现有 HFS 源码和只读根卷的差分页机制，恢复相同的缓存字节。通过离线签名验读、数字所有权及 HFSX 完整性检查。候选 `95b55670acb24a538a96742bec29f0a6` 通过 1,227 页完整回放、签名根哈希表回归、16 KiB arm64e 链接和启动包回读。与上一个候选相比，FAT 内只有内核成员发生变化。设备验证覆盖原版启动作业、应用注册、`skipsetup` 与 Metal。[恢复工具](../patches/storage/ios26-stock-app-view/restore-stock-launchd-cache.py) · [缓存及验签记录](evidence/k80-ios26-built-in-apps-initial-audit.json)
+
+候选 `95b55670acb24a538a96742bec29f0a6` 已进行一次真机验证。原生根卷挂载及 Data 启动前连续性校验通过。启动越过先前的 `SecStaticCodeRef` 错误，`launchd_cache_loader` 随后报告 `Unable to find AMFI`；同次日志仅记录当前 AMFI 兼容策略的发布，尚未证实原版加载器期望的接口已接入。实机在 133.2 秒后自动回到 TWRP，七处保护窗口一致。只读回查确认 Data 标记、24 个容器、已有用户会话 keybag 和 `skipsetup` 均保留。本轮 GMU 启用，Metal 会话仍为 0。另一个机型有相同的原始 panic 记录，可用于症状对照。[本次串口与回收记录](evidence/k80-ios26-built-in-apps-initial-audit.json) · [Topaz 原始记录](https://github.com/MakrSas/ios-topaz/blob/topaz/NOTES.md) · [UniXNU 完整性和启动策略](https://unixnu.com/concepts/security)
+
+对照构建 `6553887f246e478a865b4780fede6085` 复用 `70779c5eb4554a209b27c93b89520fe1` 的签名根卷、`rd=md0`、ADT、固件和 Data 种子。启动前将完整 Data 读回和新建会话 keybag 所在的原生启动快照比对。实机进入锁屏并建立 2 个 Metal 会话。普通呈现记录 177 个 2‑TE 窗口，每窗 60–61 次接口扫描，回收配置的最后一窗为 2 次扫描。设备在 335.1 秒后自动回到 TWRP，七处保护窗口一致。CPU／GPU 串口采样峰值为 47.1／40.4°C。
+
+回收后的只读快照确认 Data 标记、24 个已有容器、`usersession.kb` 和 `skipsetup` 保留。串口的 persona 查询仍返回 `ESRCH`，本轮原生日志报告找不到个人 persona 和请求的 keybag 会话。安装服务对计算器及天气均报告系统 persona 解析失败，保存的主屏布局仍缺两者。这个对照确认 `usersession.kb` 文件留存后，现用 GPU 启动路径仍未建立可用的 persona 会话。原生启动已越过缓存文件缺失，仍待接通与 23G90 对应的 AMFI 服务。参考机型的公开记录使用了不同的缓存配置，K80 沿用原版签名验证。[启动与 Data 回读](evidence/k80-ios26-built-in-apps-initial-audit.json) · [同版 K90 记录](https://github.com/iola1999/hackios-redmi-k90-annibale/blob/84a04e06dd89e07baf0c16e0f7856e7f06a400ee/docs/analysis/2026-10-28-ios26-icon-model-and-launchd-cache.md)
+
+候选 `ea619b86eee54202b3f2be073dc8b9e4` 在已验证挂载持久 Data 后，由 K80 自有启动器运行原版 `usermanagerd --init`，再交接给既有 launchd。`--init` 的来源是 houji 的原始启动作业记录和 K80 原生启动对照。启动器等待最多约 10 秒，超时后只处理其启动的子进程，再等待最多约 2 秒。子进程状态不明时保留看门狗回收。主机 ASan／UBSan 回归覆盖模式分支、退出、超时和回收。默认启动器源码与上个版本一致。独立根卷完成签名和差分页回放，原版启动作业、Metal 客户端配置、固件、ADT 和 Data 种子均保持对照值。16 KiB arm64e 完整链接、封装和单次启动准备通过。[源码与验证记录](evidence/k80-ios26-built-in-apps-initial-audit.json)
+
+候选 `ea619b86eee54202b3f2be073dc8b9e4` 已完成一次真机试验。串口记录 `usermanagerd` 的分配或预分配组首次从 `0x400` 变为 `0x501`，表示本轮同时观察到分配成功、查询成功和部分查询返回 `ESRCH`。建立 2 个 Metal 会话，188 个普通呈现窗口各有 60–61 次接口扫描。本机摄像头在约 155 和 217 秒均观察到 Apple 开机标志。本轮尚未验证到锁屏，串口也没有记录到 LaunchServices 或安装服务成功打开两款目标 App。设备于 337.2 秒自动回到 TWRP，七处保护窗口一致。此候选仅用于定位会话启动，上一版锁屏对照继续作为验收基线。[串口与回收证据](evidence/k80-ios26-built-in-apps-initial-audit.json)
+
+回收后的只读快照保留原 Data 标记、24 个已有容器、已有 keybag 和 `skipsetup`。本轮原生日志记录两次成功取得会话 keybag，会话仍标为 `NeedsMount=1` 和 `UserVolumeAPFSNative`。随后 `usermanagerd` 对会话 501 报告 `STATFS failed`，`lsd` 多次返回 `INVALID_PERSONA`。SpringBoard 已完成工作区握手，但没有锁屏和应用登记验收。只读检查证实 `/var` 正确指向 `private/var`，Data 上的 `mobile` 目录存在且归 501:501，实际 Data 文件系统为 HFSX。出错的 `statfs` 路径和 errno 仍待核对。UniXNU 官方 owner Data 方案按 APFS 卷 UUID 选择 Data，其接入须匹配 K80 实际 23G90 后端，另行验证现有 Data 的连续性。[会话交接日志](evidence/k80-ios26-built-in-apps-initial-audit.json) · [UniXNU Data 方案](https://unixnu.com/guide/userdata)
+
+候选 `003f2b1afd3b41998bbb656a8487c4b8` 接入可选的 `SFS26` 串口诊断，对 `usermanagerd` 记录标准 `statfs` 与 `fstatfs` 的查询阶段、errno 和返回的挂载类型。它使用固定路径类别和有限槽位。此轮新增探针误将空指针传给 `copyinstr` 的长度输出参数，触发内核 data abort。完整 panic 经 CRC 校验，链接符号和本轮编译所用的 XNU 源码均指向该调用。设备在 143.5 秒后自动回到 TWRP。本轮在首个 GPU 会话前结束，未得到会话查询的可用结果。
+
+修正候选 `34a01c3e9fd343e29ac66dc3e663600f` 传入有效的长度输出变量。主机 ASan／UBSan 测试使用与 XNU 一致的长度写入行为，覆盖查询成功、路径读取失败、重复结果、槽位上限和 300 个显示扫描样本。新候选已完成 16 KiB arm64e 链接和启动包回读。根镜像、根卷签名、ADT、固件、Data 种子和启动参数与前一对照一致。[会话查询诊断](../patches/storage/ios26-unixnu-ramblock/ZornStockSessionStatfs26.inc) · [构建及回收证据](evidence/k80-ios26-built-in-apps-initial-audit.json)
+
+修正候选在 335.2 秒后自动回到 TWRP，七处保护窗口读回一致。串口前段记录两个 Metal 会话，CPU／GPU 采样峰值为 45.9／40.4°C。此次仅收齐前段启动包，未收到后段扫描和 `SFS26` 包。恢复后只读回查保留了 Data 标记、24 个容器和 `skipsetup`，本轮日志仍有一条会话 `STATFS failed` 和 15 条 `INVALID_PERSONA`。保存的图标布局中仍缺计算器和天气。候选 `ceefa1f2bf2d441c9c097f8b6683cbdb` 增加前段 `sfs260` 至 `sfs263` 字段，分别上报路径和文件描述符查询的首组成功或失败样本。它们仅追加在已有字段之后，保留后段显示扫描的数据空间和传输次数。[串口及回收证据](evidence/k80-ios26-built-in-apps-initial-audit.json)
+
+本地 houji `98bc0960f96076de8e8d16efcfb0c0603b166b85` 的 `docs/device-tests.md` 记录，v52／v54 补齐空容器目录前后，LaunchServices 代理和路径匹配均为 22／256。Dizi 的已记录方案由 NativeRamBlock 发布 APFS 种子，再按卷 UUID 挂载可写 Data。K80 已保留的 HFSX Data 需要按实际会话查询结果继续定位。[Dizi 实机记录](https://github.com/vildangil/UniXNU-Dizi-Ruan/commit/357c534a38b3f527fb7736a5d326f81129211a0e)
+
+候选 `ceefa1f2bf2d441c9c097f8b6683cbdb` 的前段诊断四字段连续完整传出七帧，各槽仍为空。随后 `launchd.ios` 查询设备树名称时在 `IOPlatformDevice::compareName` 触发 IA PAC panic，早于会话查询结果出现。完整 panic 通过 CRC 校验。参与链接的 XNU 将 provider 直接转成 `IOPlatformExpert` 后调用虚方法。参与链接的 K80 QTB 路径会将同类节点挂到 SMMU controller；该类型不满足名称匹配的假设。发生 panic 的具体节点仍待确认。设备在 133.2 秒后自动回到 TWRP，七处保护窗口一致，回收后的本地只读快照保留原 Data 标记与全部 24 个容器。[构建、panic 与 Data 证据](evidence/k80-ios26-built-in-apps-initial-audit.json)
+
+候选 `5348a371fa24427b96a002267ad4b2d6` 在名称匹配和资源查询时保留实际父节点，平台专家沿用 XNU 原有分派，SMMU 下的 QTB 使用设备树名称和地址。原有 GPU 所有者仍检查节点类型和寄存器窗口。此次启动越过上轮 panic，串口记录两个 Metal 会话，2‑TE 模式下 188 个约一秒窗口分别扫描 60–61 次。设备在 335.1 秒后自动回到 TWRP，七个保护窗口回读一致。[QTB 名称与资源查询](../patches/storage/ios26-unixnu-ramblock/ZornQtbPlatformDevice26.inc) · [真机证据](evidence/k80-ios26-built-in-apps-initial-audit.json)
+
+本轮 `usermanagerd` 的 `statfs64` 在路径查找阶段返回 `ENOENT`。前段六帧和后段四组传输上报同一样本，路径标签为 `other`。回收后重新只读采集取得 494519 个有效页，Data 标记和 24 个已有容器仍在。此前的完整快照中缺少 UniXNU 用户管理目录 `/private/var/PersonaVolumes`，这一缺目录现象与串口错误的关系仍待验证。[会话诊断](evidence/k80-ios26-built-in-apps-initial-audit.json)
+
+候选 `f25bc43cfae94c51b64cc84f8fd4fcf3` 在启动原版 `usermanagerd --init` 前补建 `/private/var/PersonaVolumes`。回收快照确认该目录属主为 0:0、模式为 0755。前段和后段串口均记录 `statfs64` 查找空字符串返回 `ENOENT`。同次原生日志中，`lsd` 的首条 `INVALID_PERSONA` 早于会话 501 的 `STATFS failed`。两次 keybag 读取成功，个人 persona 清单仍与原空模板相同。图标布局仍有设置、相册，缺天气、计算器。原 Data 标记、24 个容器和 `skipsetup` 均已复核。两个 Metal 会话建立，189 个 2‑TE 窗口各扫描 60–61 次。CPU／GPU 采样峰值分别为 46.7°C／40.4°C，336.8 秒自动回到 TWRP，七处保护窗口一致。[目录准备源码](../patches/storage/ios26-unixnu-ramblock/ZornPersonaVolumeDirectory26.inc) · [串口、会话日志与快照](evidence/k80-ios26-built-in-apps-initial-audit.json)
+
+构建 `637ddc183f23414a8eabaa2d2992faf6` 中，PID 1 成功回收原版 `usermanagerd --init`，退出码为 0。串口记录到 usermanagerd 分配 SYSTEM、DEFAULT 和 SYSTEM_PROXY，三类分配均未携带路径。同轮日志有两次 keybag 读取成功、一次会话 501 的 statfs 失败和 15 条 INVALID_PERSONA。回收快照中的个人清单与 houji 的空模板逐字节相同。主屏仍缺计算器和天气，Data 标记、24 个容器和 skipsetup 保留。设备于 335.1 秒自动回到 TWRP，七处保护窗口一致。已离线封装两份独立 RAM Data 对照镜像，初始化清单仅差预置的空 persona 条目，两组均在约 337 秒后自动回到 TWRP，七处保护窗口一致。两组均未收到应用注册样本，空清单的因果关系仍待确认。[串口、快照与对照构建](evidence/k80-ios26-built-in-apps-initial-audit.json)
+
+后续构建 `88bbbb4aa3e0416293c78b5b250f3243` 沿用省略空模板的根镜像。XNU 文件执行通知依次记录到用户管理、应用暂存，随后累计覆盖 launchd 和注册观测程序。整个观察期没有应用注册样本。下一步需区分观测程序退出、等待 LaunchServices 及结果上报失败。[串口解码与单次回收](evidence/k80-ios26-built-in-apps-initial-audit.json)
+
+同根镜像的 `52f09c90a3e64935929b892cccad3365` 已完成一次实机启动。暂存进程退出码为 0。XNU 记录到注册观测程序的执行，串口窗口内未记录到它退出或返回应用样本。两项应用注册状态仍未知。设备于 336.5 秒后自动回到 TWRP，七处保护区回读一致，CPU／GPU 采样峰值为 55.4°C／47.5°C。[回收与退出状态](evidence/k80-ios26-built-in-apps-initial-audit.json)
+
+构建 `b8055a032e2d488e8cc9e2864e3389de` 使用独立 RAM Data。观测程序在显式加载 CoreServices 前上报，已核实暂存目录中的计算器、天气可执行文件均匹配原始 SHA‑256。随后未收到完整注册样本，尚不能确认两个应用已安装或可启动。设备在 336.5 秒后自动回到 TWRP，七处保护区一致。[实机串口与根镜像清单](evidence/k80-ios26-built-in-apps-initial-audit.json)
+
+持久 Data 的启动 `637ddc183f23414a8eabaa2d2992faf6` 中，原版 DataMigration XPC 服务在退出检查时仍列出 `migrate` 和 `userDataDisposition` 事务。该启动的安装日志未找到两款应用的安装结果。历史日志可将两款 App 的占位移除资格查询和 persona 报错联系起来，目前缺少这两款 App 的原生安装失败回执。[按启动 UUID 提取的日志](evidence/k80-ios26-built-in-apps-initial-audit.json)
+
+隔离 RAM Data 构建 `978c4dd9dd034991afd3ab71a347e6a8` 的串口确认原版 `datamigrator` 启动，计算器和天气的暂存可执行文件均与原件哈希相符。观测期间未记录到迁移进程打开 `SystemAppMigrator` 或两款 App 的暂存清单，两个暂存目录也没有删除或改名通知。设备在 336.1 秒后自动回到 TWRP，七处保护窗口一致。CPU／GPU 采样峰值为 58.3／49.9°C。[精确镜像与串口结果](evidence/k80-ios26-built-in-apps-initial-audit.json)
+
+参考 houji 的平台 UUID 接入，两个隔离候选曾在 ADT 的 `/chosen` 增加独立的软件 UUID。两轮分别在 92.2 和 94.2 秒后自动回到 TWRP，七处保护窗口均一致。第二轮相机录到 `Kernel data abort`。相机可辨认地址范围内的四个对齐地址均落在该构建 `GenericARMPE::start` 调用启动 CPU 的同一源码行。完整寄存器和故障指针仍缺证据。[启动、回收和相机证据](evidence/k80-ios26-built-in-apps-initial-audit.json)
+
+构建 `61255c6b6a0d43098c8af783288ff660` 恢复已验证的原 ADT，将软件 UUID 接入限制在独立 RAM Data 的 BSD 初始化路径。主机回归覆盖已有属性、分配失败、拒绝写入和重复调用。单次实机越过启动 CPU 的源码位置并显示 `bA`。观察期内未收到根卷挂载确认或 UUID 发布回执，336.1 秒后自动回到 TWRP，七处保护窗口一致。该可选路径未进入日常启动配置。两款 App 仍待原生安装及启动验证。[精确输入和阶段码证据](evidence/k80-ios26-built-in-apps-initial-audit.json)
+
+从候选根卷的计算器和天气取得的原版 CodeDirectory 哈希都命中 23G90 IPSW 的静态信任缓存。macOS 严格校验报告旧式资源封装规则，独立原版根卷对照有相同输出。实机是否载入并使用该缓存仍需验证。[原版签名与缓存条目](evidence/k80-ios26-built-in-apps-initial-audit.json)
+
+系统 App 路线以已保留的 Data 和 `skipsetup` 为基线。UniXNU PR #41 解决的是 Data 挂载遮住原版暂存目录，首启仍由系统迁移完成安装。K80 已在串口核对暂存文件，继续搬运同样的文件无法消除目前的差异。Sheng 的 iPadOS 27 路线在保留迁移完成种子的同时，把只读应用目录呈现给 `/Applications`，并通过 `vfs_vget` 支持文件 ID 查询。K80 已复用该结构并观察到原生 `lsd` 打开两款 App 的完整文件，最终登记仍停在占位路径。Houji r284 的 32 款注册和计算器启动属于 iOS 16，其 iOS 26 v54 对照仍记录 22/256。后续对照需要在已验证的启动和保留 Data 路径上分别核对 23G90 原版信任链与实际 LaunchServices 登记结果。平台 UUID 仍是隔离试验项。[UniXNU PR #41](https://github.com/UniXNU/UniXNU/pull/41) · [Sheng 源码](https://github.com/UniXNU/UniXNU-sheng/commit/41168fa90f180e43f91d67c985927086d53341a9) · [houji iOS 16 记录](https://github.com/lonzzi/UniXNU-houji/blob/main/docs/system-apps.md) · [K80 与 houji iOS 26 证据](evidence/k80-ios26-built-in-apps-initial-audit.json)
+
+按启动 UUID `93186171-B48D-4F60-A2AD-60BD943373EA` 回放原生日志。此轮 LaunchServices 完成重建，设置和相册有 `System` 检查记录，计算器和天气仅有 `SystemAppPlaceholder` 检查记录。两款 App 的占位登记均回报成功，仍被标为不完整。相册在占位可移除性查询中也出现同样的 persona 错误，同时成功进入 `System` 检查并留在主屏布局。这条 persona 错误不足以解释两款完整 App 为何未进入 `System` 检查。回收检查器已用这份只读快照验证按启动 UUID 提取检查类别并保留原有回读结果。[按启动核对的原生登记证据](evidence/k80-ios26-built-in-apps-initial-audit.json)
+
+构建 `925195afe1c145a3a4abb1c9ee77917f` 在已验证的持久 Data 和原版信任缓存对照上记录 `lsd` 经过的原生签名 `fcntl` 结果。17 个启动包和 12 个后段包中，完整计算器、天气可执行文件已经被打开，三款目标（含设置）的观测掩码始终为零。静态缓存装载计数仍为零。该次试验的证据仅覆盖选定的文件描述符调用。设备记录两个 Metal 会话，CPU／GPU 采样峰值为 60.2／51.1°C，334.1 秒后自动回到 TWRP，七处保护窗口一致。回收快照核对同次启动的 `skipsetup`、原 Data 标记和全部 24 个容器。设置和相册仍有 `System` 记录，计算器和天气仍只有 `SystemAppPlaceholder` 记录。[原生签名路径试验](evidence/k80-ios26-built-in-apps-initial-audit.json)
+
+恢复并校验原版 23G90 APFS 镜像后，与该构建实际使用的 HFSX 根卷逐项比对计算器、天气、相册和设置。共 768 个 bundle 条目，路径集合、模式及逻辑文件内容均相同。前三款在原版带有独立 `AppSignatures` 记录，候选的记录也逐字节一致。四款在主机挂载时均显示相同类别的 provenance 扩展属性。记录保留了属主、属组及文件标志差异。原版 OS 镜像的标准扩展及内核集合目录未提供独立的 AppleImage4、AMFI 或 CoreTrust 组件包。三个组件仍由 IPSW 原版 kernelcache 提供，当前缺少可供 K80 源码链接使用的同构建早期初始化元数据。[完整 bundle 与原版安全组件清单](evidence/k80-ios26-built-in-apps-initial-audit.json)
+
+壁纸候选 `040ca2fb4b44460fb841f382ee98cadd` 从同一持久 Data 对照的启动菜单移除 `sb_wallpaper=0`。现有 `skipsetup` 辅助代码在允许时预热 PosterBoard 并请求系统默认壁纸。此前同一启动的日志记录了数据保护能力警告、SQLite 打开以及找不到上次活跃的锁屏 poster，尚未确认 HEIC 解码失败。候选沿用同一 Data 种子、只读根卷、overlay、ADT、加载器及板级固件。内核源码差异限于启动标识。16 KiB arm64e 链接、封装回读和单次启动离线归档均通过，300 秒看门狗回收配置保留。锁屏和桌面实际壁纸、Data 连续性及 Metal 仍待该候选的实机验证。[源文件与离线封装证据](evidence/k80-ios26-built-in-apps-initial-audit.json)
+
+上述候选已单次真机启动，334.5 秒后自动回到 TWRP。摄像头拍到锁屏时钟推进，背景仍黑。回收的 PosterBoard 数据库有 6 份扩展提供者清单，主库的 poster 和角色关联表均有 0 行，WAL 为 0 字节。同次启动记录找不到活跃的锁屏 poster。默认请求是否实际送达仍待确认。原 Data 标记、24 个容器及 skipsetup 保留，天气与计算器仍只有占位登记。[壁纸数据库与实机回读](evidence/k80-ios26-built-in-apps-initial-audit.json)
+
+构建 `dc43a1d2ed61441b88bb5b54361d8897` 在持久 Data 上将 App 暂存目录交给 mobile。回收后属主为 501:501，权限 0755，天气和计算器均仍在暂存区，LaunchServices 只有占位登记。操作者确认桌面和资源库都只有设置及相册。同轮 datamigrator 对四个客户端报告系统构建版本相同，判定无需迁移。保留原 Data 标记、24 个已有容器和 skipsetup。串口记录两个 Metal 会话，334.36 秒自动返回 TWRP。[权限、迁移决策与登记结果](evidence/k80-ios26-built-in-apps-initial-audit.json)
+
+同轮持久 Data 的 12 份迁移偏好均带有模板预填的 `LastSystemVersion=23G90`，其中 11 份与根卷模板逐字节一致。mobile 的主偏好另外保存了系统运行时生成的同版本 disposition。最近成功迁移记录指向 20F66。主机从已填充的 Data 快照生成独立对照，仅移除 12 份偏好中的顶层版本字段，逐项回读其余内容和 inode，核对 skipsetup 文件哈希并通过 HFSX 检查。从原始回收镜像到此对照（含本机日志回放）共改变 201 个 4 KiB 页。启动包只需嵌入这些差分页，NativeRamBlock 在发布前核验每页原文哈希，本轮 Data 写入留在内存。[快照与对照镜像证据](evidence/k80-ios26-built-in-apps-initial-audit.json)
+
+保留设置向导完成标记并移除顶层版本字段后，构建 `981f2ca2bfe84cd09c53cc6f14a68041` 的串口记录了原生迁移插件和两个暂存包的 Info.plist 被打开，随后 `migrationpluginwrapper` 删除了计算器及天气的暂存目录。13 份串口采样与本轮启动标识及传输序号对应。334.45 秒后自动回到 TWRP，七处保护窗口一致。暂存删除本身不能证明最终安装结果。只读回查试验输入发现缺少官方种子工具会创建的 `/private/var/containers/Bundle` 父目录，其影响待验证。[实机证据](evidence/k80-ios26-built-in-apps-initial-audit.json)
+
+构建 `9fc93ba17a8349189ec0607142b41b8f` 在相同易失 Data 对照上补齐 `containers/Bundle`。原注册程序在串口第 19 次传输前完成查询，天气和计算器均指向占位项，设置指向有效的系统应用路径。第 22 次传输才首次记录两处暂存删除；原注册程序在后段没有再报告一次查询。实机 333.97 秒后自动回到 TWRP，七处保护窗口读回一致。此前持久 Data 的 installd 日志在第 121 秒记录迁移完成，与 `MigrationInfo.plist` 的创建时间一致；其作用仍待独立验证。[目录对照和查询时序](evidence/k80-ios26-built-in-apps-initial-audit.json)
+
+构建 `4af5a3b64b914591b6ff7eb8247f9e40` 在易失 Data 副本中移除安装服务的 `MigrationInfo.plist`，保留 skipsetup。第 19–21 次串口传输确认天气、计算器的暂存可执行文件匹配原件。第 22 次传输记录迁移插件删除两份暂存副本。第 22–29 次传输取得 8 次独立查询，两款 App 始终指向占位路径，未观察到已安装的原版可执行文件。仅移除此标记不足以恢复应用。设备建立两个 Metal 会话，333.88 秒后自动回到 TWRP，七处保护窗口读回一致。[按传输及样本序号核对的真机记录](evidence/k80-ios26-built-in-apps-initial-audit.json)
+
+构建 `6aaa0481369045978482ec029de53c06` 为安装协调服务单独配置标准错误日志。第 29 次串口传输时，天气和计算器的暂存可执行文件仍匹配原件，登记仍指向占位项。全程未收到符合条件的协调服务日志写入。离线 Data 的目标日志不存在，其父目录属主为 root、模式为 0755，服务身份为 mobile。这轮未启用被动签名调用计数，串口记录两个 Metal 会话。设备于 334.21 秒后自动回到 TWRP，七处保护窗口一致。[日志配置、目录权限与实机回读](evidence/k80-ios26-built-in-apps-initial-audit.json)
+
+构建 `4c982effb8ae430bb43300aa597a9541` 在原生协调服务启动前预建 mobile 所有的日志文件。串口确认暂存助手打开日志、协调服务执行及完整日志写入，两款目标均出现占位可移除性查询和 persona 错误。第 22 次传输记录迁移插件删除两款暂存副本，此后 8 次采样仍返回占位路径。设备建立两个 Metal 会话，于 334.18 秒后自动回到 TWRP，七处保护窗口一致。原版容器配置和 passwd 指定全局 Bundle 属主为 `_installd`（33:33），目前空父目录为 root，这一差异将通过独立 Data 副本验证。[协调服务、目录配置与回收证据](evidence/k80-ios26-built-in-apps-initial-audit.json)
+
+构建 `a582c7787a694edf8ea664330b174f66` 将易失 Data 副本中的空 `containers/Bundle` 父目录改为原版指定的 33:33，完整镜像比较仅有一个页中的两个字节变化。其余启动和日志配置沿用上一轮。第 22 次传输仍记录迁移插件删除两款暂存副本，后续 8 次查询均为占位路径，未观察到已安装可执行文件。此修正不足以恢复两款 App。两个 Metal 会话建立，332.97 秒后自动回到 TWRP，七处保护窗口一致。单目录更新工具重复执行会拒绝已更改属主，主机核对整镜像哈希保持一致。[目录属主对照与实机证据](evidence/k80-ios26-built-in-apps-initial-audit.json)
+
+构建 `2ab5627fa8fe438cb43f4565b233f60e` 在诊断启动的 rc 中启用 `ACTIVITY_LOG_STDERR`，并增加原生迁移插件标准错误的有界文本采集。串口继续记录暂存删除及占位查询，没有收到匹配的插件文本。XPC 日志环境继承和实际标准错误路径尚未验证。这轮未取得删除原因。设备建立两个 Metal 会话，于 334.16 秒后自动回到 TWRP，七处保护窗口一致。后续应先验证原文通道覆盖范围，避免将缺少日志等同于缺少安装请求。[原文采集配置与实机结果](evidence/k80-ios26-built-in-apps-initial-audit.json)
+
+
+2026-11-25 源码核对发现，板级补丁清单虽列出官方 `native-union-getattrlistbulk` 和 `native-union-lower-directory`，实际原生 release 直接复制的固定 XNU 树及其链接对象均未应用这两项修复。现已在编译前应用固定提交的原版补丁，并把源文件、结果摘要和补丁身份纳入构建与打包检查。真实 `getattrlistbulk` 函数的主机测试复现旧代码遗漏下层目录，修复后通过上下层遍历、权限拒绝、快照隔离和 vnode 引用检查。完整 16 KiB arm64e 构建与封装通过。此发现尚不能证明系统 App 已恢复。`patches/ios26/userland/builtin-apps` 保留先前试验与主机工具，不是官方要求的目录，也不是已验收的运行依赖；本轮候选不选择新增暂存助手或查询程序。[原生联合目录修复与回归](evidence/k80-ios26-native-union-offline-2026-11-25.json)
+
+该联合目录候选 `f51bf802b92a49a1aa6aad0d00fcd134` 已完成单次实机验证，334.30 秒自动返回 TWRP，七处保护窗口一致，串口记录两个 Metal 会话。目录挂载与子文件 ID 回查成功，但第 19–29 次传输仍报告计算器、天气占位登记，以及安装服务 `container type 1` 的零条扫描结果。两项通用修复不足以恢复 App。源码进一步发现 bindfs 对外报告的挂载根 ID 为 `2`，复用的 `vget` 未区分该合成 ID 与下层文件系统的根 ID，该接口的最小修复已用真实 `bindfs_vget` 函数复现旧失败并通过回归，覆盖子文件、越界拒绝和引用释放。后续候选加入挂载根的文件 ID 回查，其实机结果见本文顶部 `274397e2…` 记录。原 Data 的迁移偏好及 skipsetup 未修改。[实机与后续源码核对](evidence/k80-ios26-native-union-offline-2026-11-25.json)
+
 
 使用保留的 v568 输入与本地私有构建树，从项目根目录重放 v572 离线构建；本命令不访问设备。公开仓库单独检出时仍需准备清单中的依赖。通用 release 的构建入口见[构建与调试](build-and-debug.md)。
 

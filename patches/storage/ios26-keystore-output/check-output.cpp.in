@@ -1,0 +1,82 @@
+// SPDX-License-Identifier: BSD-2-Clause-Patent
+// Compile the actual answer() body against a fault-injecting descriptor.
+#include <algorithm>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <limits>
+using IOReturn = uint32_t;
+using IOByteCount = uint64_t;
+constexpr IOReturn kIOReturnSuccess=0, kIOReturnNoSpace=0xe00002db,
+    kIOReturnUnderrun=0xe00002e7, kIOReturnIOError=0xe00002ca,
+    kIOReturnNotReady=0xe00002d8;
+struct IOMemoryDescriptor {
+    uint8_t bytes[64]{};
+    IOByteCount capacity=64, writeLimit=64;
+    IOReturn prepareResult=0, completeResult=0;
+    unsigned prepares=0, writes=0, completes=0;
+    bool prepared=false;
+    IOByteCount getLength() const { return capacity; }
+    IOReturn prepare() {
+        ++prepares; prepared=prepareResult==0; return prepareResult;
+    }
+    IOByteCount writeBytes(IOByteCount off, const void *src, IOByteCount n) {
+        if (!prepared || off || n>sizeof bytes) __builtin_trap();
+        ++writes; n=std::min(n,writeLimit); memcpy(bytes,src,n); return n;
+    }
+    IOReturn complete() {
+        if (!prepared) __builtin_trap();
+        ++completes; prepared=false; return completeResult;
+    }
+};
+struct IOExternalMethodArguments {
+    IOMemoryDescriptor *structureOutputDescriptor=nullptr;
+    uint32_t structureOutputDescriptorSize=64;
+    void *structureOutput=nullptr;
+    uint32_t structureOutputSize=64;
+};
+class AppleKeyStoreUserClient {
+public:
+    static IOReturn answer(IOExternalMethodArguments *,const uint8_t *,size_t);
+};
+/* ACTUAL_ANSWER */
+int main() {
+    const uint8_t input[16]={0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15};
+    unsigned failures=0, tests=0;
+    auto check=[&](bool ok,const char *name) {
+        ++tests; if (!ok) { ++failures; printf("FAIL %s\n",name); }
+    };
+    auto descriptor=[&](IOByteCount cap,IOByteCount count,IOReturn prep,IOReturn end,
+                        IOReturn wanted,const char *name) {
+        IOMemoryDescriptor d; d.capacity=cap; d.writeLimit=count;
+        d.prepareResult=prep; d.completeResult=end;
+        IOExternalMethodArguments a; a.structureOutputDescriptor=&d;
+        IOReturn rc=AppleKeyStoreUserClient::answer(&a,input,sizeof input);
+        const unsigned prepared=cap>=sizeof input;
+        const unsigned written=prepared && !prep;
+        check(rc==wanted && d.prepares==prepared && d.writes==written &&
+              d.completes==written && !d.prepared &&
+              a.structureOutputDescriptorSize==(wanted?64:sizeof input),name);
+        if (!wanted) check(!memcmp(input,d.bytes,sizeof input),"descriptor bytes");
+    };
+    descriptor(64,64,0,0,0,"full descriptor");
+    descriptor(15,64,0,0,kIOReturnNoSpace,"short capacity no prepare");
+    descriptor(64,64,kIOReturnNotReady,0,kIOReturnNotReady,"failed prepare no complete");
+    descriptor(64,15,0,0,kIOReturnUnderrun,"partial copy completes but fails");
+    descriptor(64,0,0,0,kIOReturnUnderrun,"zero copy completes but fails");
+    descriptor(64,64,0,kIOReturnIOError,kIOReturnIOError,"completion failure");
+    descriptor(64,15,0,kIOReturnIOError,kIOReturnUnderrun,"short copy primary error");
+    IOExternalMethodArguments a;
+    check(AppleKeyStoreUserClient::answer(&a,input,sizeof input)==kIOReturnNoSpace,
+          "missing inline output");
+    uint8_t inlineBytes[64]; memset(inlineBytes,0xa5,sizeof inlineBytes);
+    a.structureOutput=inlineBytes; a.structureOutputSize=15;
+    check(AppleKeyStoreUserClient::answer(&a,input,sizeof input)==kIOReturnNoSpace &&
+          inlineBytes[0]==0xa5 && a.structureOutputSize==15,"short inline unchanged");
+    a.structureOutputSize=sizeof inlineBytes;
+    check(AppleKeyStoreUserClient::answer(&a,input,sizeof input)==0 &&
+          a.structureOutputSize==sizeof input && !memcmp(inlineBytes,input,sizeof input) &&
+          inlineBytes[16]==0xa5,"full inline unchanged semantics");
+    printf("tests=%u failures=%u\n",tests,failures);
+    return failures?1:0;
+}

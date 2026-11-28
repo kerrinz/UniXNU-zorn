@@ -1,0 +1,225 @@
+{
+  "date": "2026-11-26",
+  "result": "Actual K80 board-owned video consumers share existing ARC/RSC transport and aggregation; normal recursive release and failure retention implemented. Host boundary tests and full16KiB arm64e link pass; no video clock/startup or hardware qualification.",
+  "previous": "docs/evidence/k80-ios26-iris-gdsc-2026-11-26.json",
+  "source_manifest": {
+    "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/native/ios26-video/SUPPLY-SOURCES.json",
+    "sha256": "daaffac3fa08a053015e614b0c74c98a7ad6efd8af9b56bd40d5ca6fbe069dfc",
+    "bytes": 3751
+  },
+  "implementation": {
+    "methods": "native/ios26-video/IrisSupplyMethods26.inc",
+    "storage": "native/ios26-video/IrisSupplyStorage26.inc",
+    "owner": "native/ios26-video/IrisSupplyOwner26.inc",
+    "test": "native/ios26-video/Test/supply-owner.cpp",
+    "integration": "scripts/iris_supply_integration.py",
+    "supplies": [
+      {
+        "consumer": "/soc/clock-controller@aaf0000",
+        "property": "vdd_mm-supply",
+        "chain": [
+          "/soc/rsc@17a00000/drv@2/rpmh-regulator-mmcxlvl/regulator-pm-v8-s1-level",
+          "/soc/rsc@17a00000/drv@2/rpmh-regulator-cxlvl/regulator-pm-v8-s8-mmcx-sup-level"
+        ]
+      },
+      {
+        "consumer": "/soc/clock-controller@aaf0000",
+        "property": "vdd_mxc-supply",
+        "chain": [
+          "/soc/rsc@17a00000/drv@2/rpmh-regulator-mxclvl/regulator-pm-v6d-s3-level"
+        ]
+      },
+      {
+        "consumer": "/soc/qcom,gdsc@aaf804c",
+        "property": "parent-supply",
+        "chain": [
+          "/soc/rsc@17a00000/drv@2/rpmh-regulator-mxclvl/regulator-pm-v6d-s3-mmcx-voter-level",
+          "/soc/rsc@17a00000/drv@2/rpmh-regulator-mmcxlvl/regulator-pm-v8-s1-level",
+          "/soc/rsc@17a00000/drv@2/rpmh-regulator-cxlvl/regulator-pm-v8-s8-mmcx-sup-level"
+        ]
+      }
+    ],
+    "clock_runtime_floor": 48,
+    "domain_parent_voltage_vote": false,
+    "normal_lifecycle": "One acquire/enable/disable/retire cycle. Exact own membership/open_count is removed after normal release. Existing board allocation ledger retains request frames under transport lifetime rules. Repeated enables or uncertain retries are refused.",
+    "shared_gpu_display_bodies": "Original current board cpp/header bytes recover exactly when the new include/member insertions are removed; all included source bodies for GPU/display remain unchanged.",
+    "startup_connected": false,
+    "clock_rate_voting_connected": false
+  },
+  "validation": {
+    "result": {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/supplies-r2/result.json",
+      "sha256": "e94effa6eaa96c94d52bc862a0d2eda326b6ab2b86171de00b44fb144a6c93b7",
+      "bytes": 2134760
+    },
+    "source_archive": {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/supplies-r2/source-inputs/receipt.json",
+      "sha256": "42538d9ca92a61765e68e10961ece5fd0d08508be461ec5c97ca6ca49afcd0c7",
+      "bytes": 508386
+    },
+    "dt_supplies": {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/supplies-r2/supplies-fdt.json",
+      "sha256": "5959ab260cd46b691b215a50465aacb712bb478b49f1e4c1da2d71ae296027db",
+      "bytes": 1168
+    },
+    "host_test": {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/supplies-r2/supplies-run.log",
+      "sha256": "a04d3bc704878e18cf5e12ec31a889c164438209958ff982577487c6dd19162a",
+      "bytes": 147
+    },
+    "full_kernel": {
+      "kernel": {
+        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/supplies-r2/kernel-link-only.macho",
+        "sha256": "bc1f89fc82035abe773fc5ae247eb85ab3be4950b515a9bc80a385e60bb2aad5"
+      },
+      "recipe": {
+        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/supplies-r2/kernel-link-command.json",
+        "sha256": "4ec5a8b21022fc4fe986ab08f280a4ebe05305f4fec19f68a8312d03c9422d54"
+      },
+      "undefined_symbols": 0,
+      "startup_connected": false,
+      "boot_package_created": false
+    },
+    "affected_objects_rebuilt": [
+      {
+        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/supplies-r2/supplies/1235-1235-ZornGen7PreparedRuntime26.cpo",
+        "sha256": "8e6e13351632d2108528631f4d5bf25c42ab0812b8c51e502d1a2e8504dc3925"
+      },
+      {
+        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/supplies-r2/supplies/1237-1237-ZornGen7CxGdscNodes26.cpo",
+        "sha256": "ab36f9c5f300436400c2815416dd03e1390bdbd5022694e994d548fd709717cb"
+      },
+      {
+        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/supplies-r2/supplies/1314-1314-ZornGen7CommandDbResources26.cpo",
+        "sha256": "ee125065ccc6dd25cb9c10d1ecf72d791d0804d52ffd242083b1170dd3f4b7fc"
+      },
+      {
+        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/supplies-r2/supplies/1322-ZornGen7InactiveOwner26.cpo",
+        "sha256": "724b460b1bfdf739a89b1339a0b86bf512f07b7f1f18b6df97d01c9c05c484cf"
+      },
+      {
+        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/supplies-r2/supplies/1374-ZornGen7DarwinBoardOwner.cpo",
+        "sha256": "5da407e3bb5425003fe824e3826e5bea6d44122dbb6374321479ab0d279ee820"
+      },
+      {
+        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/supplies-r2/supplies/1384-1384-ZornGen7ClockResources26.cpo",
+        "sha256": "6b65c946936671f74b44e2b98aaa4c0da10ec4aa0e49892d3c3864e56795893f"
+      },
+      {
+        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/supplies-r2/supplies/1385-1385-ZornGen7CommandDbSnapshot26.cpo",
+        "sha256": "acedaa89369cd7aa43565e54886f0a579a73e23607dc13c184f676ad32d0a2fa"
+      },
+      {
+        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/supplies-r2/supplies/1386-1386-ZornGen7RscRuntime26.cpo",
+        "sha256": "5bfdf2b16d8dac20128cc11c9642ed20e8ed2c8022c46ec05f3e7107d2e6c35f"
+      },
+      {
+        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/supplies-r2/supplies/1393-1393-ZornGen7ArcNodes26.cpo",
+        "sha256": "16656972934a0133c53e26cb9ed448830e3b5e2cb7f6633c18233b6c8223d361"
+      },
+      {
+        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/supplies-r2/supplies/1394-1394-ZornGen7ClockNodes26.cpo",
+        "sha256": "4b6ab673d353bba65fca8364e93ddcab202d5228fa7c984ae3ddfd3a98ba1ba4"
+      }
+    ],
+    "coverage": [
+      "Production owner methods with synthetic IOKit/ARC boundaries: three distinct consumers, 2/1/3 dependency depths, normal reference retirement and unchanged foreign consumers.",
+      "Every source operation boundary injected with error or unavailable result; no subsequent operations, unvote or membership removal.",
+      "Bad supply edge, detached service, wrong register range, zero supplier phandle, wrong parent topology and allocation failures rejected.",
+      "Shared-header use audited through .d/.cpd and generated dependencies, including current VFS overrides; every affected object rebuilt.",
+      "Queue, Gen2, opaque firmware staging, metadata, CPU window, PAS and GDSC regressions rerun; full kernel has zero undefined symbols."
+    ],
+    "limits": [
+      "Host ARC/IOKit fixtures verify owner wiring/lifetime, not live regulator aggregation, physical voltage, IRQ or RSC completion.",
+      "Only runtime MIN_SVS clock floors; PLL/RCG/branch rate votes and interface clocks remain unconnected.",
+      "Caller must construct real DT services, serialize ownership, order GDSC/clock stop and prove DMA quiescence before normal supply release.",
+      "No fresh boot identity/package, phone access, installed-XNU-DT check or physical acceptance."
+    ],
+    "link_warnings": "Identical to gdsc-r3 segment_order/sectalign warnings; not hardware/layout qualification.",
+    "earlier_attempts": [
+      {
+        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/supplies-r1",
+        "result": "Stopped before supply compilation because dependency audit initially only accepted .d; .cpd and archived recipe variants now covered."
+      },
+      {
+        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/supplies-integration-r2/result.json",
+        "result": "Intermediate component build passed; subsequent caller-lock admission change recompiled and tested in supplies-r2."
+      }
+    ]
+  },
+  "next_action": "Build genuine VIDEOCC/interface clock ownership and rate votes; connect the supply/GDSC sequence to PAS and bounded HFI startup before a fresh watchdog-protected hardware trial.",
+  "phone_access": false,
+  "boot_package_created": false,
+  "disassembly_or_reverse_engineering": false,
+  "commit_created": false,
+  "reused_arc_components": [
+    {
+      "object": {
+        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/release-23g90-verified/zorn/ios-26.6.2-23G90/zorn_ios26/kernel/native-build/components/1378-1378-ZornGen7OwnedArcCore.cpo",
+        "sha256": "0fcb7a1e9c7545a31c909ac941e102250f60a1a90a3db648a408357d2665a992",
+        "bytes": 142208
+      },
+      "recipe": {
+        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/release-23g90-verified/zorn/ios-26.6.2-23G90/zorn_ios26/kernel/native-build/components/1378-1378-ZornGen7OwnedArcCore.cpo.command.json",
+        "sha256": "528848827042ecc1595094a18bb2e3be9d3acbb8f292679853f5986bc31e31e7",
+        "bytes": 20174
+      },
+      "source": {
+        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gmu-clock-owned-frames26-74cd4ceb6520488c93b9f9b83ba053a1/affected-source/ZornGen7OwnedArcCore.cpo/ZornGen7OwnedArcCore.cpp",
+        "sha256": "ec7772d3e78c10b60e7f2717a5581d39a9f9e118c219cf7a6b62f28a0a2a73cc",
+        "bytes": 6704
+      }
+    },
+    {
+      "object": {
+        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v384-present-wake-one-te-0fd1d038bd9449e8a38d803065746d85/objects/1379-ZornGen7OwnedArcEnable.cpo",
+        "sha256": "543fd00eab5558e2e74d07f8488b271299c57bbc9ba994251c2e4d733c4211f8",
+        "bytes": 144368
+      },
+      "recipe": {
+        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v384-present-wake-one-te-0fd1d038bd9449e8a38d803065746d85/objects/1379-ZornGen7OwnedArcEnable.cpo.command.json",
+        "sha256": "ae390ffba260514d83d170afdd82ce47b0604bf58fa70d5a8ab9e380d96c4cf6",
+        "bytes": 20795
+      },
+      "source": {
+        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v384-present-wake-one-te-0fd1d038bd9449e8a38d803065746d85/source/arc-runtime/ZornGen7OwnedArcEnable.cpp",
+        "sha256": "2da7b3d9721fa427987b7463dd4a20d25b7eb7949e6627b296ea74e7b10e5c22",
+        "bytes": 7335
+      }
+    },
+    {
+      "object": {
+        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/release-23g90-verified/zorn/ios-26.6.2-23G90/zorn_ios26/kernel/native-build/components/1383-1383-ZornGen7OwnedArcVoltage.cpo",
+        "sha256": "c1b632954ea893862d9c0f23f31f6a08ee5a494badf7de8f0d136b8e5fad242d",
+        "bytes": 135584
+      },
+      "recipe": {
+        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/release-23g90-verified/zorn/ios-26.6.2-23G90/zorn_ios26/kernel/native-build/components/1383-1383-ZornGen7OwnedArcVoltage.cpo.command.json",
+        "sha256": "88e7405e00009b600c9dab7d575cf2b28512f7a82db138854223783dc8eb4dfa",
+        "bytes": 20186
+      },
+      "source": {
+        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gmu-clock-owned-frames26-74cd4ceb6520488c93b9f9b83ba053a1/affected-source/ZornGen7OwnedArcVoltage.cpo/ZornGen7OwnedArcVoltage.cpp",
+        "sha256": "0295c7be941f06d28979a6ea2713bf53c8a1974237301abb6770f7648ea4d1d8",
+        "bytes": 1537
+      }
+    },
+    {
+      "object": {
+        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v384-present-wake-one-te-0fd1d038bd9449e8a38d803065746d85/objects/1359-ZornGen7ArcCoreDisable.cpo",
+        "sha256": "7e83fb21e6f47c8ebfbffd72e3f5fda48f9ff4707924fc224b97924817a084da",
+        "bytes": 134832
+      },
+      "recipe": {
+        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v384-present-wake-one-te-0fd1d038bd9449e8a38d803065746d85/objects/1359-ZornGen7ArcCoreDisable.cpo.command.json",
+        "sha256": "f1ce68c2e7c772e7052e66f6fdc14702e60a07fd617dfb5f0da3d4325bcc0a45",
+        "bytes": 17278
+      },
+      "source": {
+        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v384-present-wake-one-te-0fd1d038bd9449e8a38d803065746d85/source/arc-runtime/ZornGen7ArcCoreDisable.cpp",
+        "sha256": "d3dd7499410ffc99201cee2afab8c372272b0c6d8278ffe9a70113adbd35e0a1",
+        "bytes": 7398
+      }
+    }
+  ]
+}

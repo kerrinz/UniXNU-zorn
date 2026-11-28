@@ -1,0 +1,89 @@
+{
+  "board": "Redmi K80, SM8650, iOS 26.6.2 23G90, 16 KiB arm64e",
+  "hardware_verified": false,
+  "micode": "d9e81e6bcc4ac43c247dcbd382d1d8ff1e5f22d9",
+  "pineapple_vidc": "38d50357db2728300a61b6f757f2d3a09651c155",
+  "sources": {
+    "path": "UniXNU-zorn/native/ios26-video/ICC-SOURCES.json",
+    "sha256": "7ce8e4452a7abd96b96a61ea0f58d017c7b940179cc637e088daa8d0578a8e79"
+  },
+  "fdt": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/live-tree/recovery.dtb",
+    "sha256": "98a54d307507fa9e18705946238b129c31b81b8bee4344c60a310c58a192a77a"
+  },
+  "paths": [
+    "venus-cnoc",
+    "venus-ddr",
+    "venus-llcc"
+  ],
+  "startup_average_kBps": [
+    1000,
+    15000000,
+    15000000
+  ],
+  "startup_peak_kBps": [
+    0,
+    0,
+    0
+  ],
+  "implementation": "Reuse the native shared ICC domain and RPMh voter. Bind one owned request per video path node. Look up MM1 through the existing CommandDB backend, publish new bindings after attaching the paths, and acquire bandwidth before controller domain enable. On clean pre-clock unwind withdraw after MVS0C power-off. Unknown completion retains state.",
+  "tests": {
+    "aggregate": "Actual production request aggregation on all projected nodes with a synthetic provider completion, active GPU and display requests, two enable/disable cycles and six injected send failures. BCM command transport is linked but not exercised by this host test.",
+    "owner": "Board controller sequence, clock lock ordering, XO contention, raise/withdraw failures and GDSC/reset faults with synthetic hardware.",
+    "results": [
+      {
+        "path": "out/zorn/iris-hfi-20261126/iris33-icc-23g90-final/build/clocks/icc-host/result.json",
+        "sha256": "d731dc60c57dcc04d4fa44787c312d90b4749c7ca5425caa94efec971f9b5016"
+      },
+      {
+        "path": "out/zorn/iris-hfi-20261126/iris33-icc-23g90-final/build/clocks/icc-host/run.log",
+        "sha256": "b4f2aeef137c2521ce8117b9e464d61cdc844575656939e2eb765d01ae26c91b"
+      },
+      {
+        "path": "out/zorn/iris-hfi-20261126/iris33-icc-23g90-final/build/clocks/probe-host/result.json",
+        "sha256": "65cfb91b044ac58240340ea11f85f0d05deabaa769950ee5ac20cd8bb7713c0d"
+      },
+      {
+        "path": "out/zorn/iris-hfi-20261126/iris33-icc-23g90-final/build/clocks/probe-host/owner-run.log",
+        "sha256": "a9053077105e3a025958470ba6b8bd439c78649cfb39e8563883a8cd8ecfb213"
+      },
+      {
+        "path": "out/zorn/iris-hfi-20261126/iris33-icc-23g90-final/build/result.json",
+        "sha256": "de6f7b6acef59ef31cc8c751f851877330d3a3e949aaad37201d32c964389e6a"
+      }
+    ]
+  },
+  "build": {
+    "command": {
+      "path": "out/zorn/iris-hfi-20261126/iris33-icc-23g90-final/command.json",
+      "sha256": "89b27505408c77e77c550b2bd091f19bd0c524779a32f8d5b075799d4111d7eb"
+    },
+    "link": {
+      "path": "out/zorn/iris-hfi-20261126/iris33-icc-23g90-final/build/kernel-link-command.json",
+      "sha256": "b238be63163f461379f169a7e4a1c129a373d23cc385dd725e2163e10caedbdf"
+    },
+    "kernel": {
+      "path": "out/zorn/iris-hfi-20261126/iris33-icc-23g90-final/build/kernel-link-only.macho",
+      "sha256": "de9b25741fd3f62dfcbcbcffa9f7e9364399a5cdde1f155f19ae940c20023af4"
+    },
+    "undefined": {
+      "path": "out/zorn/iris-hfi-20261126/iris33-icc-23g90-final/build/kernel-undefined.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "objects": [
+      {
+        "path": "out/zorn/iris-hfi-20261126/iris33-icc-23g90-final/build/clocks/1272-ZornGen7IccInputs26.cpo",
+        "sha256": "e68f0f5e7d9f196b1ba63300f4febda287474d7fb71be84a5979f4be58a731b3"
+      },
+      {
+        "path": "out/zorn/iris-hfi-20261126/iris33-icc-23g90-final/build/clocks/1274-ZornGen7IccVoter26.cpo",
+        "sha256": "317e0e541b69c64e77d6dc5046188d4842c17b17cdc8f82dbea87d3f68bafb83"
+      },
+      {
+        "path": "out/zorn/iris-hfi-20261126/iris33-icc-23g90-final/build/clocks/1374-ZornGen7DarwinBoardOwner.cpo",
+        "sha256": "e0dbad9e06e3c11a1d1d129e48b2f7bc7be15ecf00ad9884ca1662f0fc9f2593"
+      }
+    ]
+  },
+  "remaining": "Top-level VPU start, AXI0/MVS0C clock acquisition, full hardware-domain sequence, MMSS QoS policy and runtime command acknowledgements, decode and wallpaper acceptance."
+}

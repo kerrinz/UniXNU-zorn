@@ -1,0 +1,173 @@
+{
+  "schema": 1,
+  "date": "2026-11-26",
+  "previous": "k80-ios26-iris-clock-parents-2026-11-26.json",
+  "scope": "Actual native RCG2 backend and CCF dispatch for the five K80 pineapple-v2 VIDEOCC RCG sources",
+  "result": "Source metadata and recalc comparisons, unchanged old GPU traces, NULL-table callbacks and full16KiB arm64e link pass. Board child-clock objects/registration and VPU startup remain incomplete; no device execution.",
+  "inputs": {
+    "source_pins": {
+      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/native/ios26-video/RCG-SOURCES.json",
+      "sha256": "74b99e7445b62be3b37c43662960b5b449cb9e64036d38f8b7fc07ec12f7ce68"
+    },
+    "effective_build_archive": {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/video-rcg-link-r1/source-inputs/receipt.json",
+      "sha256": "89d9a10638180b61619079f316bbd22ccd1bf3d81cdf4b8bd8e022c388f17a34"
+    },
+    "native_variant": {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/video-rcg-link-r1/native-adt/result.json",
+      "sha256": "b90c0a78c2918eed9ccbd48f67b0b037fede9388c123de021166d9dfa71b1fd7"
+    }
+  },
+  "implementation": [
+    {
+      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/native/ios26-video/RCG-SOURCES.json",
+      "sha256": "74b99e7445b62be3b37c43662960b5b449cb9e64036d38f8b7fc07ec12f7ce68"
+    },
+    {
+      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/scripts/iris_rcg_sources.py",
+      "sha256": "50d61d80ff3856919cca56e0be18790b69c1083a57ef484337113e2b90e68002"
+    },
+    {
+      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/scripts/iris_rcg_validation.py",
+      "sha256": "55d8ba3eb2fa9ed2ca7bce19e5d6d850ab25ac68e8a28e9b1f44095433989af3"
+    },
+    {
+      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/scripts/iris_clock_integration.py",
+      "sha256": "569d19b0c3f313f17d719fd7464438fe00b4f87e4bb619a619da2db3fa41cb11"
+    },
+    {
+      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/scripts/iris_ccf_validation.py",
+      "sha256": "c7afc6fe5cbcad02f80d22b9dfc4d10038720ec2616c50c450d89ac5b24a1f63"
+    },
+    {
+      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/native/clock/Test/video-rcg.cpp",
+      "sha256": "4266d311253a3c7993785d0594606428242ce52cc37593ab85cc7e8e0ff10a01"
+    },
+    {
+      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/scripts/check-iris-interface-null-vdd.py",
+      "sha256": "8c99b2f3a02628f7dc5db9f9f55fa6c0d26571758d44237a16b8d9074aa6dff1"
+    },
+    {
+      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/native/clock/Test/interface-null-vdd.cpp",
+      "sha256": "2eaae0b68a1fe3dac328fed9ef0a848e721946b63e341f0e7fd418524691babe"
+    }
+  ],
+  "behavior": [
+    "Appends distinct AHB/MVS0/MVS1/sleep/XO RCG identities and native rate/prepare kinds without changing prior ordinals. Command offsets, parent maps, HID5/MND0, frequency tables and safe-config/HW-control flags are bound to MiCode d9e81e6 and K80 pineapple-v2 fixup, not another board.",
+    "Reuses actual native set-rate/enable/disable/recalc algorithms. Safe configuration is a source property: AHB/MVS0/MVS1 use deferred unprepared rates and CXO parking; sleep/XO have neither safe-config nor FORCE_ENABLE_RCG. Their source enable/disable is a genuine no-op; set-rate still programs CFG/UPDATE while unprepared.",
+    "Non-safe recalc reads actual HID without querying prepare state or reading/storing current-frequency cache. Thus32kHz sleep cannot inherit the old safe-path19.2MHz fallback. This is a source-derived integration requirement, not a measured device fault diagnosis.",
+    "All new native kinds enter existing CCF prepare/enable/disable/unprepare, VDD PRE/POST, recalc/round, core initialization and parent migration. Source-specific registration checks require matching source/map/type, exact name and parent count, CLK_SET_RATE_PARENT and distinct aligned current/configured cells.",
+    "Normal safe disable parks on CXO and clears temporary force only after actual completion. Existing retained-state failure behavior and raw EBUSY are preserved. No retry, reset or hardware-off success is fabricated.",
+    "No video RCG hardware objects, additional VDD classes, complete provider or top-level startup caller are added in this stage. The prior PLL initializer still leaves interface power held for child registration."
+  ],
+  "validation": {
+    "full_result": {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/video-rcg-link-r1/result.json",
+      "sha256": "b9f3ca464de7b35f3d80573406376dd62b7dd4ebd8242c8b682b5639c8a92638"
+    },
+    "kernel": {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/video-rcg-link-r1/kernel-link-only.macho",
+      "sha256": "9e4fc6bfc6dbf738f5dbd0e2deefa3b34874db1a45e23fb9730128c5d1a4d013"
+    },
+    "link_recipe": {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/video-rcg-link-r1/kernel-link-command.json",
+      "sha256": "a92d1e4e8a100e610eaf0c7fe16de853984aed06130c1de31369ac748948f6d2"
+    },
+    "undefined_symbols": 0,
+    "rcg_host": {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/video-rcg-link-r1/clocks/rcg-host/result.json",
+      "sha256": "a5c7b700e1a9ce7ffd58cc2cad8d4966345f065f03b0ee55a9e9396a95bf5ea4"
+    },
+    "rcg_public_reference": {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/video-rcg-link-r1/clocks/rcg-host/PublicRcgReference.h",
+      "sha256": "adbe976baf08a610b2df85840a9ab8bf4b381c9d19e38ee1229fb1ceb77d8bf4"
+    },
+    "gpu_trace_original": {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/video-rcg-link-r1/clocks/rcg-host/original-gpu.trace",
+      "sha256": "92af5f9f3ab358c4879a60b1702c0bb6e9b00e3d34a65843ffc9da7fd6d8eaaa"
+    },
+    "gpu_trace_modified": {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/video-rcg-link-r1/clocks/rcg-host/modified-gpu.trace",
+      "sha256": "92af5f9f3ab358c4879a60b1702c0bb6e9b00e3d34a65843ffc9da7fd6d8eaaa"
+    },
+    "video_trace": {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/video-rcg-link-r1/clocks/rcg-host/modified-video.trace",
+      "sha256": "8b1de3a25382f263ee1c3dd0b14ad3fc731838bcbbc0a5aeaed1e796be179cf2"
+    },
+    "host_scope": "1272 old/native GPU cases have identical full MMIO/barrier/delay/return/state traces.2120 video cases cover normal/timeout/root-off, deferred/prepared, invalid map/cells, aliasing, context and non-safe no-op paths. Recalc compiles verbatim qcom_find_freq,calc_rate,__clk_rcg2_recalc_rate with synthetic kernel boundaries; metadata comes from pinned public declarations.",
+    "null_table_callbacks": {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/video-rcg-null-table-r1/result.json",
+      "sha256": "bb814f5dac058c9930e6b0a54ce6a93504f5b93f6b28ada0d8a0408219ed1437"
+    },
+    "null_table_scope": "Actual regmap prepare/unprepare/PRE/POST code:48 cases per old CXO, GCC video interface, video AHB and video XO; voltage class methods abort if called. All traces match. This is an additional check of the saved build sources,not a repeat native build.",
+    "other_regressions": [
+      {
+        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/video-rcg-link-r1/clocks/pll-host.json",
+        "sha256": "43404b6ec58cad441f5f21058cd99896167f62e339ea88d0baca9f3774374c4f"
+      },
+      {
+        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/video-rcg-link-r1/clocks/ccf-host.json",
+        "sha256": "3896e55a9f6f8e39a99487df8cecd1f593999918498561aad515fb7c824fd708"
+      },
+      {
+        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/video-rcg-link-r1/clocks/ccf-vdd-host.json",
+        "sha256": "c8185dff3e734d0af8f60d661d864c3c340d5fbfcd2c5311b263dba45e0a040f"
+      },
+      {
+        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/video-rcg-link-r1/clocks/configuration-host.json",
+        "sha256": "00506429be6c11097273246f263e6d65d5e4a2b2cb468397241372d607c3c87e"
+      },
+      {
+        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/video-rcg-link-r1/clocks/interface-host/result.json",
+        "sha256": "6d3b01bcacc010908aa2c0887dc55b233bfa29dcba4957c556cbebc78fe5f191"
+      },
+      {
+        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/video-rcg-link-r1/clocks/objects-host/result.json",
+        "sha256": "30e93308711f9ce14ac172900ff3a081fc29e008364c755132be49e9c86af36c"
+      },
+      {
+        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/video-rcg-link-r1/clocks/probe-host/result.json",
+        "sha256": "c079a09a6d5c6034c661f4d9d1edee1981fa2b7475008d18c6885115225e9c73"
+      }
+    ],
+    "dependency_audit": {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/video-rcg-link-r1/clocks/dependency-audit.json",
+      "sha256": "f648fd52e6affd31644596d0dee5e65f4582ef5c1412e7eb38a757d5c2324c77"
+    },
+    "initial_fixture_failure": "preview-r1 original GPU host test passed; modified test failed to compile because EINVAL already exists in macOS errno.h. Fixture changed to static_assert on native errno; preview-r2 and full build passed. Production code was not altered to suppress a test failure."
+  },
+  "connected": {
+    "gcc_video_axi_provider_in_existing_graph": true,
+    "interface_consumer_and_power_methods": true,
+    "interface_power_called_by_startup": false,
+    "video_pll_registration_method": true,
+    "video_pll_registration_called_by_startup": false,
+    "vpu_startup": false,
+    "video_rcg_dispatch": true,
+    "video_rcg_board_objects": false,
+    "video_complete_provider": false,
+    "hevc_decoder": false
+  },
+  "risks": [
+    "Synthetic MMIO/source comparison is not physical clock, complete CCF lifecycle, power, VPU or HEIC qualification.",
+    "Shared CCF code and headers changed. Actual affected consumers were rebuilt, but GPU/Metal hardware regression remains required before deployment.",
+    "The prior optional GCC interface registration is already in the candidate GPU clock graph. Failure can retain/stop the shared clock root; bounded Recovery remains mandatory for a future device candidate.",
+    "System Apps personal-session failure remains unresolved. This clock work does not repair it or establish wallpaper rendering."
+  ],
+  "next_action": "Construct persistent board RCG objects with the actual MMCX/MXC voltage classes, then source divider/branch clocks; register all children, publish the complete VIDEOCC provider, release normal probe power and connect bounded startup.",
+  "preserved": {
+    "dim10_source": {
+      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/native/display/ZornStartupBrightness26.inc",
+      "sha256": "595aa902cf658fde5f8624c5b482bb80e2b51507033a400bfe7271204b4ce0e2"
+    },
+    "existing_gpu_paths": "old GPU RCG trace equivalence only; full hardware regression pending",
+    "independent_watchdog": "future trials retain300s plus bounded Recovery; no trial here"
+  },
+  "boot_package_created": false,
+  "selected_for_boot": false,
+  "phone_access": false,
+  "hardware_qualified": false,
+  "disassembly_or_reverse_engineering": false,
+  "new_userland_patch": false,
+  "commit_created": false
+}

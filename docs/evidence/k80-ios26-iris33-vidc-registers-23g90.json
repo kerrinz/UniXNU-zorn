@@ -1,0 +1,90 @@
+{
+  "board": "K80 23G90, 16 KiB arm64e",
+  "hardware_verified": false,
+  "vidc": {
+    "physical": "0x0aa00000",
+    "length": "0xf0000"
+  },
+  "videocc": {
+    "physical": "0x0aaf0000",
+    "length": "0x10000"
+  },
+  "register_access": "12 masked preset updates followed by three plain NoC writes. Host fixtures compare ordered MMIO accesses and barriers to the original vendor tables.",
+  "sources": [
+    {
+      "path": "UniXNU-zorn/native/ios26-video/IRIS33-POWER-SOURCES.json",
+      "sha256": "44c17e33c2a87ba81245c4361f7dd0bf477f94683620988a9a5b804f29a930ad"
+    },
+    {
+      "path": "UniXNU-zorn/native/ios26-video/ADT-SOURCES.json",
+      "sha256": "9c37d670e7fa813b22a898ce08a28428e40e461f45deef046c96b3987258d95c"
+    },
+    {
+      "path": "references/iris33-pineapple-38d50357db27/msm_vidc_variant.c",
+      "sha256": "5721f828098c025f3f1395cf938c7c811003f2f159fabafd2790a3159d4e74a2"
+    },
+    {
+      "path": "UniXNU-zorn/native/video/board/ZornIrisRegisters.h",
+      "sha256": "a36ea48055c4e672359c9e57be995f2ed4a89674d6f7f1cf7ce516b6550c36bd"
+    }
+  ],
+  "command": {
+    "path": "out/zorn/iris-hfi-20261126/iris33-vidc-presets-23g90-checked/command.json",
+    "sha256": "e4674588d71b19247650ae86ef5c29a8f1ddf9f4ea789ba449d2a98e27421b6d"
+  },
+  "checks": [
+    {
+      "path": "out/zorn/iris-hfi-20261126/iris33-vidc-presets-23g90-checked/build/native-adt/result.json",
+      "sha256": "b4113e5a2e0f429696e97aa7a58f8942df573240db9d7f97115b78ce39d9dd9f"
+    },
+    {
+      "path": "out/zorn/iris-hfi-20261126/iris33-vidc-presets-23g90-checked/build/resources/host-run.log",
+      "sha256": "40f3004b0f1d647d6e16322e54254c16369ae9e82f37cb648cebb880024fc120"
+    },
+    {
+      "path": "out/zorn/iris-hfi-20261126/iris33-vidc-presets-23g90-checked/build/clocks/probe-host/owner-run.log",
+      "sha256": "f7f70c187e33fd60eb512170730c66e28bc2820468be6e040b498b78910a037b"
+    },
+    {
+      "path": "out/zorn/iris-hfi-20261126/iris33-vidc-presets-23g90-checked/build/clocks/probe-host/result.json",
+      "sha256": "3cac74a5f9b07882ca8f6d302f0c128360875432ecb2c11813dcc3b91cfbb3f6"
+    },
+    {
+      "path": "out/zorn/iris-hfi-20261126/iris33-vidc-presets-23g90-checked/build/clocks/rcg-host/original-gpu.trace",
+      "sha256": "92af5f9f3ab358c4879a60b1702c0bb6e9b00e3d34a65843ffc9da7fd6d8eaaa"
+    },
+    {
+      "path": "out/zorn/iris-hfi-20261126/iris33-vidc-presets-23g90-checked/build/clocks/rcg-host/modified-gpu.trace",
+      "sha256": "92af5f9f3ab358c4879a60b1702c0bb6e9b00e3d34a65843ffc9da7fd6d8eaaa"
+    },
+    {
+      "path": "out/zorn/iris-hfi-20261126/iris33-vidc-presets-23g90-checked/build/clocks/icc-host/run.log",
+      "sha256": "b4f2aeef137c2521ce8117b9e464d61cdc844575656939e2eb765d01ae26c91b"
+    },
+    {
+      "path": "out/zorn/iris-hfi-20261126/iris33-vidc-presets-23g90-checked/build/result.json",
+      "sha256": "668f2e1faa6af061f9a52815f32cb2712ac586958890466ea8d83b36d67631d7"
+    },
+    {
+      "path": "out/zorn/iris-hfi-20261126/iris33-vidc-presets-23g90-checked/build/kernel-link-only.macho",
+      "sha256": "4f58c94535f2b932c9a691891d7a729a9a3972570bae80f7d907548b995ac29b"
+    },
+    {
+      "path": "out/zorn/iris-hfi-20261126/iris33-vidc-presets-23g90-checked/build/kernel-undefined.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "out/zorn/iris-hfi-20261126/iris33-vidc-presets-23g90-checked/build/kernel-link.log",
+      "sha256": "74fb40e052dd7e4b349b43f1e0d9b0560244edfa4848d2a6812e0b2053b6442c"
+    },
+    {
+      "path": "out/zorn/iris-hfi-20261126/iris33-vidc-presets-23g90-checked/build/native-adt/kernel.video.adt",
+      "sha256": "881c786983a0050023a9735bac4015e5fc9adef5f69f7a5d25f2227b3e4000f9"
+    }
+  ],
+  "pending": [
+    "native IRQ delivery",
+    "firmware startup and HFI handshake",
+    "decoded wallpaper and display"
+  ]
+}

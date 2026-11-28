@@ -1,0 +1,20 @@
+--- a/ZornUfsOwner26.cpp
++++ b/ZornUfsOwner26.cpp
+@@ -1 +1,2 @@
++#include <pexpert/pexpert.h>
+ #include "ZornGpuEarly252.h"
+@@ -194,3 +195,9 @@
+     IOLockUnlock(gate_);
+-    if (result.phase == Phase::RootRegistered) zorn26_boot_stage328(0xa3);
++    if (result.phase == Phase::RootRegistered) {
++        zorn26_boot_stage328(0xa3);
++        unsigned exposeRetainedData = 0;
++        if (PE_parse_boot_argn("zorn26_retained_data_ro", &exposeRetainedData,
++                               sizeof(exposeRetainedData)) && exposeRetainedData == 1)
++            IOService::publishResource("ZornRetainedDataUfs26");
++    }
+     return result;
+@@ -215,3 +222,2 @@
+ #include "HoujiTerminal26.h"
+-#include <pexpert/pexpert.h>
+ #include <machine/machine_routines.h>

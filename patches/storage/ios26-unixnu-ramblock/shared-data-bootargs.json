@@ -1,0 +1,14 @@
+{
+  "repository": "https://github.com/UniXNU/UniXNU",
+  "revision": "627c932a1573483dd44c29b48a113c3761dd8f55",
+  "argument": "-apfs_shared_datavolume",
+  "documentation": "https://unixnu.com/xnu/boot-arguments",
+  "upstream_filesystem": "APFS",
+  "sources": {
+    "scripts/check-provisioned-data.py": "02550890d97a721f70bf2cd72d534c2d2557b626afb0f5b1be72c771b6d1f675",
+    "scripts/prepare-offline-data.py": "a72cff4596d6f4d3030cb92e79670a9303b4d2b719b78e82b0741ab3f4d71ae8",
+    "scripts/probe-keybag-bypass.py": "23aec4c5d2ca5f1462d5be1cd17ca4bc8770e41e800a8e41477611eaaff20de2",
+    "docs/xnu/boot-arguments.md": "940ce39547879567b3bd366e4144d9470c07631e2c6f81f000b7ebf016776a30"
+  },
+  "scope": "Public source and documented configuration only. Upstream test assertions describe native session creation on APFS in QEMU; they are not K80 evidence. The K80 HFSX control must independently establish any effect through original service logs, Data continuity and bounded Recovery. No userland binary or opaque persona payload is modified."
+}

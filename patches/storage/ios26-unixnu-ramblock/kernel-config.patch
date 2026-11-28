@@ -1,0 +1,36 @@
+--- a/iokit/KernelConfigTables.cpp
++++ b/iokit/KernelConfigTables.cpp
+@@ -55,4 +55,33 @@
+     "     'IOProbeScore'    = 1000:32;"
+     "   }"
+ #endif
++    // RamBlock uses UniXNU's IOResources match, gated on the K80 UFS owner.
++    "   ,{"
++    "     'IOClass'         = NativeRamBlock;"
++    "     'IOMatchCategory' = NativeRamBlock;"
++    "     'IOProviderClass' = IOResources;"
++    "     'IOResourceMatch' = ZornRetainedDataUfs26;"
++    "     'IOProbeScore'    = 1000:32;"
++    "   }"
++    // These class keys and matching properties come from IOStorageFamily/Info.plist.
++    "   ,{"
++    "     'IOClass'         = IOBlockStorageDriver;"
++    "     'IOProviderClass' = IOBlockStorageDevice;"
++    "     'IOPropertyMatch' = { 'device-type' = Generic; };"
++    "   }"
++    "   ,{"
++    "     'IOClass'         = IOGUIDPartitionScheme;"
++    "     'IOMatchCategory' = IOStorage;"
++    "     'IOProviderClass' = IOMedia;"
++    "     'Content Mask'    = 'GUID_partition_scheme';"
++    "     'IOProbeScore'    = 4000:32;"
++    "     'IOPropertyMatch' = { Whole = .true.; };"
++    "   }"
++    "   ,{"
++    "     'IOClass'         = IOMediaBSDClient;"
++    "     'IOMatchCategory' = IOMediaBSDClient;"
++    "     'IOProviderClass' = IOMedia;"
++    "     'IOProbeScore'    = 30000:32;"
++    "     'IOResourceMatch' = IOBSD;"
++    "   }"
+     ")";

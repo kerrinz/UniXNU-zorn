@@ -1,0 +1,180 @@
+{
+  "target": "Redmi K80 zorn / iOS 26.6.2 23G90",
+  "boot_tag": "cd989630a9704696bef8220731ee1b03",
+  "boot_sha256": "370d75afb829ed21ea3d300dfed1773241a0da83c94811d7d0cb4d3b20863603",
+  "kernel_sha256": "77918b9bf0392fc8034ea3b807004eb6f9aba806186379e18a6bb8ab70cdad32",
+  "APFS_offline": {
+    "boot_tag": "b824d6cd18a043ffb4c9c286a386130d",
+    "boot_sha256": "b1b73087b87c6360ed6b1045316cb8e5b3bc19df330f574873ed83e5be3f846f",
+    "kernel_sha256": "4ec5b0bae6592855101b45ddec1a5badc21b84c677304e47a32ec4e43c51cbba"
+  },
+  "same_seed_as_previous": "single-92988a43-ios26-0a9247c55b54-persistent-data-5037",
+  "change": "Create the missing containers and containers/Data parent directories as in the pinned UniXNU directory list. Reuse the staging terminal transfer for directory index, preparation errno, and exec_activate_image errno. -1 is pending. The two-second diagnostic wait only applies to the CDC consumer.",
+  "upstream": {
+    "repository": "https://github.com/UniXNU/UniXNU",
+    "revision": "627c932a1573483dd44c29b48a113c3761dd8f55",
+    "path": "scripts/prepare-offline-data.py",
+    "sha256": "a72cff4596d6f4d3030cb92e79670a9303b4d2b719b78e82b0741ab3f4d71ae8",
+    "selected_missing_directories": [
+      "db/dslocal",
+      "db/dslocal/nodes",
+      "db/dslocal/nodes/Default",
+      "db/dslocal/nodes/Default/users",
+      "db/dslocal/nodes/Default/groups",
+      "db/dslocal/nodes/Default/config",
+      "containers",
+      "containers/Data",
+      "containers/Data/Application",
+      "preboot",
+      "Library"
+    ],
+    "adaptation": "Before the original launchd exec, PID 1 creates only missing empty directories on the selected writable K80 Data volume. Validate each parent and object, retain all files and existing metadata, sync created directories and parents, and stop exec on failure. The upstream directory fixture is APFS/QEMU; this does not claim equivalent native persona behavior on HFSX."
+  },
+  "regressions": [
+    "HFSX and selected-APFS session directory fixtures, ASan/UBSan: absent and existing parents, collision, foreign mount, ownership, I/O failure, idempotence",
+    "HFSX and selected-APFS mount matching",
+    "Old and current staging serial encoder replay, short buffer, timeout, failed and successful exec",
+    "Full arm64e HFSX and APFS kernel links and package readback; APFS provider package check"
+  ],
+  "hardware": {
+    "attempts": 1,
+    "adb_port": 5037,
+    "observed_return_seconds": 163.52177295897854,
+    "observed_return": "TWRP",
+    "original_panic_reason": "launchd_cache_loader[25] exited -- exit reason namespace 7 subcode 0x1 description: Unable to find AMFI",
+    "kernel_messages": [
+      "[   22.812608]: Security policy loaded: Apple Mobile File Integrity (stand-in) (AMFI)",
+      "[   98.643952]: K80 native staged apps stage=2 files=5961 MiB=1122 failed=0 error=0",
+      "[   98.645203]: K80 session directory preparation result=0 created=11",
+      "[  102.208302]: [System Event] [1962357743] [INFO] [Subsystem: launchd] [Event: launchd_cache_loader] Doing boot task",
+      "[  102.220170]: pid 25 exited -- exit reason namespace 7 subcode 0x1, description Unable to find AMFI"
+    ],
+    "panic_frame": {
+      "packet_complete": true,
+      "partial_bytes": 0,
+      "declared_bytes": 145351,
+      "reason": 2,
+      "flags": 128,
+      "reason_state": 2,
+      "reason_bytes": 104,
+      "reason_required": 104,
+      "paniclog_bytes": 14031,
+      "paniclog_available": 14031,
+      "msgbuf_bytes": 131072,
+      "msgbuf_size": 131072,
+      "msgbuf_index": 30190,
+      "format_id": 65534,
+      "progress_word": 2147528950,
+      "reason_truncated": false,
+      "paniclog_truncated": false,
+      "msgbuf_truncated": false,
+      "msgbuf_concurrent_snapshot": true,
+      "all_boot_history_preserved": false,
+      "DMA_quiescence_proven": false,
+      "root_cause_known": false,
+      "raw_text_interpreted": false,
+      "crc32": "aa41b625",
+      "host_received_exact_packet": true
+    },
+    "dedicated_directory_line_seen": false,
+    "recovery_snapshot_matched_previous": {
+      "marker_inode": true,
+      "marker_birthtime": true,
+      "marker_mtime": true,
+      "marker_sha256": true,
+      "file_witness": true
+    },
+    "staged_bundles": 50,
+    "observed_skip_setup_template": true,
+    "app_registration_or_launch_proven": false,
+    "interactive_session_proven": false,
+    "desktop_proven": false
+  },
+  "link_evidence": [
+    {
+      "path": "out/zorn/release-23g90-verified/zorn/ios-26.6.2-23G90/zorn_ios26/kernel/native-build/source/libkern/amfi/miniamfi.c",
+      "sha256": "071c9795555e436454605cc8e2d9c85cab882325fd8352adeb3132479538fee1"
+    },
+    {
+      "path": "out/zorn/release-23g90-verified/zorn/ios-26.6.2-23G90/zorn_ios26/kernel/native-build/obj26/DEVELOPMENT_ARM64_ZORN/libkern/DEVELOPMENT/miniamfi.o",
+      "sha256": "537f38df9e941b54d93553e88a9dd95db2cd5c18fd5b4fd8254d3753e57f666c"
+    }
+  ],
+  "previous_staging_marker_existed": false,
+  "new_staging_marker_exists": true,
+  "limits": "The verified first-boot template and staged bundles survived. This boot copied bundles again and the previous local replay lacked the staging marker. Only the resumed snapshot contains that marker. The kernel log reports eleven newly created directories. The dedicated terminal line did not arrive before the panic. No proof of a mobile user session. The journal error on b(2,0) occurred after the launchd failure; the boot log identifies that mount as the system root, and Data as disk0.",
+  "inputs_and_results": [
+    {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/session-directory-parents/commands.json",
+      "sha256": "61801a4d5bcd50603af76ce19efb8d8744750622be76fac5eb91008b67e01196"
+    },
+    {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/session-directory-parents/prepare-command.json",
+      "sha256": "100d67209e5c44d206050b18841e93d5dbc3c2b1768a8e34b7b915232e7cefe3"
+    },
+    {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/session-directory-parents/preboot.json",
+      "sha256": "aaa2234fba08ebe0badad8e652c18bad2184f7f6e035a9203ee830dc7a32d5fa"
+    },
+    {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/session-directory-parents/first-staging-marker.json",
+      "sha256": "2bf2980665dc40f6b2f36c8928ff8266b2140629288b111d2e13996efa7a77a8"
+    },
+    {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/session-directory-parents/resumed-volume-state.json",
+      "sha256": "33ca3c1762aa56c863374972f846e28af708c55641b446d97861b59cf4ad29c3"
+    },
+    {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/session-directory-parents/kernel/package-review.json",
+      "sha256": "da92614420a3bd10a58f49694fd3a029644189f2dbe92def2d5eedb0dada65cb"
+    },
+    {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/session-directory-parents/kernel/link.filelist",
+      "sha256": "2f253e901e3ced9e287dfa8373fc7e913af221b506e7bf1faaaccc792ea188c3"
+    },
+    {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/session-directory-parents/kernel/observation-resume/trial/run.json",
+      "sha256": "f07f4061faa0af67c52d1fde4e4daff60da0195282c3e44b072bc58932774d00"
+    },
+    {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/session-directory-parents/kernel/observation-resume/trial/cdc.raw",
+      "sha256": "73a68d87d718f881cae5943c44f760f7aa337f872150f80ebce35ce5743f75d4"
+    },
+    {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/session-directory-parents/kernel/observation-resume/trial/camera-session-early.json",
+      "sha256": "af9a7dc1c4582664c3c1a42b0e7039de178c30ba4bb72a53a0c990e6969aedfc"
+    },
+    {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/session-directory-parents/kernel/observation-resume/trial/serial-receipt.json",
+      "sha256": "b9213b5cdb8e4a19ef22b4ba98b311f2f8d72c2048bcd4c015a04ce2b5806482"
+    },
+    {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/session-directory-parents/kernel/snapshot/snapshot.json",
+      "sha256": "c81b0cae75fe06be3bf8d2a901509649fe3ef63a6401669c14b36b409ceafcfa"
+    },
+    {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/session-directory-parents/kernel/snapshot/template-proof.json",
+      "sha256": "9b332cbc576fbd07920c1167675518c0f5a552646c519d1b22ce5ac3384b2f26"
+    },
+    {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/session-directory-parents/panic-reason.raw",
+      "sha256": "4e2bcbd60fc9d535dba6d0702627421a06a1f307f3316d1c81daa697debd6493"
+    },
+    {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/session-directory-parents/panic-msgbuf.raw",
+      "sha256": "af1fdd77a8380ff017ace68900a20ba23b5f87d095f78573730a2116a14c4fa6"
+    },
+    {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/session-directory-parents/panic-paniclog.raw",
+      "sha256": "55d55550049c1572331775ac10db309416e52ca0890a745c2e78b54e0f3a1151"
+    },
+    {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/first-boot-template/kernel/snapshot/session-directory-stats.json",
+      "sha256": "c2c9a02ea3b50f8314b650bbd53764f1af7cd0398181f272d3040e48a445963c"
+    },
+    {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/session-directory-parents/apfs/kernel/package-review.json",
+      "sha256": "a06c705d7df8fd35a4f9449441a8fd55006281ab6837e9f53c3bd92e4e1c265c"
+    }
+  ]
+}

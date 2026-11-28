@@ -1,0 +1,11 @@
+diff --git a/bsd/miscfs/apfs/apfs_lib.h b/bsd/miscfs/apfs/apfs_lib.h
+--- a/bsd/miscfs/apfs/apfs_lib.h
++++ b/bsd/miscfs/apfs/apfs_lib.h
+@@ -324,6 +324,7 @@
+ 	uint64_t          num_dirs;
+ 	uint64_t          num_symlinks;
+ 	uint64_t          alloc_count;
++	uint8_t           uuid[16];
+ 	char              name[APFS_VOLNAME_LEN];
+ 	struct apfs_omap  omap;         /* resolves the nodes of the tree below */
+ 	struct apfs_btree tree;         /* the file-system tree */

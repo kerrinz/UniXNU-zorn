@@ -1,0 +1,59 @@
+{
+  "boot_tag": "9f7345c51b69420f891fe99af13bf935",
+  "metadata_sha256": "c0e97aa04664934c02336391204760f9e09979a43ce9b86991be2b9b32f2d300",
+  "seed_sha256": "f05d5604237ef74da29181b5c1de5524b7ad0af9e18bad9c439df318dd5d2703",
+  "configured_volume_uuid": "C7D77FF3-6437-4C4A-8E05-E8E239AC1641",
+  "overlay_pages": 167836,
+  "relative_first_lba": 4194304,
+  "window_blocks": 2097217,
+  "root26_first_lba": 6291712,
+  "reconstruction": {
+    "logical_bytes": 8589934592,
+    "applied_pages": 167836,
+    "indexed_overlay_sha256": "2925bbf5dc46a2989fbb62216baf9e7dd0ca165a5c652e7d043ef413ed0c029e",
+    "packed_seed_sha256": "f66cfa66a3a7d88f5b1bf14d317c924b866ebb1bf69bd9f3dad0ec6a86b71f9a"
+  },
+  "recovery_capture": {
+    "path": "out/zorn/ios26-retained-data-read-20261122-221459/receipt.json",
+    "sha256": "640f1ebb624085b70520989a135d6ceeb9e1af9572fb89f250bf09a5f07898e6"
+  },
+  "primary_gpt": {
+    "path": "out/zorn/ios26-retained-data-read-20261122-221459/primary_GPT",
+    "sha256": "034b17a9fda12cde32d2af7659e881ef46e413b1789812f45bbde3478abf6b00"
+  },
+  "backup_gpt": {
+    "path": "out/zorn/ios26-retained-data-read-20261122-221459/backup_GPT",
+    "sha256": "07367eb94c0ce0ffe8a2dcf4750d0bd263088c71913cbbac3665bf1a58c8fbbb"
+  },
+  "capture_source": {
+    "path": "out/zorn/ios26-retained-data-read-20261122-221459/capture-command.py",
+    "sha256": "4440a5b1ea5d4da0b902342d0c51447f6d8110f699599b27702fea08e74c6533"
+  },
+  "apfs_verifier": {
+    "path": "out/zorn/ios26-retained-data-read-20261122-221459/verify-command.py",
+    "sha256": "6daa033374ab76dec1c680bc63dcafec51dbf5037fbf1ca11f31c65621cdec1b"
+  },
+  "apfs_log": {
+    "path": "out/zorn/ios26-retained-data-read-20261122-221459/apfs-verify.log",
+    "sha256": "ca9021f809464ec981f7d57ba41e5f74750178d82090170e7c88f90a95b868ef"
+  },
+  "data_archive_local_only": "out/zorn/ios26-retained-data-read-20261122-221459/window.bin",
+  "reconstruction_local_only": "out/zorn/ios26-retained-data-read-20261122-221459/reconstructed.raw",
+  "apfs_verify_exit": 0,
+  "device_boots": 0,
+  "device_writes": false,
+  "sources": {
+    "DarwinBoot": "3325e352d7df68a9f9ad74832ed94a6acbbd7390",
+    "RamBlock": "25c57e0e9b68bf452dd1986914525edc9d2320bc"
+  },
+  "host_tests": {
+    "overlay_order_and_reopen": "pass",
+    "direct_disk_against_flat_oracle": "pass",
+    "compact_seed_and_64g_direct_disk": "pass",
+    "legacy_sparse_test": "case 3 expects 2 GiB limit, parser now allows up to 1 TiB"
+  },
+  "apfs_warning_count": 20,
+  "apfs_warning": "Unexpected security xattrs; fsck_apfs -n skipped all deferred repairs.",
+  "post_check_image_byte_compare": "Matches independent reconstruction from same archive",
+  "current_kernel_mount_limit": "The APFS mount implementation linked in v572 applies MNT_RDONLY; the current /private/var uses RAMFS."
+}

@@ -1,0 +1,18 @@
+{
+  "scope": "Reuse the existing iOS26 native memory backend; do not substitute the legacy 4KiB ABI",
+  "integration": "IrisFirmwareMetadata26.cpp assembles opaque QcomMdt metadata into an independent contiguous allocation, converts whole 16KiB CPU pages to write-combined through the existing backend and holds them before returning PA. IrisFirmwareLoader26 invokes the existing SCM backend through its shared normal-call gate; no startup/power owner is installed.",
+  "profile": "profiles/os/ios-26.6.2-23G90/native-release.json",
+  "backend_files": {
+    "NativeAdrenoMemory.h": "4f779d3cfc5405e00811f29bcd5e2c139251e1d51df4acfee8a10ce7cf804893",
+    "NativeAdrenoMemory.cpp": "6222f9a652e0d39f9acda242f13c58d6b8c1f1e4e01283be065f9b01ee6c27e5",
+    "NativeAdrenoCpu.cpp": "55a5d49eb20c62d4f7da0d87dcc5dc117021965845b35ef8873189099c99aa94",
+    "NativeAdrenoCpuPagePolicy.h": "a78402db00833d494960776551cea10caa019852140ff2816b3e9057a6c8fe27"
+  },
+  "source_reference": {
+    "repository": "https://github.com/lonzzi/UniXNU-houji",
+    "revision": "98bc0960f96076de8e8d16efcfb0c0603b166b85",
+    "path": "kernel/overlay/iokit/Kernel/houji-ufs-root/battery/HoujiAdspTransport.cpp",
+    "function": "authenticateHeader",
+    "adaptation": "Use the existing 16KiB native backend for allocation/cache/lifetime instead of duplicating IOBuffer allocation; PAS orchestration uses the backend pinned in SCM-SOURCES.json and requires real board prerequisites before invocation."
+  }
+}

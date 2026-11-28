@@ -1,0 +1,1746 @@
+{
+  "profile": "ios-26.6.2-23G90",
+  "date": "2026-11-27",
+  "scope": "Offline APFS migration and release, with physical HFSX Data continuity and session reads",
+  "official_route": {
+    "reference_board": "UniXNU/UniXNU-sheng",
+    "board_commit": "6a3d35c02504b712897799c5481952a61761325d",
+    "ipados27": "configs/sheng_ipados27_defconfig selects XNU_OWNER_DATA_MOUNT, RamBlock and an installation volume UUID.",
+    "ipados26": "The 23F84 report marks source storage registration and original filesystem loading as unqualified.",
+    "mount_source": {
+      "path": "references/upstream-main/UniXNU/patches/xnu-12377/offline-owner-systemos-mount.patch",
+      "sha256": "aa56b25d0daa730c5e1d3da8eb42cd3f76da32366a9c5a32b51c0e3a7a68f64f"
+    },
+    "seed_binding": {
+      "path": "references/upstream-main/UniXNU/scripts/unixnu/runtime.py",
+      "sha256": "91b62b1a3d8db9fcee2a21c2fe8048966a0324dff2783a56ce64ccec247b7534"
+    },
+    "module_load_order": {
+      "path": "UniXNU-sheng/package/SourceStorage.cpp",
+      "sha256": "e94be3c17736d4ed89a55dee71a618dfa02a9a73cc0b5ffcc4d15c18e2566551"
+    },
+    "reference_status": {
+      "path": "UniXNU-sheng/reports/ipados26-source-storage-runtime.json",
+      "sha256": "fdac3a3a915f5ae9d0f539a69cddfd3f07c6687df7d5f5488bf1589ffdefb52e"
+    },
+    "official_mount_checks": "Match one volume UUID underneath NativeRamBlock, check the mounted device and require writable apfs at /private/var.",
+    "matching_OS": {
+      "system": "23G90",
+      "image_sha256": "5ade9e11d55d8a9294c5a4df4c44808110907cb512a149b091b1798a27470460",
+      "directories": {
+        "System/Library/Extensions": {
+          "bundles": 28,
+          "collections": []
+        },
+        "Library/Extensions": null,
+        "System/Library/DriverExtensions": {
+          "bundles": 0,
+          "collections": []
+        },
+        "System/Library/KernelCollections": null,
+        "System/Library/PrelinkedKernels": null
+      },
+      "bundle_matches": [],
+      "donor_collection_bundle_ids": [
+        "com.apple.filesystems.apfs",
+        "com.apple.iokit.IOStorageFamily"
+      ],
+      "public_metadata_only": true,
+      "phone_access": false
+    },
+    "known_k80_mount": {
+      "path": "UniXNU-zorn/patches/storage/ios26-unixnu-ramblock/ZornPersistentDataInit26.inc",
+      "sha256": "18137e052adab81a71986f2bc578654a3a1206d4489c5bc2575971b88c0a69c6",
+      "scope": "Historical HFSX-only helper used by the d123c2b1 device baseline."
+    },
+    "current_23g90_link": "The K80 link includes 15 source-built IOStorageFamily objects. 05af3f55 adds the retained-store flush ordering fix to the APFS startup candidate. A compatible, linkable 23G90 writable APFS and its module dependency binding are still outstanding.",
+    "next": "Bring in a writable 23G90 APFS and storage provider through a documented source or matching linkable component package. Then verify the retained writable mount, cold boot, original app registration and launch."
+  },
+  "source_revisions": {
+    "UniXNU": "8542980d02b4d2cc5c32ee3542de1760b2562aac",
+    "DarwinBoot": "3325e352d7df68a9f9ad74832ed94a6acbbd7390",
+    "RamBlock": "25c57e0e9b68bf452dd1986914525edc9d2320bc",
+    "current_board_base": "e1eb4473027e67f22e1df90d84243b4cef701736",
+    "release_core": "630b85a307f19c8d8a4699d5bfc12f6796b874aa",
+    "selected_readonly_base": "f1ae906fcc43ba8f763663257724ba938fb820ab"
+  },
+  "source_references": [
+    "https://github.com/UniXNU/UniXNU-sheng/blob/6a3d35c02504b712897799c5481952a61761325d/configs/sheng_ipados27_defconfig",
+    "https://github.com/UniXNU/UniXNU-sheng/blob/6a3d35c02504b712897799c5481952a61761325d/reports/ipados26-source-storage-runtime.json",
+    "https://github.com/UniXNU/UniXNU/blob/8542980d02b4d2cc5c32ee3542de1760b2562aac/patches/xnu-12377/offline-owner-systemos-mount.patch",
+    "https://developer.apple.com/support/downloads/Apple-File-System-Reference.pdf"
+  ],
+  "uuid_fix": {
+    "root_cause": "The selected XNU reader discarded the per-volume apfs_vol_uuid and returned the container nx_uuid for ATTR_VOL_UUID.",
+    "impact": "Only the APFS VFS volume attribute changes. The read-only mount flag remains set. The IOKit volume selector reads its media UUID independently.",
+    "changes": [
+      {
+        "origin": "K80: APFS mounted-volume UUID from apfs_superblock.apfs_vol_uuid",
+        "patch": "patches/storage/ios26-apfs-volume/volume-identity.patch",
+        "patch_sha256": "8b759263aabb0a03c12de352134387fcfe1ee0925d6bb2b4793728d45a7b5db6",
+        "result_sha256": "147517b34001ea829f176ac452812726b549cd1c6aec71e5e8f54314f9c8fd22",
+        "source": "bsd/miscfs/apfs/apfs_lib.h",
+        "source_sha256": "2335e9adc285b8aaa3c80ac293364363b99790f3ebc90a9e340494268f5a59af"
+      },
+      {
+        "origin": "K80: APFS mounted-volume UUID from apfs_superblock.apfs_vol_uuid",
+        "patch": "patches/storage/ios26-apfs-volume/read-volume-uuid.patch",
+        "patch_sha256": "8f6151231bfb61b1f602356e539e1bf12bb1863d30c536f14a6f03a0df3ae635",
+        "result_sha256": "e77da054264098eebe63fb876fc313306985197aa71340aca06af1610d6ca8fc",
+        "source": "bsd/miscfs/apfs/apfs_lib.c",
+        "source_sha256": "0394fc82350785aac8e40d62e26f0e075d474757c5e925ec9ba7e29e246ccb96"
+      },
+      {
+        "origin": "K80: APFS mounted-volume UUID from apfs_superblock.apfs_vol_uuid",
+        "patch": "patches/storage/ios26-apfs-volume/report-volume-uuid.patch",
+        "patch_sha256": "13f9449213a01914f6b1497fe8781898a2d8b8de23b861ccae6ebed159fd4416",
+        "result_sha256": "08ae76959951dd7f6c3fbd041fe6df0f1bc4701593b6231ef57632a61c5a880b",
+        "source": "bsd/miscfs/apfs/apfs_vfsops.c",
+        "source_sha256": "f8d3efd49152aea388cbc96ee5fd3876dfe19ab3b6efb329c6df6f1d4c19b61b"
+      }
+    ],
+    "container_uuid": "1808CE48-80B5-43DE-BDF2-50C1122CF550",
+    "independently_observed_volumes": {
+      "ZornData26": "862D8079-D6DB-3125-BEDC-448CC49A140A",
+      "Sibling": "1C754500-F118-4630-92CE-73E43038E136"
+    },
+    "check": "Original and fixed getter compiled from production source, inactive f_uuid untouched. Both volumes in the same container verified.",
+    "stock_files": {
+      "image_sha256": "40b24fba3f37df605341cb395f171a17a1263f1c01ad48fa3c3fcb28d8da9658",
+      "stock_inventory_sha256": "5d96a668e24e69f26de19ea38a4fd921530ed3137770a8e399b0880a6b58767d",
+      "verified_files_by_app": {
+        "Calculator.app": 18,
+        "Weather.app": 58
+      },
+      "verified_bundle_ids": [
+        "com.apple.weather",
+        "com.apple.calculator"
+      ],
+      "setup_done": true,
+      "finished_all_steps": true,
+      "template_marker_matches": true
+    }
+  },
+  "official_seed": {
+    "template_source": "e969ccdcfbbc3958703c2493f721e4b0fe6da7a06f2a23979c3b9b99a15c28e7",
+    "volume_uuid": "862D8079-D6DB-3125-BEDC-448CC49A140A",
+    "raw_sha256": "462d60ee6513c461c46267fc6905cf45f449caa1c3815f4fea3100f659b8e3be",
+    "packed": {
+      "bytes": 4294967296,
+      "sha256": "03e173fd6377d52a308a599d73ba770c39d7c8b5371f01ced05dd17d5a2ffeb0",
+      "encoded_bytes": 1863936,
+      "encoded_sha256": "4069d5bdc8490e554eb33661277fe2c52f46bde66403f477905963e08111b2bf",
+      "packed": true
+    },
+    "seed_identity_from_RamBlock": "03e173fd6377d52a308a599d73ba770c39d7c8b5371f01ced05dd17d5a2ffeb0",
+    "skipsetup": true,
+    "new_store_header_sha256": "4e21f82ad2b7c96cc930073986c3ee6cc09697e6d785404ddf6cc6f658d8271c",
+    "previous_store_seed_identity": "95e55b06f4bc2e4645f277fc7f5c0ab803bfcfc6421c774faf3916ee71b424e6",
+    "DarwinBoot_commit": "3325e352d7df68a9f9ad74832ed94a6acbbd7390",
+    "RamBlock_commit": "25c57e0e9b68bf452dd1986914525edc9d2320bc",
+    "UniXNU_commit": "8542980d02b4d2cc5c32ee3542de1760b2562aac",
+    "phone_access": false
+  },
+  "retained_store": {
+    "volume_uuid": "862D8079-D6DB-3125-BEDC-448CC49A140A",
+    "seed_sha256": "4069d5bdc8490e554eb33661277fe2c52f46bde66403f477905963e08111b2bf",
+    "seed_identity": "03e173fd6377d52a308a599d73ba770c39d7c8b5371f01ced05dd17d5a2ffeb0",
+    "metadata_sha256": "775f04883789b56acf439c215ab908c93ca9b73c178ef78ed22d3ab3c6b7701f",
+    "metadata_bytes": 135168,
+    "page_area_sha256": "40b24fba3f37df605341cb395f171a17a1263f1c01ad48fa3c3fcb28d8da9658",
+    "page_area_bytes": 4294967296,
+    "retained_pages": 454824,
+    "seed_pages": 593752,
+    "reopened_bytes": 4294967296,
+    "reopened_sha256": "40b24fba3f37df605341cb395f171a17a1263f1c01ad48fa3c3fcb28d8da9658",
+    "ramblock_commit": "25c57e0e9b68bf452dd1986914525edc9d2320bc",
+    "device_access": false
+  },
+  "source_snapshot": {
+    "k80_boot": "d123c2b1d528415191d6d2b958241868",
+    "verified_stock_files": 5961,
+    "previous_containers": 6,
+    "skipsetup": true
+  },
+  "transaction": {
+    "changed_pages": 41,
+    "write_runs": 6,
+    "present_pages": 454855,
+    "reopened_bytes": 4294967296,
+    "native_writer_sha256": "aa000f54e3e4886517eefb2be8d1dcbac6aaa709483473ed6a62fd6a8cef80e9",
+    "reopened_sha256": "aa0421e327de884aef215e0f5cbd3700ee4c1c4baf4d31b0aa3a71705a256825",
+    "host_expected_sha256": "aa0421e327de884aef215e0f5cbd3700ee4c1c4baf4d31b0aa3a71705a256825",
+    "marker_sha256": "609e747153914e846dd4fe2c2f8b7c8da4c5c6c6beae30bc9c349cbef6e355e6",
+    "wrong_seed_header": 3,
+    "corrupt_header": 2,
+    "cleared_bitmap_reopened_seed": true,
+    "retained_volume_uuid": "862D8079-D6DB-3125-BEDC-448CC49A140A",
+    "guest_writable_apfs": false,
+    "device_access": false
+  },
+  "retained_board_kernel": {
+    "base_boot": "d123c2b1d528415191d6d2b958241868",
+    "build_id": "baa78013decf46ae80ba4faf6bff2375",
+    "kernel_sha256": "07855dfc4da32173da1879399208a000556cd9875079a3fa8d01857a77c9ab37",
+    "kernel_bytes": 60955560,
+    "seed_sha256": "4069d5bdc8490e554eb33661277fe2c52f46bde66403f477905963e08111b2bf",
+    "seed_occurrences": 1,
+    "source_abi": "23G90 arm64e 16 KiB",
+    "undefined_symbols": 0,
+    "link_input_count": 1433,
+    "root_init_still_uses_hfs": true,
+    "apple_writable_apfs_in_link": false,
+    "boot_package_created": false,
+    "device_access": false
+  },
+  "retained_mount_candidate": {
+    "build_id": "1ac6564d0cf34bcba380cb1244508e55",
+    "kernel": {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/official-apfs-data/mount-board/kernel.macho",
+      "sha256": "374425d3cc98ea08cfcef5ff28a115c2ff44544df7dd32f6fb7cffff5efeb1da",
+      "bytes": 60955968
+    },
+    "baseline": "d123c2b1d528415191d6d2b958241868",
+    "source_abi": "23G90 arm64e 16 KiB",
+    "link_inputs": 1433,
+    "undefined_symbols": 0,
+    "previous_offline_kernel": "baa78013decf46ae80ba4faf6bff2375",
+    "root_after_replay": "153a6d969f89b550671e8cccde1726424e78181530468c7d1cbeb70b8e11bb40",
+    "root_overlay_pages": 1275,
+    "root_bytes": 34359738368,
+    "selections": {
+      "volume_uuid": "862D8079-D6DB-3125-BEDC-448CC49A140A",
+      "seed_identity": "03e173fd6377d52a308a599d73ba770c39d7c8b5371f01ced05dd17d5a2ffeb0",
+      "retained_overlay_state": 2,
+      "board_pid1_mode": 4
+    },
+    "mounted_volume_checks": [
+      "RamBlock unique UUID and typed provider ancestry",
+      "4 GiB parent seed and resumed store",
+      "block special file before mount",
+      "APFS payload from upstream native_owner_data_prepare",
+      "mount root and VFS backing dev_t",
+      "writable apfs and exact mount/source paths",
+      "pre-existing retained template before launchd"
+    ],
+    "application_changes": "Only the freestanding board PID 1 was replaced on the cloned root.",
+    "protected_root_files": {
+      "redwood/etc/rc": "7b4b6751b9ccc69d8ca1fe0577cd7eedd30d2fad7e794fc2b23ccac26786c42c",
+      "redwood/etc/var.skel": "381ed60dd5164b15391cf54be0e1f556d33a5b78d379e313bc0acf5c1785cde4",
+      "sbin/launchd": "bf6e7cc558f4de10f3bc70b3150775b171f26d291d13ced9497f09c1febd96bf",
+      "sbin/launchd.ios": "ea7e8675014ab69e0360ced7d8f03fe9593aaa3f446087d48162ef4e7749cf06",
+      "usr/libexec/usermanagerd": "d47247385493acdd3993689e1fdb1b2f19ad250fc25f51c3c835f9fe0d91820d",
+      "System/Library/Extensions/NativeAdrenoMetal.clients": "478a077c7f8a405bc77e9381acd5c05c94fc4f8b9f434bac1d72f6e5be26bcd9"
+    },
+    "historical_pid1_rebuilt_sha256": "40edc8a47b3fa17cc8bd79a4819517460961fb2d904effdae9486df409520917",
+    "apfs_pid1_sha256": "5b71646bad97c54474c781ddce83505ae8bcb7a72a941986a144a44c6be4970a",
+    "host_regression": "PASS retained APFS PID 1 mount ABI, bounded wait and post-mount checks",
+    "cases": 11,
+    "unpaired_hfs_root_rejected_before_output": true,
+    "signed_root_table_tamper_rejected": true,
+    "restore_ramdisks": {
+      "094-95379-094.dmg": {
+        "manifest_sha384": "df2f6e13607995b1e4da4b42062a7a48fac547b8c1df96a75cdfc3d3c50dd173b8bcb4f609044f294a9288c22b83fdde",
+        "bundle_matches": [],
+        "system_extensions": [
+          "IOUSBDeviceFamily.kext",
+          "AppleSPURose.kext",
+          "AppleHPM.kext",
+          "IOThunderboltFamily.kext",
+          "IOUSBHostFamily.kext",
+          "IOHIDFamily.kext"
+        ]
+      },
+      "094-96961-093.dmg": {
+        "manifest_sha384": "7beb4375b1f4369a0f59283330f9883f0e6f2331b361c2b8925f2f1861d1484316fd2f4f2d60e32bd527065911ac9e80",
+        "bundle_matches": [],
+        "system_extensions": [
+          "IOUSBDeviceFamily.kext",
+          "AppleSPURose.kext",
+          "AppleHPM.kext",
+          "IOThunderboltFamily.kext",
+          "IOUSBHostFamily.kext",
+          "IOHIDFamily.kext"
+        ]
+      }
+    },
+    "writable_filesystem_linked": false,
+    "device_boot": false,
+    "stock_app_registration_verified": false,
+    "build_inputs": [
+      {
+        "path": "UniXNU-zorn/patches/storage/ios26-unixnu-ramblock/build-writable.py",
+        "sha256": "09448bfde84d51ad0e6d566a0ae5b6623ed8ad3605f5cce49d798df15d211274"
+      },
+      {
+        "path": "UniXNU-zorn/patches/storage/ios26-unixnu-ramblock/build-data-init.py",
+        "sha256": "506a42ee5994efdf049e2ec38ea3929fe6640fcc6f66f1b9dcf86f886b7b7423"
+      },
+      {
+        "path": "UniXNU-zorn/patches/storage/ios26-unixnu-ramblock/compose-data-root.py",
+        "sha256": "ffbba8e816166653d3668c47ae1d199bdde872de5f785913a5a2e82afff31a02"
+      },
+      {
+        "path": "UniXNU-zorn/patches/storage/ios26-unixnu-ramblock/ZornPersistentDataInit26.inc",
+        "sha256": "e6ab9e6408c176b059642a1600237cfa60d3b67dd1076a97be0628e99b01dffb"
+      },
+      {
+        "path": "UniXNU-zorn/patches/storage/ios26-unixnu-ramblock/ZornPersistentDataMedia26.inc",
+        "sha256": "e08b59079b21e224175fa7c05c06f1381f09191829b698c5bba43698232d6edd"
+      },
+      {
+        "path": "UniXNU-zorn/patches/storage/ios26-apfs-volume/check-pid1-mount.c",
+        "sha256": "fb1828a6935a8aeea02f0d4f13ef5f47bc0dd45cdd9c166de75fa3b31200f79c"
+      }
+    ],
+    "local_evidence": [
+      {
+        "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/official-apfs-data/mount-root-verified-command.json",
+        "sha256": "597146e75afd46a0579147516fbcf1c759bda7073125f868c2c1d627a3742efb"
+      },
+      {
+        "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/official-apfs-data/mount-root-verified/compose-receipt.json",
+        "sha256": "604b3fd2dddf930938d3b5a8ba5fa511dcae9bbfcd71337c24a9b6b4055b62e5"
+      },
+      {
+        "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/official-apfs-data/mount-pid1/compile.json",
+        "sha256": "592cb119c2f617a04ec85c1fecfdb88f3b29130354a0672e4efa279c5a0800e6"
+      },
+      {
+        "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/official-apfs-data/mount-pid1/offline.json",
+        "sha256": "cafbfe878ea0816e06e9c668207d29a70a310ff857778c74b9c3d3542f26565e"
+      },
+      {
+        "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/official-apfs-data/mount-board/root-commands.json",
+        "sha256": "f9fc1c0bf50046d7044d2c2cbc76d5a71228ad20098d02c1b6f98bbb1641d86c"
+      },
+      {
+        "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/official-apfs-data/mount-board/board-build-command.json",
+        "sha256": "96ca05ee14b1eae4e3adeba2ea86bc117124af9dd181c9809fa211e27398e1d9"
+      },
+      {
+        "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/official-apfs-data/mount-board/signed-root-policy-input.json",
+        "sha256": "04d0465ff545efcd0cf71a543d12daa01328c200aa0a75bbc8f4c263a0a2bb52"
+      },
+      {
+        "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/official-apfs-data/mount-board/pages/read-overlay-receipt.json",
+        "sha256": "d84dc47097918cfd9dbe061fa591bfd595b9050170aaddb6b2b1ee53991e69dc"
+      },
+      {
+        "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/official-apfs-data/mount-board/result.json",
+        "sha256": "999a2f7fea5cbf053241dcfdcc1086e6f9a2660c23423322f37d25cc8cb4657c"
+      },
+      {
+        "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/official-apfs-data/mount-board/link-command.json",
+        "sha256": "c1da76957236e4bd36926d9ba93cfa7230db276813a119f727038f3582a2764f"
+      },
+      {
+        "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/official-apfs-data/mount-board/mount-tests.json",
+        "sha256": "7f97a28406f1e1971f746db8da5466c419fe013118792f2c560987b29095edd4"
+      },
+      {
+        "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/official-apfs-data/mount-board/restore-bundles.json",
+        "sha256": "bdb6da4e9aedbe4103cbde65307c0236c849ddfc0e6b36384bbf0ed91ad1f913"
+      },
+      {
+        "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/official-apfs-data/mount-board/check-restore-inputs.py",
+        "sha256": "713602ed1530ea2496fc5a74ac294af728656854233d1698c792953294e3bd04"
+      },
+      {
+        "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/official-apfs-data/link-board-mount.py",
+        "sha256": "406f68067b9f58c55087a433cfae51205b2718367fe8e00e455ffd2fddae2501"
+      },
+      {
+        "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/official-apfs-data/verify-mount.py",
+        "sha256": "40eea2d9726b804729be9a61248314cfaab674c8a8ef05c8c16e42602d37bc0d"
+      }
+    ],
+    "verify_command": "cd ../out/zorn/ios26-stock-app-scan-inputs-23g90/official-apfs-data && python3 -B verify-mount.py"
+  },
+  "recipe_changes": "The scoped union builder selects its two VFS sources. The syscall regression selects vfs_attrlist.c. Other kernel patch entries, including headers and the keystore repair, stay in the full release.",
+  "native_release": {
+    "objects": 1400,
+    "cpu_page_bytes": 16384,
+    "undefined_symbols": 0,
+    "outputs": {
+      "boot.img": {
+        "bytes": 11907072,
+        "sha256": "52f77ad5afee76a6ff03169449addfb8cecd6a5fbf4f031a79c10cb6b9d8aad3"
+      },
+      "kernel.macho": {
+        "bytes": 31049472,
+        "sha256": "d34e5f54010238d7ef1517f8bd1ef3510c00d7f1156308e0a3039dfd67e98ceb"
+      },
+      "payload.img": {
+        "bytes": 201326592,
+        "sha256": "29ac0191b6aea2671fe1f30952a36a59edd5635020edc86a87ecf6546ebec73b"
+      }
+    },
+    "fat_members": 5,
+    "command_line_bytes": 994,
+    "scope": "Fresh native build, board packing and official generic verify on those exact files. The archived release menu is not the current persistence trial."
+  },
+  "assurance": {
+    "host_only": true,
+    "phone_operations": 0,
+    "apfs_writable_mount_observed_on_k80": false,
+    "stock_app_registration_verified": false,
+    "stock_app_launch_verified": false,
+    "userland_modified": false
+  },
+  "commands": [
+    "python3 -B UniXNU-zorn/scripts/build-ios26-release.py build --inputs \"$PWD\" --work \"$PWD/out/zorn/apfs-uuid26-release\" --uefi \"$PWD/uefi-zorn\" --jobs 6",
+    "python3 -B UniXNU-zorn/scripts/build-ios26-release.py pack --inputs \"$PWD\" --work \"$PWD/out/zorn/apfs-uuid26-release\" --uefi \"$PWD/uefi-zorn\" --jobs 6",
+    "python3 -B out/zorn/ios26-stock-app-scan-inputs-23g90/official-apfs-data/verify-release.py",
+    "python3 -B out/zorn/ios26-stock-app-scan-inputs-23g90/official-apfs-data/link-board-seed.py",
+    "python3 -B out/zorn/ios26-stock-app-scan-inputs-23g90/official-apfs-data/reopen-transaction.py --verify",
+    "python3 -B UniXNU-zorn/patches/storage/ios26-stock-app-view/build-view.py --persistent-build out/zorn/ios26-persistent-data.ezyqnm/stock-app-mobile-handoff-root/native-union-pinned-base --out out/zorn/ios26-stock-app-scan-inputs-23g90/official-apfs-data/union-rebuild",
+    "python3 -B UniXNU-zorn/patches/storage/ios26-apfs-volume/check-volume-uuid.py --before out/zorn/ios26-feasibility-20261107/source/kernel/zorn26-platform-build-candidate --after out/zorn/apfs-uuid26-release/kernel/native-build/source --reader references/ios26-build-inputs-20261107/hakios-reference/userland/tools/apfs --cases out/zorn/ios26-stock-app-scan-inputs-23g90/retained-apfs-conversion/k80-reader/cases.json --out out/zorn/ios26-stock-app-scan-inputs-23g90/retained-apfs-conversion/k80-reader/checked-manifest --openssl /opt/homebrew/opt/openssl@3",
+    "python3 -B UniXNU-zorn/patches/storage/ios26-apfs-volume/prepare-retained-store.py --seed-report out/zorn/ios26-stock-app-scan-inputs-23g90/official-apfs-data/seed/result.json --retained-export out/zorn/ios26-stock-app-scan-inputs-23g90/retained-apfs-conversion/data/export.json --ramblock UniXNU/drivers/RamBlock --out out/zorn/ios26-stock-app-scan-inputs-23g90/official-apfs-data/store",
+    "python3 -B UniXNU-zorn/patches/storage/ios26-apfs-volume/check-recovery-snapshot.py out/zorn/ios26-stock-app-scan-inputs-23g90/official-apfs-data out/zorn/ios26-stock-app-scan-inputs-23g90/official-apfs-data/recovery-readback",
+    "python3 -B UniXNU-zorn/patches/storage/ios26-apfs-volume/check-recovery-snapshot.py out/zorn/ios26-stock-app-scan-inputs-23g90/official-apfs-data out/zorn/ios26-stock-app-scan-inputs-23g90/official-apfs-data/recovery-readback --inspect"
+  ],
+  "receipts": [
+    {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/retained-apfs-conversion/data/export.json",
+      "sha256": "06654645b94cf79eae3ccfdc0fb7362a038e1eca6341ee7bb8e896e068580ab4"
+    },
+    {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/retained-apfs-conversion/retained/apfs-readback.json",
+      "sha256": "040269e16888c81e58e98d4c7d5c15ebe45df60968dac2a38c3a89f54a322ee8"
+    },
+    {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/retained-apfs-conversion/k80-reader/cases.json",
+      "sha256": "6e6f2cd44c0003287f7354577d468201af353adf207358e2cd2d86a87ae18e83"
+    },
+    {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/retained-apfs-conversion/k80-reader/checked-manifest/result.json",
+      "sha256": "ffc81a8196c24514a1b2a73f78947c3bfbc9bca7ea97e5d836dad511e092f42c"
+    },
+    {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/retained-apfs-conversion/k80-reader/corrected-reader/content.json",
+      "sha256": "39e2182f1ac38b877e23dc44534c58aab3004f2b86b50c236291db198ec14ac3"
+    },
+    {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/retained-apfs-conversion/k80-reader/union-regression/baseline.result.json",
+      "sha256": "ba97e23d23568fd95917612d9f31e96b67c07ce233dd396e7bb1dc8ce498d077"
+    },
+    {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/retained-apfs-conversion/k80-reader/union-regression/patched.result.json",
+      "sha256": "1c8080e02d9af5a3376481bbafd5b28a499206943af9dc595f0c4f4609f035c8"
+    },
+    {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/official-apfs-data/initial/layout.json",
+      "sha256": "3527d2367ad0c4ae19ae10a8e03e414c81021bdf92fe01c34673cb6c87d14090"
+    },
+    {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/official-apfs-data/initial/conversion.json",
+      "sha256": "1f55e9cfee3456fed22d783240416b938c272e20345b7da86b13cf3f4e92cc99"
+    },
+    {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/official-apfs-data/seed/result.json",
+      "sha256": "2b404406c3e26a7e0c184034d6fa2aad1323fc36eb2085daa158c8d45d1f8077"
+    },
+    {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/official-apfs-data/store/store.json",
+      "sha256": "ec0463fcf84132e5ad29b59d1e3860bd94a0a305a6d13e2b4df27e8f6d4e9b89"
+    },
+    {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/official-apfs-data/transaction/committed.json",
+      "sha256": "4369136dcffefa9a97a65b659285589397f41be74f5ef3878c21fff4c3249ad6"
+    },
+    {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/official-apfs-data/transaction/replayed/result.json",
+      "sha256": "1f70121096776751c52271a7e4afeeb0ba1654b8d2a2f39cfb108d6bea3d84fd"
+    },
+    {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/official-apfs-data/stock-packages.json",
+      "sha256": "bc954a9ad9f2ea6cab422423924b184fffeb8503fb432904e89ffc4548ad3a94"
+    },
+    {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/official-apfs-data/union-rebuild/receipt.json",
+      "sha256": "4346a74c7597a007903870858f881f5ae2efd9fc604abbf39666ae0256ef00cb"
+    },
+    {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/official-apfs-data/catalog-validation.json",
+      "sha256": "64b76aa99993fad394eb8ace6900d1649ee8fd2457d0f911a53ad8e946848a7f"
+    },
+    {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/official-apfs-data/native-board/result.json",
+      "sha256": "b2639565993ef2aaf683f09419980c17016fed3974bd9c7bc2b39383bf04c2c5"
+    },
+    {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/official-apfs-data/native-board/board-build-command.json",
+      "sha256": "e1cf72e170c52010fcbc1d58d7de0a7de88ee2b539a7412a9f78736b3d3db441"
+    },
+    {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/official-apfs-data/native-board/link-command.json",
+      "sha256": "a4918c56abeac0f7e2359a1a0c05c643935e566445fa02adc570fdf81eeec96a"
+    },
+    {
+      "path": "out/zorn/apfs-uuid26-release/kernel/native-inputs.json",
+      "sha256": "4bd82206631ce56289119e0f065684a0fad73de250806fdee240366da68e44c7"
+    },
+    {
+      "path": "out/zorn/apfs-uuid26-release/kernel/native-build/link-command.json",
+      "sha256": "337da18acab7813195eb87501fc4cf3e1105cc1a556070324857c5e3b371ac87"
+    },
+    {
+      "path": "out/zorn/apfs-uuid26-release/kernel/native-build/build-command.json",
+      "sha256": "07e382b19573da81afad05d325f0d3cc5dc4e4083129d97119a6a2c80117dbc9"
+    },
+    {
+      "path": "out/zorn/apfs-uuid26-release/payload/payload.json",
+      "sha256": "0f9631aadcb4b75421b35d14bfef7bc9695a36781a5876f1611702990929a961"
+    },
+    {
+      "path": "out/zorn/apfs-uuid26-release/package.manifest.json",
+      "sha256": "e97a46293a10248512579894af732d3abc06b44a5a481e46f4082731f6124981"
+    }
+  ],
+  "sources": [
+    {
+      "path": "UniXNU-zorn/patches/storage/ios26-apfs-volume/check-retained-store.cpp",
+      "sha256": "aa218349be12c401115e048a974e8a401568f67eb0f032094ad321b791c0d1d4"
+    },
+    {
+      "path": "UniXNU-zorn/patches/storage/ios26-apfs-volume/check-volume-uuid.c.in",
+      "sha256": "4b4d9f53291cc77e36e605398f138a2f78e4d0cd39bd01763706a65d79973636"
+    },
+    {
+      "path": "UniXNU-zorn/patches/storage/ios26-apfs-volume/check-volume-uuid.py",
+      "sha256": "0fc70aa0a240f9c3e73a5d0c9900801c4206af0bb3e1cce3398a5563d9be96e1"
+    },
+    {
+      "path": "UniXNU-zorn/patches/storage/ios26-apfs-volume/prepare-retained-store.py",
+      "sha256": "b15c279568766e2043fd21e698355c6f67488dfc97129548795d6a8a30f544b1"
+    },
+    {
+      "path": "UniXNU-zorn/patches/storage/ios26-apfs-volume/read-volume-uuid.patch",
+      "sha256": "8f6151231bfb61b1f602356e539e1bf12bb1863d30c536f14a6f03a0df3ae635"
+    },
+    {
+      "path": "UniXNU-zorn/patches/storage/ios26-apfs-volume/report-volume-uuid.patch",
+      "sha256": "13f9449213a01914f6b1497fe8781898a2d8b8de23b861ccae6ebed159fd4416"
+    },
+    {
+      "path": "UniXNU-zorn/patches/storage/ios26-apfs-volume/volume-identity.patch",
+      "sha256": "8b759263aabb0a03c12de352134387fcfe1ee0925d6bb2b4793728d45a7b5db6"
+    },
+    {
+      "path": "UniXNU-zorn/patches/storage/ios26-stock-app-view/build-view.py",
+      "sha256": "bb22336ff82fe4d1ff290fd71ced72244bdd706fd9ded5f65553f0791dcaac58"
+    },
+    {
+      "path": "UniXNU-zorn/patches/storage/ios26-stock-app-view/check-union-bulk.py",
+      "sha256": "46794f672bbf243d2364cca80563f5113fb082e94ebca8e793b600494bac160d"
+    },
+    {
+      "path": "UniXNU-zorn/profiles/os/ios-26.6.2-23G90/native-release.json",
+      "sha256": "9e09c139cea0ebbe69b83ac8e0bd285d9643f94c5dea9adb48048c2bb5462b05"
+    },
+    {
+      "path": "UniXNU-zorn/scripts/build-ios26-release.py",
+      "sha256": "ee23f4a9274e77b7376e1e01bd302ab7323de9e58d8b9bc9dabbea64f8e55e5b"
+    }
+  ],
+  "host_reproduction": [
+    {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/official-apfs-data/partition-image.py",
+      "sha256": "797e1ec9e710eebccfd66739fe233e0dd01bdb764ede55002429624a2318b475"
+    },
+    {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/official-apfs-data/host-convert.py",
+      "sha256": "a3a293f5bf167b7da3b2ae681664090e90604676199d5207632b1cb6337741a5"
+    },
+    {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/official-apfs-data/pack-seed.py",
+      "sha256": "3d8049e18f6a55a41425c8248c06fe90c96c10f3542355f4eca1c459e9935ded"
+    },
+    {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/official-apfs-data/stock-packages.py",
+      "sha256": "47e48d6d6e304d3b0817006b2a3d35335a3c539e8d2b8f46188ce36a4c753c57"
+    },
+    {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/official-apfs-data/mutate-clone.py",
+      "sha256": "b6c60db196796200ce6b66274daf7b9759b8579cbdfeee196ebf5c28505105dc"
+    },
+    {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/official-apfs-data/apply-transaction.cpp",
+      "sha256": "aa000f54e3e4886517eefb2be8d1dcbac6aaa709483473ed6a62fd6a8cef80e9"
+    },
+    {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/official-apfs-data/reopen-transaction.py",
+      "sha256": "a6b897b16feddcbc9462d04914783e1a1f53d2c9eecfb67761c73a23c0b43095"
+    },
+    {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/retained-apfs-conversion/k80-reader/verify-reader-content.py",
+      "sha256": "f808bfbc8fb83c091068fc939f9200473a415c442c8b4513d1a110c9104d6453"
+    },
+    {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/retained-apfs-conversion/k80-reader/create-sibling-fixture.py",
+      "sha256": "0245cc4a719d1dc81fd5437ac2ce8310ea3d42e4b509bea5e7c9f79e5c9f166f"
+    },
+    {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/official-apfs-data/verify-release.py",
+      "sha256": "544a300983e63fa555c77e1c4cc14b136817c85b3214c5693f475469af16b265"
+    },
+    {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/official-apfs-data/link-board-seed.py",
+      "sha256": "1474623adabb4cb5f4214c2e2d613be2827820eba7d33cb3de7a500df1c94d6a"
+    }
+  ],
+  "recovery_reader": {
+    "page_count": 454855,
+    "bitmap_sha256": "be9fad0c3f81860f10bc86d7decc53da44964f5ad52b10f6f47ba673a1d7c6c4",
+    "captured_extents_sha256": "a0c68371ab1ad7ace4b2e47b2e079447a36d1a7d5166f98cad58fcfd421cc9b1",
+    "local_clone_changed_bytes": 167936,
+    "image_sha256": "aa0421e327de884aef215e0f5cbd3700ee4c1c4baf4d31b0aa3a71705a256825",
+    "image_bytes": 4294967296,
+    "retained_apfs": {
+      "volume_uuid": "862D8079-D6DB-3125-BEDC-448CC49A140A",
+      "seed_identity": "03e173fd6377d52a308a599d73ba770c39d7c8b5371f01ced05dd17d5a2ffeb0"
+    },
+    "device_access": false,
+    "test": "Production Recovery page reader using the host-backed committed RamBlock store. macOS read-only mounts before and after reconstruction.",
+    "witness_bytes": 96,
+    "witness_sha256": "609e747153914e846dd4fe2c2f8b7c8da4c5c6c6beae30bc9c349cbef6e355e6",
+    "witness_absent_before": true,
+    "retained_container_count": 6,
+    "retained_skipsetup": true,
+    "wrong_volume_uuid_rejected": true,
+    "legacy_hfsx_regression": {
+      "first_boot": "37b39c5c332f4473ab7e3a2fd6b32e41",
+      "resumed_boot": "ccf77761aae7407a8d44b7194f168a2a",
+      "first_recovery_seconds": 334.3620746249944,
+      "resumed_recovery_seconds": 334.24670075000176,
+      "data_template_marker_preserved": true,
+      "persistent_container_ids": 23
+    },
+    "host_receipts": [
+      {
+        "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/official-apfs-data/recovery-readback/reconstruction.json",
+        "sha256": "14ca265143905ce63dec8f556b64146b2961f50b830ad078df167acf64a92f87"
+      },
+      {
+        "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/official-apfs-data/recovery-readback/mount-check.json",
+        "sha256": "3d81a2d838b38ade15f559dad8f1006e2f009a86b921be76f55c1fcd46422083"
+      }
+    ],
+    "reference_data": {
+      "dizi": {
+        "profile": "iPadOS 17.7.11",
+        "device_revision": "357c534a38b3f527fb7736a5d326f81129211a0e",
+        "result": "128 MB APFS Data in RAM, lost on reboot in the cited device report.",
+        "url": "https://unixnu.com/devices/dizi#storage"
+      },
+      "houji": {
+        "revision": "98bc0960f96076de8e8d16efcfb0c0603b166b85",
+        "profile": "iOS 26",
+        "result": "Native HFSX system volume. This target report does not identify a separate APFS Data mount.",
+        "url": "https://github.com/lonzzi/UniXNU-houji/blob/98bc0960f96076de8e8d16efcfb0c0603b166b85/targets/ios26.json"
+      }
+    }
+  },
+  "original_provider_package": {
+    "verification": {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/official-apfs-data/original-provider-integrated/verified-package.json",
+      "sha256": "9a24972e52e0bf3cc05b518903af5c3a3e2c71d9c9d4e63e212ee8a08c373f2f"
+    },
+    "boot_tag": "ad435f8a0d3a4ec7b5a83214a4557739",
+    "kernel_sha256": "d4751a51d9834b508d79783313727109dddde6fa0088f34204e223e1919ee7e8",
+    "boot_sha256": "3d61c3a8c5729b0e8dde37b822aae132cf9c48589b34869fcfa56a7813e5aa19",
+    "linked_objects": 1433,
+    "kernel_bytes": 60956496,
+    "undefined_symbols": 0,
+    "removed_registry_references": [
+      "_apfs_mountroot",
+      "_apfs_vfsops",
+      "_apfs_vnodeop_opv_desc"
+    ],
+    "reader_objects": [
+      "apfs_lib.o",
+      "apfs_store.o",
+      "apfs_vfsops.o",
+      "apfs_vnops.o",
+      "apfs_write.o",
+      "redwood_apfs_check.o",
+      "redwood_image.o"
+    ],
+    "menu_bytes": 955,
+    "APFS_device_runs": 0,
+    "file_set": "Only original XNU sources, compiler dependency files and undefined-symbol tables were used for these checks.",
+    "commands": {
+      "build": {
+        "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/official-apfs-data/original-provider-integrated/build-command.json",
+        "sha256": "6a7fd5a7f563553cbc7ed0b7280bbe943c56b00124c8c4eef92b55c14536fda6"
+      },
+      "pack": {
+        "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/official-apfs-data/original-provider-integrated/pack-native-command.json",
+        "sha256": "c1e3e37c06d28f0f0564770131d05614478f095df1ab9f659e2505d3ba5b36b5"
+      },
+      "verify": [
+        "python3",
+        "-B",
+        "UniXNU-zorn/patches/storage/ios26-apfs-volume/check-provider-package.py",
+        "out/zorn/ios26-stock-app-scan-inputs-23g90/official-apfs-data/original-provider-integrated/kernel"
+      ],
+      "compile_start_test": [
+        "xcrun",
+        "clang++",
+        "-std=c++17",
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+        "UniXNU-zorn/patches/storage/ios26-apfs-volume/check-provider-start.cpp",
+        "-o",
+        "out/zorn/ios26-stock-app-scan-inputs-23g90/official-apfs-data/original-provider-integrated/check-provider-start"
+      ],
+      "run_start_test": [
+        "out/zorn/ios26-stock-app-scan-inputs-23g90/official-apfs-data/original-provider-integrated/check-provider-start"
+      ]
+    },
+    "receipts": {
+      "offline.json": {
+        "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/official-apfs-data/original-provider-integrated/kernel/offline.json",
+        "sha256": "91d9f2076bf89d6eea4df2d41b6e84c8005ac992c1597327cdf144c916a54fe9"
+      },
+      "vfs_conf.o.command.json": {
+        "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/official-apfs-data/original-provider-integrated/kernel/vfs_conf.o.command.json",
+        "sha256": "e7e3e710a587e3a3be3194df9d89da218129453e963e267fe88ccd0afb04b952"
+      },
+      "link.filelist": {
+        "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/official-apfs-data/original-provider-integrated/kernel/link.filelist",
+        "sha256": "22ce46b4920961da308887650dc7a819034370d537b50f5c327af9bacf55b747"
+      },
+      "link.command.json": {
+        "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/official-apfs-data/original-provider-integrated/kernel/link.command.json",
+        "sha256": "59f5070b50ae77408e8b2c71d0e32c053848fa0df00a6b9b979b86b721a6ddb5"
+      },
+      "package-review.json": {
+        "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/official-apfs-data/original-provider-integrated/kernel/package-review.json",
+        "sha256": "74c03b739728dd8468bd1b36d8a688202159edec513649bd2f5fec19edea0d35"
+      }
+    },
+    "sources": {
+      "vfs_conf.c": {
+        "path": "out/zorn/apfs-uuid26-release/kernel/native-build/source/bsd/vfs/vfs_conf.c",
+        "sha256": "110ab3595b0d158021445ab72309a4cda539d11deaaaec7f4b0188eb35d8a97c"
+      },
+      "vfs_init.c": {
+        "path": "out/zorn/apfs-uuid26-release/kernel/native-build/source/bsd/vfs/vfs_init.c",
+        "sha256": "734a379580255f13c95ae64decc3cbd20e2129347a7500429a76125d7f4da009"
+      },
+      "vfs_syscalls.c": {
+        "path": "out/zorn/apfs-uuid26-release/kernel/native-build/source/bsd/vfs/vfs_syscalls.c",
+        "sha256": "67cfe165523ac4375504241a418d3cebbb46a4a10b77b22c5d590a31ebd0235d"
+      },
+      "OSKext.cpp": {
+        "path": "out/zorn/apfs-uuid26-release/kernel/native-build/source/libkern/c++/OSKext.cpp",
+        "sha256": "9de4165fa6399f653e0bc5c1eeb0ac37af0e02f9f36655e96a749ec632547d2c"
+      },
+      "ZornApfsDataStart26.inc": {
+        "path": "UniXNU-zorn/patches/storage/ios26-unixnu-ramblock/ZornApfsDataStart26.inc",
+        "sha256": "2876f5db067c012a34a4fc7da367482c65a0c08646dfe5ce987f086393091863"
+      },
+      "check-provider-package.py": {
+        "path": "UniXNU-zorn/patches/storage/ios26-apfs-volume/check-provider-package.py",
+        "sha256": "091d0bebeb7c81fe7ee8bae92733ae812d52b2d36902495655043758b25dac05"
+      },
+      "check-provider-start.cpp": {
+        "path": "UniXNU-zorn/patches/storage/ios26-apfs-volume/check-provider-start.cpp",
+        "sha256": "357d28f68dded0c8a6c1d920a82bb493b190013247fb8eb53c37d36cd27786e3"
+      },
+      "pack-trial.py": {
+        "path": "UniXNU-zorn/patches/storage/ios26-unixnu-ramblock/pack-trial.py",
+        "sha256": "6db60807a82dfe23789852c45963ad063069ee4e9caeb7bcfb05d3869b23a6ec"
+      },
+      "build-writable.py": {
+        "path": "UniXNU-zorn/patches/storage/ios26-unixnu-ramblock/build-writable.py",
+        "sha256": "d226545263ffe6a7f818360755cfc35be2bf9c723fbadea9b3b3d5f0ef77a9eb"
+      }
+    },
+    "cache": {
+      "composition": {
+        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-stock-app-scan-inputs-23g90/official-apfs-data/mount-root-verified/compose-receipt.json",
+        "bytes": 2212,
+        "sha256": "604b3fd2dddf930938d3b5a8ba5fa511dcae9bbfcd71337c24a9b6b4055b62e5"
+      },
+      "root_sha256": "153a6d969f89b550671e8cccde1726424e78181530468c7d1cbeb70b8e11bb40",
+      "cache_sha256": "fbad7295737296e84cd378a0d1ebceb01721ab1c1c8e37e2f416e86b582c47f1",
+      "signature_sha256": "f5d3c91b969828eb7d53e93f8c28b7e97f422bbb25020263171189c6f2c9329f"
+    },
+    "provider_test": [
+      "K80 Data: APFS startup failed (0xffffffff)",
+      "PASS APFS start failure, matching order and media-publication results"
+    ],
+    "pid1_test": {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/official-apfs-data/mount-board/mount-tests.json",
+      "sha256": "7f97a28406f1e1971f746db8da5466c419fe013118792f2c560987b29095edd4"
+    },
+    "carried_over": [
+      "ADT",
+      "FD",
+      "BootShim",
+      "firmware",
+      "original static trust cache",
+      "GPU, touch and 300 s watchdog arguments"
+    ],
+    "change_from_hfsx_diagnostic": {
+      "restored": [
+        "keepsyms=1",
+        "normal launchd cache validation"
+      ],
+      "removed": [
+        "HFSX shared-volume experiment"
+      ],
+      "official_23F84_board_args": {
+        "path": "UniXNU-sheng/board.toml",
+        "sha256": "ea31698bc05970c11b19e07ca31caa55f41da1060c19ef0565132ced2a6db93c"
+      }
+    },
+    "remaining": "Obtain the matching writable filesystem and IOStorageFamily in a form linkable without instruction analysis; verify matching, writable mount and cross-boot user-file continuity on K80."
+  },
+  "retained_store_synchronization": {
+    "prior_boot": "ad435f8a0d3a4ec7b5a83214a4557739",
+    "boot_tag": "05af3f555bdd473abaa3f3fd3d12ce44",
+    "kernel_sha256": "5bfe119779cce86ff46f8fdaf5a289a0dc1342f8244bf6cad74a4c9d1f27a07f",
+    "boot_sha256": "b7e99881ccd8cb2d4a2285b86309b0f099a62480e0a76f79ca1568069a6bbd2f",
+    "linked_objects": 1433,
+    "kernel_bytes": 60956336,
+    "undefined_symbols": 0,
+    "removed_registry_references": [
+      "_apfs_mountroot",
+      "_apfs_vfsops",
+      "_apfs_vnodeop_opv_desc"
+    ],
+    "reader_objects": [
+      "apfs_lib.o",
+      "apfs_store.o",
+      "apfs_vfsops.o",
+      "apfs_vnops.o",
+      "apfs_write.o",
+      "redwood_apfs_check.o",
+      "redwood_image.o"
+    ],
+    "menu_bytes": 955,
+    "APFS_device_runs": 0,
+    "host_regression": {
+      "previous": {
+        "command": [
+          "python3",
+          "-B",
+          "UniXNU-zorn/patches/storage/ios26-unixnu-ramblock/check-store-barrier.py",
+          "out/zorn/ios26-stock-app-scan-inputs-23g90/official-apfs-data/original-provider-integrated/kernel/source/ramblock"
+        ],
+        "exit_code": 1,
+        "output": "FAIL synchronization completed before the retained bitmap write or lost its error"
+      },
+      "candidate": {
+        "command": [
+          "python3",
+          "-B",
+          "UniXNU-zorn/patches/storage/ios26-unixnu-ramblock/check-store-barrier.py",
+          "out/zorn/ios26-stock-app-scan-inputs-23g90/official-apfs-data/serialized-store-barrier/kernel/source/ramblock"
+        ],
+        "exit_code": 0,
+        "output": "PASS cache flush and range barrier serialize with bitmap commit and preserve errors"
+      }
+    },
+    "archive": {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/official-apfs-data/serialized-store-barrier/verified.json",
+      "sha256": "47ac8a9ae18ec79cca7c8d8a5b46f1c9288f081bab7eaa5771054d413eea97f9"
+    },
+    "old_recipe": {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/official-apfs-data/serialized-store-barrier/prior-build-writable.py",
+      "sha256": "d226545263ffe6a7f818360755cfc35be2bf9c723fbadea9b3b3d5f0ef77a9eb"
+    },
+    "new_recipe": {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/official-apfs-data/serialized-store-barrier/build-writable.py",
+      "sha256": "92574d1c6400abe3c394c4ca7846fbfdc0fabc5d7449d9286e0c2638fc4624f7"
+    },
+    "source_storage_objects": 15,
+    "source_storage_revision": "e45fbe30a7879e0b16e26dddb78538f1b00e0bff",
+    "runtime_limit": "Host reproduction and an offline 23G90 arm64e kernel/package. No on-device APFS qualification or attribution of the user-session or application symptoms."
+  },
+  "hfsx_session_file_baseline": {
+    "archived_device": "Offline readback of archived physical trials on 92988a43; no new boot.",
+    "archive": {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/hfsx-session-readback/result.json",
+      "sha256": "c4387735df4e09f3b575afc13694c5fccad524a6d2a71882423d42f48b3758a4"
+    },
+    "filesystem": "HFSX",
+    "result": {
+      "first_boot": "084643f08a2d49fb980265cf704c6193",
+      "resumed_boot": "c764984a0fb441a09b417b47a17f9226",
+      "first_recovery_seconds": 334.85698812501505,
+      "resumed_recovery_seconds": 335.01271979199373,
+      "data_template_marker_preserved": true,
+      "persistent_container_ids": 25,
+      "session_file": {
+        "path": "mobile/Library/Preferences/com.apple.springboard.plist",
+        "present": true,
+        "bytes": 2231,
+        "sha256": "258915d802ca589a70abac52261056a723473e83b653343c4e3cf38d4f43cfdc"
+      }
+    },
+    "initial_witness_sha256": "0404a87ed6cd520c31be315e2da599b741c08caac6a0429d3cea700e13cc9c1d",
+    "source_and_replay_agree": true,
+    "updated_keys": [
+      "last_label_cache_cleanup"
+    ],
+    "setup_flags": [
+      "SetupDone",
+      "SetupFinishedAllSteps"
+    ],
+    "resumed_launchservices": {
+      "boot_uuid": "7F27323E-1BE3-4DE7-9D02-A9313F2B5F2B",
+      "effective_uid": 501,
+      "event_counts": {
+        "INVALID_PERSONA": 12,
+        "Could not get user container URL": 12,
+        "SYSTEM_PROXY": 12
+      },
+      "source": "out/zorn/ios26-persistent-data.ezyqnm/stock-app-mobile-handoff-root/native-union-session-final/snapshot/native-apps/native-events.json",
+      "sha256": "490d39e8478654f54c909f327011d0555d84f79a7eab76b1952f05d7461ae390"
+    },
+    "limits": "Shows durable mobile preference bytes. App consumption of that preference, complete personal session, stock-app registration and APFS device operation remain open.",
+    "verifier": {
+      "path": "UniXNU-zorn/patches/storage/ios26-unixnu-ramblock/verify-data-persistence.py",
+      "sha256": "82b6ba2e0dd424670e09d04b51235585de241b88b8c8caae631a0b711c991b89"
+    },
+    "command": [
+      "python3",
+      "-B",
+      "UniXNU-zorn/patches/storage/ios26-unixnu-ramblock/verify-data-persistence.py",
+      "--first",
+      "out/zorn/ios26-persistent-data.ezyqnm/stock-app-mobile-handoff-root/native-union-persistent-log-final/observation-resume",
+      "--first-snapshot",
+      "out/zorn/ios26-persistent-data.ezyqnm/stock-app-mobile-handoff-root/native-union-persistent-log-final/snapshot",
+      "--second",
+      "out/zorn/ios26-persistent-data.ezyqnm/stock-app-mobile-handoff-root/native-union-session-final/observation-resume",
+      "--second-snapshot",
+      "out/zorn/ios26-persistent-data.ezyqnm/stock-app-mobile-handoff-root/native-union-session-final/snapshot",
+      "--witness",
+      "mobile/Library/Preferences/com.apple.springboard.plist"
+    ],
+    "reversed_lineage_rejected": true,
+    "host_apfs_regression": {
+      "script": {
+        "path": "UniXNU-zorn/patches/storage/ios26-apfs-volume/check-recovery-snapshot.py",
+        "sha256": "7ea8a2fd155397903506b98cb884326602092be03e515fb1798e9b402117e140"
+      },
+      "mount_check": {
+        "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/official-apfs-data/recovery-readback/mount-check.json",
+        "sha256": "3d81a2d838b38ade15f559dad8f1006e2f009a86b921be76f55c1fcd46422083"
+      },
+      "device_access": false
+    }
+  },
+  "retained_store_transition": {
+    "sheng": {
+      "source": {
+        "repository": "https://github.com/UniXNU/UniXNU-sheng",
+        "revision": "c8f92b208068eeaa4cd2b0f592671f04ee70076e",
+        "files": {
+          "board.toml": {
+            "git_blob": "63e59079c5729c09929d3fcb6e2b00def916437f",
+            "sha256": "c0ee40f48a26733456ae82933354941c3b2b0854b7fe297933b3600a9c48cd66"
+          },
+          "configs/sheng_ipados27_defconfig": {
+            "git_blob": "a4182fe055a3b63e2922fb5b8c2810c5c8d6ece3",
+            "sha256": "9a969c4fe5e6e96819c5af97a3a3ae3f429f26c45f98dcee0b1bf731d06ccb5c"
+          },
+          "package/SourceStorage.cpp": {
+            "git_blob": "f156781d606dbf8feeb222a5145a30f102bcbbe0",
+            "sha256": "1e511e465830b835ae8d8bced0e1a64480fb97943f5b1616a159b9e6cdafb61d"
+          },
+          "porting.toml": {
+            "git_blob": "7dbae2b2a24ed53bb2c691119739715358ba4d7e",
+            "sha256": "d6be36cde19fd76e5b8562585d8ec687b30ffc4a5e64cf4440b4090702202667"
+          }
+        }
+      },
+      "profile": "ipados-27.0.1-24A446",
+      "logical_gib": 215,
+      "skip_setup": true,
+      "boot_option": "data-persist=2",
+      "scope": "Reference for installation seed reuse and APFS registration. K80 uses its own 4 GiB store."
+    },
+    "device": {
+      "read_only": true,
+      "boot_attempts": 0,
+      "recovery": "TWRP",
+      "scope": "single-92988a43-ios26-f3b0978478e3-persistent-data-5037",
+      "protected_windows": 7,
+      "captured_metadata": {
+        "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/official-apfs-data/retained-transition/source-metadata.bin",
+        "sha256": "0f8ffece34d304842e839bd2b06bc5415b1576f6306ad28342d9a670434043f6"
+      },
+      "receipt": {
+        "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/official-apfs-data/retained-transition/source-metadata.json",
+        "sha256": "add2d6f8f0cdd3c095626427c61ffd8556c46171184204d4cb1e8cc51ae92ed6"
+      },
+      "reader": {
+        "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/official-apfs-data/retained-transition/read-current-metadata.py",
+        "sha256": "072ed71222ec27c65f0bf654999534b002dc5daa32fab6b5bf817412a6260cd6"
+      }
+    },
+    "offline": {
+      "result": {
+        "source_run": "single-92988a43-ios26-d123c2b1d528-persistent-data-5037",
+        "volume_uuid": "862D8079-D6DB-3125-BEDC-448CC49A140A",
+        "initial_sha256": "f9a0b20e7e9ef9ae7b83b408498e8e65b40b62a2de2b53c53e1a3600d30d429f",
+        "converted_sha256": "40b24fba3f37df605341cb395f171a17a1263f1c01ad48fa3c3fcb28d8da9658",
+        "rollback_sha256": "f9a0b20e7e9ef9ae7b83b408498e8e65b40b62a2de2b53c53e1a3600d30d429f",
+        "bytes_per_reopen": 4294967296,
+        "source_present_pages": 492800,
+        "target_present_pages": 454824,
+        "forward_pages": 2637,
+        "rollback_pages": 377,
+        "forward_bitmap_sha256": "a35f1faee06af69f03332b2a0c19ac885050e7ba568b9905fd9146f4db5ef40e",
+        "rollback_bitmap_sha256": "c82c061ea3c76b74ecc8b202145f2b9d322ebc1955b389087720c463a2510653",
+        "source_metadata_sha256": "0f8ffece34d304842e839bd2b06bc5415b1576f6306ad28342d9a670434043f6",
+        "target_metadata_sha256": "775f04883789b56acf439c215ab908c93ca9b73c178ef78ed22d3ab3c6b7701f",
+        "source_seed_sha256": "ec9ba594e634fdf14acfc5ba3090e4d41a5b0275c161d28bbb33d6f0e582b61c",
+        "target_seed_sha256": "4069d5bdc8490e554eb33661277fe2c52f46bde66403f477905963e08111b2bf",
+        "board_device_access": false,
+        "crash_atomicity_tested": false
+      },
+      "receipt": {
+        "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/official-apfs-data/retained-transition/verified.json",
+        "sha256": "b87f2a00a08cfd3f487c3e3b53d90019958551eed145cfcf0540846d0b36463e"
+      },
+      "command": [
+        "python3",
+        "-B",
+        "UniXNU-zorn/patches/storage/ios26-apfs-volume/rehearse-store-transition.py",
+        "--source-snapshot",
+        "out/zorn/ios26-stock-app-scan-inputs-23g90/native-staging-persistent/kernel/snapshot/snapshot.json",
+        "--source-metadata",
+        "out/zorn/ios26-stock-app-scan-inputs-23g90/official-apfs-data/retained-transition/source-metadata.bin",
+        "--source-seed",
+        "out/zorn/ios26-stock-app-scan-inputs-23g90/native-staging-persistent/kernel/observation-resume/archive/data_seed",
+        "--target-store",
+        "out/zorn/ios26-stock-app-scan-inputs-23g90/official-apfs-data/retained-transition/rebuilt-store/store.json",
+        "--target-seed",
+        "out/zorn/ios26-stock-app-scan-inputs-23g90/official-apfs-data/seed/data.dbr",
+        "--ramblock",
+        "UniXNU/drivers/RamBlock",
+        "--out",
+        "out/zorn/ios26-stock-app-scan-inputs-23g90/official-apfs-data/retained-transition/verified.json"
+      ],
+      "ramblock_commit": "25c57e0e9b68bf452dd1986914525edc9d2320bc",
+      "sources": [
+        {
+          "path": "UniXNU-zorn/patches/storage/ios26-apfs-volume/prepare-retained-store.py",
+          "sha256": "963d596e37cccddab4ae872410b92c184712703532541677640f0f5110059004"
+        },
+        {
+          "path": "UniXNU-zorn/patches/storage/ios26-apfs-volume/rehearse-store-transition.py",
+          "sha256": "25eb7fa731cee5367d5abe64428ecbcda1473e6d86795de39d40588fc8c27421"
+        },
+        {
+          "path": "UniXNU-zorn/patches/storage/ios26-apfs-volume/check-store-transition.py",
+          "sha256": "8025805fa50eea53229b90172736c04e6e29b0e342a305afd7de87aca6ca5e6c"
+        },
+        {
+          "path": "UniXNU-zorn/patches/storage/ios26-apfs-volume/check-retained-store.cpp",
+          "sha256": "aa218349be12c401115e048a974e8a401568f67eb0f032094ad321b791c0d1d4"
+        }
+      ],
+      "space": "Temporary regular-file clone. Separate seeds and headers select the original and converted volumes. Unset source pages have unspecified physical contents.",
+      "regression": "Preserved, changed, retired and newly mapped pages, including equal logical bytes over unknown physical contents. Rebuilt store metadata matches the prior verified store."
+    },
+    "remaining": "Device still uses HFSX. The host rollback restores the logical volume. Mid-write power loss and writable APFS on 23G90 remain unqualified."
+  },
+  "retained_store_restart": {
+    "scope": "Offline host-process interruption on independent regular files derived from the d123c2b1 Recovery snapshot.",
+    "original_and_restored_sha256": "f9a0b20e7e9ef9ae7b83b408498e8e65b40b62a2de2b53c53e1a3600d30d429f",
+    "target_sha256": "40b24fba3f37df605341cb395f171a17a1263f1c01ad48fa3c3fcb28d8da9658",
+    "volume_bytes": 4294967296,
+    "tested_cuts": [
+      {
+        "cut": "invalidate",
+        "admitted_after_cut": "neither",
+        "repeated_rollback": false,
+        "recovered_sha256": "f9a0b20e7e9ef9ae7b83b408498e8e65b40b62a2de2b53c53e1a3600d30d429f"
+      },
+      {
+        "cut": "payload",
+        "admitted_after_cut": "neither",
+        "repeated_rollback": true,
+        "recovered_sha256": "f9a0b20e7e9ef9ae7b83b408498e8e65b40b62a2de2b53c53e1a3600d30d429f"
+      },
+      {
+        "cut": "bitmap",
+        "admitted_after_cut": "neither",
+        "repeated_rollback": false,
+        "recovered_sha256": "f9a0b20e7e9ef9ae7b83b408498e8e65b40b62a2de2b53c53e1a3600d30d429f"
+      },
+      {
+        "cut": "header-mid-identity",
+        "admitted_after_cut": "neither",
+        "repeated_rollback": false,
+        "recovered_sha256": "f9a0b20e7e9ef9ae7b83b408498e8e65b40b62a2de2b53c53e1a3600d30d429f"
+      },
+      {
+        "cut": "header-first-sector",
+        "admitted_after_cut": "APFS",
+        "repeated_rollback": false,
+        "recovered_sha256": "f9a0b20e7e9ef9ae7b83b408498e8e65b40b62a2de2b53c53e1a3600d30d429f"
+      }
+    ],
+    "undo_journal_bytes": 1810432,
+    "undo_journal_sha256": "e8f43127cf2e63d2352fdf51967f3b02e6ce3cad88670dfb392abf7d08184098",
+    "corrupt_undo_rejected_before_mutation": true,
+    "physical_power_loss_tested": false,
+    "device_access": false,
+    "command": [
+      "python3",
+      "-B",
+      "UniXNU-zorn/patches/storage/ios26-apfs-volume/rehearse-store-transition.py",
+      "--source-snapshot",
+      "out/zorn/ios26-stock-app-scan-inputs-23g90/native-staging-persistent/kernel/snapshot/snapshot.json",
+      "--source-metadata",
+      "out/zorn/ios26-stock-app-scan-inputs-23g90/official-apfs-data/retained-transition/source-metadata.bin",
+      "--source-seed",
+      "out/zorn/ios26-stock-app-scan-inputs-23g90/native-staging-persistent/kernel/observation-resume/archive/data_seed",
+      "--target-store",
+      "out/zorn/ios26-stock-app-scan-inputs-23g90/official-apfs-data/retained-transition/rebuilt-store/store.json",
+      "--target-seed",
+      "out/zorn/ios26-stock-app-scan-inputs-23g90/official-apfs-data/seed/data.dbr",
+      "--ramblock",
+      "UniXNU/drivers/RamBlock",
+      "--out",
+      "out/zorn/ios26-stock-app-scan-inputs-23g90/official-apfs-data/retained-transition/restart/verified/result.json",
+      "--undo-journal",
+      "out/zorn/ios26-stock-app-scan-inputs-23g90/official-apfs-data/retained-transition/restart/verified/rollback.bin",
+      "--check-restarts"
+    ],
+    "result": {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/official-apfs-data/retained-transition/restart/verified/result.json",
+      "sha256": "fdfb10be2af27a94dd78270d0a8593f68ceba4d5e5fc503036a253ce6f628b3f"
+    },
+    "journal_receipt": {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/official-apfs-data/retained-transition/restart/verified/rollback.bin.json",
+      "sha256": "8ae79c93505e99c07136e2e5837d581dab72d4217b036ca810a2856245e2216b"
+    },
+    "prior_scripts": [
+      {
+        "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/official-apfs-data/retained-transition/restart/prior-sources/rehearse-store-transition.py",
+        "sha256": "25eb7fa731cee5367d5abe64428ecbcda1473e6d86795de39d40588fc8c27421"
+      },
+      {
+        "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/official-apfs-data/retained-transition/restart/prior-sources/check-store-transition.py",
+        "sha256": "8025805fa50eea53229b90172736c04e6e29b0e342a305afd7de87aca6ca5e6c"
+      }
+    ],
+    "sources": [
+      {
+        "path": "UniXNU-zorn/patches/storage/ios26-apfs-volume/rehearse-store-transition.py",
+        "sha256": "236af5390b79d6cd57f46d46998cf2df6081c6e36bd9dbe3457b464f44cceaa6"
+      },
+      {
+        "path": "UniXNU-zorn/patches/storage/ios26-apfs-volume/check-store-transition.py",
+        "sha256": "93d404e11f0bd8e0c5a17af436c8bc7311b4f99d3972b901ed10d199039a40a0"
+      },
+      {
+        "path": "UniXNU-zorn/patches/storage/ios26-apfs-volume/retained_transition.py",
+        "sha256": "54bc1b808aa2861909f23ce2a1c177b7b02ca34c0376211899a472fc3b19d866"
+      },
+      {
+        "path": "UniXNU-zorn/patches/storage/ios26-apfs-volume/store_restart_checks.py",
+        "sha256": "4b8e1d9dff85aece591d5dd88894d517481e2d4278c3ee0f32e1fd65f85d8ed9"
+      },
+      {
+        "path": "UniXNU-zorn/patches/storage/ios26-apfs-volume/check-retained-store.cpp",
+        "sha256": "aa218349be12c401115e048a974e8a401568f67eb0f032094ad321b791c0d1d4"
+      }
+    ],
+    "publication": "Persist journal and receipt; invalidate header; sync payload; sync bitmap; write and sync selected seed header. Restarted rollback uses its pre-transition journal.",
+    "assumptions": "Cut tests persist specific partial writes using host fsync. They do not qualify device write ordering, power removal, or availability of the 23G90 writable APFS provider."
+  },
+  "first_converted_boot_preparation": {
+    "boot_tag": "05af3f555bdd473abaa3f3fd3d12ce44",
+    "boot_sha256": "b7e99881ccd8cb2d4a2285b86309b0f099a62480e0a76f79ca1568069a6bbd2f",
+    "kernel_sha256": "5bfe119779cce86ff46f8fdaf5a289a0dc1342f8244bf6cad74a4c9d1f27a07f",
+    "source_run": "single-92988a43-ios26-d123c2b1d528-persistent-data-5037",
+    "source_image_sha256": "f9a0b20e7e9ef9ae7b83b408498e8e65b40b62a2de2b53c53e1a3600d30d429f",
+    "target_volume": {
+      "volume_uuid": "862D8079-D6DB-3125-BEDC-448CC49A140A",
+      "seed_identity": "03e173fd6377d52a308a599d73ba770c39d7c8b5371f01ced05dd17d5a2ffeb0"
+    },
+    "target_image_sha256": "40b24fba3f37df605341cb395f171a17a1263f1c01ad48fa3c3fcb28d8da9658",
+    "offline_result": {
+      "host_only": true,
+      "source": {
+        "page_count": 492800,
+        "bitmap_sha256": "c57569bf6408dd53facc99a1e1770f2d5e88068c6bedc36c80c07382957a2f0d",
+        "captured_extents_sha256": "e064b16e3e70c3792eb61827396cb982c4bcd7f314737bee75a839df3f8a9163"
+      },
+      "converted": {
+        "page_count": 454824,
+        "bitmap_sha256": "7df219a6fc1cc979f1468f34029444897dae9cd0e694a873424160c2cd44d376",
+        "captured_extents_sha256": "75bf88e82e26c65ee9ee5784b4658aacbc86b3bc3b90457ca64cbf7e11d9a9f7"
+      },
+      "cases": {
+        "source-header": "rejected",
+        "payload": "rejected",
+        "neighbor": "rejected",
+        "target": "matched",
+        "foreign-preboot-capture": "rejected",
+        "missing-conversion-record": "rejected"
+      },
+      "mobile_preferences": {
+        "files": 112,
+        "bytes": 23444,
+        "tree_sha256": "cb3c211b0b2f3ad8052d2b61924c65d5abd2261992d1aa1956a771dbddcf8b0f",
+        "skipsetup": true,
+        "springboard_sha256": "4d16e698201d2c59fc78cd525197d5a348dc7ebb145ddaf2413fc1856ad9e7b4"
+      }
+    },
+    "prepare_command": {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/official-apfs-data/retained-transition/first-apfs/command.json",
+      "sha256": "bc7c62ced33aa891315aa216eecdbc05b8b461427e89340ec606e5245f5fb138"
+    },
+    "test_command": [
+      "python3",
+      "-B",
+      "UniXNU-zorn/patches/storage/ios26-apfs-volume/check-first-converted-boot.py",
+      "--scope",
+      "out/zorn/ios26-stock-app-scan-inputs-23g90/official-apfs-data/serialized-store-barrier/kernel/observation-converted",
+      "--store",
+      "out/zorn/ios26-stock-app-scan-inputs-23g90/official-apfs-data/retained-transition/rebuilt-store/store.json",
+      "--source-snapshot",
+      "out/zorn/ios26-stock-app-scan-inputs-23g90/native-staging-persistent/kernel/snapshot/snapshot.json",
+      "--source-metadata",
+      "out/zorn/ios26-stock-app-scan-inputs-23g90/official-apfs-data/retained-transition/source-metadata.bin",
+      "--inspect-preferences",
+      "--out",
+      "out/zorn/ios26-stock-app-scan-inputs-23g90/official-apfs-data/retained-transition/first-apfs/verified.json"
+    ],
+    "artifacts": [
+      {
+        "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/official-apfs-data/retained-transition/first-apfs/verified.json",
+        "sha256": "b4f70d5d97df342a653b7718c4c591594df65380fa27673115e7e00ba65adc52"
+      },
+      {
+        "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/official-apfs-data/serialized-store-barrier/kernel/observation-converted/converted-expected.json",
+        "sha256": "a7904443c5f63db695c4531041b1cd99aac51311779e8182fb911f4e9f6a4f45"
+      },
+      {
+        "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/official-apfs-data/serialized-store-barrier/kernel/observation-converted/start.py",
+        "sha256": "54e799fdac4d7b4d49baa81a25c1fb8ca9e158be95efc8f7d4d0782bc991ad49"
+      },
+      {
+        "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/official-apfs-data/retained-transition/first-apfs/reconstruction/reconstruction.json",
+        "sha256": "14ca265143905ce63dec8f556b64146b2961f50b830ad078df167acf64a92f87"
+      },
+      {
+        "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/official-apfs-data/retained-transition/first-apfs/reconstruction/mount-check.json",
+        "sha256": "3d81a2d838b38ade15f559dad8f1006e2f009a86b921be76f55c1fcd46422083"
+      },
+      {
+        "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/official-apfs-data/retained-transition/first-apfs/catalog.json",
+        "sha256": "852afad6765fcf9753a2479c64a37144aa43ebbe8592f4202cea7802c1d7c341"
+      }
+    ],
+    "sources": [
+      {
+        "path": "UniXNU-zorn/patches/storage/ios26-apfs-volume/converted_store.py",
+        "sha256": "08cb2e193de0c2a9d272b44554502c21b2c31547818549c7ef5d6c7f386a6b6e"
+      },
+      {
+        "path": "UniXNU-zorn/patches/storage/ios26-apfs-volume/check-first-converted-boot.py",
+        "sha256": "039c5e0e61531e360634e6df801a0477650576ae8812a1301362deb357e3e8e9"
+      },
+      {
+        "path": "UniXNU-zorn/patches/storage/ios26-apfs-volume/check-recovery-snapshot.py",
+        "sha256": "cf74a77a13dae5a710085d10064c6b741a3c6211fdca1768d79dac5cc1f6f0c4"
+      },
+      {
+        "path": "UniXNU-zorn/patches/storage/ios26-unixnu-ramblock/prepare-writable-trial.py",
+        "sha256": "118d03284ed9f37d3f899273628b834c05a3ddb09bea0c2b83d1fb4889800759"
+      },
+      {
+        "path": "UniXNU-zorn/patches/storage/ios26-unixnu-ramblock/capture-data-overlay.py",
+        "sha256": "2a529e818c8396f2a260d07dc8eb710be60efe494f1a55bc945c2e2591a4a378"
+      },
+      {
+        "path": "UniXNU-zorn/patches/storage/ios26-unixnu-ramblock/verify-data-persistence.py",
+        "sha256": "f9cd8ac1c804508c0ad76cbf08b3934f2c501219c233d2d815bd2b5b9d8076c0"
+      }
+    ],
+    "historical_sources": [
+      {
+        "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/official-apfs-data/retained-transition/first-apfs/prior-sources/capture-data-overlay.py",
+        "sha256": "8860d607fe2e91e7227a823341f040a5f9d8bd685a54af9ac9f8dfb59563dd5e"
+      },
+      {
+        "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/official-apfs-data/retained-transition/first-apfs/prior-sources/check-recovery-snapshot.py",
+        "sha256": "7ea8a2fd155397903506b98cb884326602092be03e515fb1798e9b402117e140"
+      },
+      {
+        "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/official-apfs-data/retained-transition/first-apfs/prior-sources/prepare-writable-trial.py",
+        "sha256": "3b33aa02b6fd44487531524a8948914d49f517b2392892c92b28fd227154ff0a"
+      },
+      {
+        "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/official-apfs-data/retained-transition/first-apfs/prior-sources/verify-data-persistence.py",
+        "sha256": "82b6ba2e0dd424670e09d04b51235585de241b88b8c8caae631a0b711c991b89"
+      }
+    ],
+    "hfsx_regression": {
+      "command": [
+        "python3",
+        "-B",
+        "UniXNU-zorn/patches/storage/ios26-unixnu-ramblock/verify-data-persistence.py",
+        "--first",
+        "out/zorn/ios26-persistent-data.ezyqnm/stock-app-mobile-handoff-root/native-union-persistent-log-final/observation-resume",
+        "--first-snapshot",
+        "out/zorn/ios26-persistent-data.ezyqnm/stock-app-mobile-handoff-root/native-union-persistent-log-final/snapshot",
+        "--second",
+        "out/zorn/ios26-persistent-data.ezyqnm/stock-app-mobile-handoff-root/native-union-session-final/observation-resume",
+        "--second-snapshot",
+        "out/zorn/ios26-persistent-data.ezyqnm/stock-app-mobile-handoff-root/native-union-session-final/snapshot",
+        "--witness",
+        "mobile/Library/Preferences/com.apple.springboard.plist"
+      ],
+      "observed_result": {
+        "first_boot": "084643f08a2d49fb980265cf704c6193",
+        "resumed_boot": "c764984a0fb441a09b417b47a17f9226",
+        "first_recovery_seconds": 334.85698812501505,
+        "resumed_recovery_seconds": 335.01271979199373,
+        "data_template_marker_preserved": true,
+        "persistent_container_ids": 25,
+        "session_file": {
+          "path": "mobile/Library/Preferences/com.apple.springboard.plist",
+          "present": true,
+          "bytes": 2231,
+          "sha256": "258915d802ca589a70abac52261056a723473e83b653343c4e3cf38d4f43cfdc"
+        }
+      },
+      "original_recipe_reprepared": [
+        {
+          "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/official-apfs-data/retained-transition/first-apfs/hfsx-control/command.json",
+          "sha256": "db33f0057d50d78ac4eb069985538dd7a393547d62dd8fcb3d53e45858e5fee7"
+        },
+        {
+          "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/official-apfs-data/retained-transition/first-apfs/hfsx-control/observation-resume/start.py",
+          "sha256": "4477f6f87428d888864e846238a67b7b62063a8f23ad24eb2b7719ca7b04bdee"
+        }
+      ]
+    },
+    "scope": "Generated the fixed start.py only. No prepare/ready/claim, installation, phone access or boot. Recovery must independently match the APFS header and every populated extent before the converted boot; the offline expectation is never a hardware receipt. Mobile preference paths and file contents were compared on read-only HFSX and APFS image mounts. Runtime reads by SpringBoard and the native 23G90 writable APFS provider remain unverified."
+  },
+  "hfsx_session_read_7b916b74": {
+    "boot": "7b916b749676483995c88d9baa44f2c5",
+    "kernel_sha256": "16316da7d15c1bb1954200c8419e238b2737507aba62e950ed52a6f4df26ead6",
+    "boot_sha256": "45e454cf63a8a64edff1b72f296d7cf2522ccf6c06df2186d79f135c34446867",
+    "prior": "single-92988a43-ios26-d123c2b1d528-persistent-data-5037",
+    "preboot_pages": 492800,
+    "observed": {
+      "cfprefsd_vfs_uid501": {
+        "opened": false,
+        "read_bytes": false,
+        "full_length": false,
+        "retained_digest_matched": false,
+        "observer_copy_failed": false
+      },
+      "SpringBoard_vfs_uid501": {
+        "opened": false,
+        "read_bytes": false,
+        "full_length": false,
+        "retained_digest_matched": false,
+        "observer_copy_failed": false
+      },
+      "cfprefsd_vfs_uid0": {
+        "opened": true,
+        "read_bytes": true,
+        "full_length": true,
+        "retained_digest_matched": true,
+        "observer_copy_failed": false
+      }
+    },
+    "initial": {
+      "bytes": 369,
+      "sha256": "f9a7f67146bcc33b263dd21e0ab6d5f5633f01b40cadbebdf36436030765b208"
+    },
+    "retained_and_recovered": {
+      "path": "mobile/Library/Preferences/com.apple.springboard.plist",
+      "present": true,
+      "bytes": 230,
+      "sha256": "4d16e698201d2c59fc78cd525197d5a348dc7ebb145ddaf2413fc1856ad9e7b4"
+    },
+    "raw_snapshot_sha256": "d87e34242004a053f56fad405cd33488492bcc3f372b8fcf0c23996089ba839f",
+    "inspected_image_sha256": "dd4c016049a065e3388b6b84b58668aecae5b3e5f634fd877ee0ad4db81c8ae2",
+    "recovery_seconds": 336.7008129580063,
+    "matching_protected_windows": [
+      "Data",
+      "Data_metadata",
+      "root_after",
+      "root_before",
+      "root_first_page",
+      "before",
+      "after"
+    ],
+    "qualification": "Actual original cfprefsd completed the full matching read. UID 0 is the file credential on the read context. The downstream consumer and desktop were not confirmed. The photo at about 277 seconds showed the Apple logo. Different FAT member versus d123c2b1: kernel only, including the earlier retained-store sync change. Use the new snapshot for any subsequent conversion.",
+    "session_comparison": {
+      "current_boot_uuid": "7319D374-9BF5-44C1-81E7-18B34FA72BC8",
+      "desktop_boot_uuid": "93186171-B48D-4F60-A2AD-60BD943373EA",
+      "current_native_counts": {
+        "invalid_persona": {
+          "lsd": 17
+        },
+        "lsd_requires_user_container": {
+          "lsd": 17
+        },
+        "personal_persona_absent": {
+          "usermanagerd": 1
+        },
+        "statfs_session_501": {
+          "usermanagerd": 1
+        },
+        "could_not_fetch_persona_list": {
+          "containermanagerd": 204
+        },
+        "session_keybag_retrieved": {
+          "usermanagerd": 2
+        },
+        "created_personal_persona": {}
+      },
+      "finding": "Both boots logged NO PERSONAL PERSONA. Current boot: at-spawn kernel ID 200/type 6/UID 501 was found. Session searches by types 3 and 0 returned POSIX 2. The first empty list and LaunchServices container abort preceded the first logged STATFS failure for user 501. At-spawn kernel identity and the user service session are separate observations. Earlier desktop log did not record this user-container abort; LaunchServices rebuilt its database. Seed and root overlay differ; no single-change causal attribution."
+    },
+    "layout": "Two consecutive older boots logged SpringBoard folder representation and platform-default fallback events. Thread context includes widget activity. The report cannot assign these events to the saved home screen layout or explain missing app registration.",
+    "source_files": [
+      {
+        "path": "UniXNU-zorn/patches/storage/ios26-unixnu-ramblock/build-writable.py",
+        "sha256": "37ac5d59e1a0323c8c93920c85e42986c750697cf75ced5be9cdf0fefbfd938b"
+      },
+      {
+        "path": "UniXNU-zorn/patches/storage/ios26-unixnu-ramblock/pack-trial.py",
+        "sha256": "9e8dff52d949a1bc08310aaaaff745b8ff95287efe38a5a2408ac3fe9faa617b"
+      },
+      {
+        "path": "UniXNU-zorn/patches/storage/ios26-unixnu-ramblock/prepare-writable-trial.py",
+        "sha256": "d03ed622bc739c8e1f074b57cb3f504f7643c8eae3d29cff549a3de4fe012f88"
+      },
+      {
+        "path": "UniXNU-zorn/patches/storage/ios26-unixnu-ramblock/ZornSessionRead26.inc",
+        "sha256": "71d197ea41512d9f9d27768f17c86cff9a5fa453a450134938c84637ea7f5095"
+      },
+      {
+        "path": "UniXNU-zorn/patches/storage/ios26-unixnu-ramblock/prepare-session-read.py",
+        "sha256": "95e9b1e4040a04fb65df0d3b721dfdce25ef9b8b80d151212a5ba40697ab68bc"
+      },
+      {
+        "path": "UniXNU-zorn/patches/storage/ios26-unixnu-ramblock/inspect-session-read.py",
+        "sha256": "56083ad7cb7e75ff30f30410270fe535b2113c275e3243a3e8aead5ac32ac5ad"
+      },
+      {
+        "path": "UniXNU-zorn/patches/storage/ios26-unixnu-ramblock/check-session-read.py",
+        "sha256": "f1303fada6b8de1a5b98d8b5542469d4b45b1f3a7273217814b27ef65926df70"
+      },
+      {
+        "path": "UniXNU-zorn/patches/storage/ios26-unixnu-ramblock/check-session-read.c",
+        "sha256": "123a4f91cbd47f322e85536243c777a6ca0ada6b16746c95cf092ce92d6c1422"
+      },
+      {
+        "path": "UniXNU-zorn/patches/storage/ios26-stock-app-view/inspect-data.py",
+        "sha256": "05425a6f50312c9a4bdffa21f2a2ccdb34d1bb74f340bdf39173d3ddded91466"
+      }
+    ],
+    "receipts": [
+      {
+        "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/session-read/recipe.json",
+        "sha256": "22a904da1caa7699a08b5d8b98d05d50896989a1db9fbdab5098f702d8bc7a08"
+      },
+      {
+        "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/session-read/witness.json",
+        "sha256": "c967be11f752e1324b0411ec255f28e0c1def882deb5607fa9d003709f6833b3"
+      },
+      {
+        "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/session-read/preboot.json",
+        "sha256": "c61083ade7ac50c67e2940febbe12ad0ea008d1d74f67e459d18c5195048b7a5"
+      },
+      {
+        "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/session-read/observed.json",
+        "sha256": "c1ce4dc82ad0ee22e137bbb65f7da7aa3ae628892444b4e640308f7a224030d7"
+      },
+      {
+        "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/session-read/thermal.json",
+        "sha256": "e1a6d16bc6b353ebea84dba45bebf20966c475b8308deb15e0565b5229a63803"
+      },
+      {
+        "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/session-read/display-during-boot.jpg",
+        "sha256": "6b5449d61b704caf0550898c4b36df6f550e41302d7be9623fe8947d0171297a"
+      },
+      {
+        "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/session-read/kernel/observation-resume/trial/run.json",
+        "sha256": "79f4e10166450fb2808a793b502160dd5caf0df68a7dceb03c162bf61c3b733e"
+      },
+      {
+        "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/session-read/kernel/snapshot/snapshot.json",
+        "sha256": "ac86d48cfe9cff7c51e5dd5e474f8fafe64328cda7f73f82b133612e1cbd4895"
+      },
+      {
+        "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/session-read/kernel/snapshot/template-proof.json",
+        "sha256": "685c8e1b2700752436ddcc2263c386507db43de59412f33b1f5e7ad87b9c439a"
+      },
+      {
+        "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/session-read/kernel/snapshot/native-apps/native-app-state.json",
+        "sha256": "e3e7ff9bd02cea2fe9ac69be4505e3f3e37c987516fe9c8be7a281d164f967b1"
+      },
+      {
+        "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/session-read/native-session-errors.json",
+        "sha256": "cb3cb7a948e52a13ac891523931a2a81a5b0d989462b194a6532f1848adfbd6c"
+      },
+      {
+        "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/session-read/compare-session-bootstrap.py",
+        "sha256": "1fd734d9ae9464e541145ad3a257468e45a687e5c64038bcd475edcf18bd14c2"
+      },
+      {
+        "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/session-read/session-bootstrap-comparison.json",
+        "sha256": "fb233c348de99f263ad546412d9f9fc84139311062ba54b5be0bb987623eb5d0"
+      },
+      {
+        "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/session-read/inspect-persona-request.py",
+        "sha256": "b336e270de5a1ea4418b50e7447788291c222037fba6994b680acf2dea4d54cb"
+      },
+      {
+        "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/session-read/persona-request.json",
+        "sha256": "cb54c45d6271e8ac0b9da12bc61d1399c003e75a0faeecb086532e247b8e5fd6"
+      },
+      {
+        "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/session-read/inspect-desktop-restore.py",
+        "sha256": "32d8f74edb9fb480b85bb9bffa961c3d8e770e73993779ef312cc107aaee22aa"
+      },
+      {
+        "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/session-read/desktop-restore.json",
+        "sha256": "91eb614b58657567caf11aaef062a120e4100ff7b43853616608f4cf678219df"
+      },
+      {
+        "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/session-read/inspect-layout-context.py",
+        "sha256": "ad9ac2cb345a9fe54fd2c8f073f89f542e544aa569756ac2075e0787c6b61d68"
+      },
+      {
+        "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/session-read/layout-context.json",
+        "sha256": "bca8a38e979acdd021313e30a0927f387fbae2dfe900d3e5d3703450e57dbadd"
+      },
+      {
+        "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/session-read/desktop-comparison/native-app-state.json",
+        "sha256": "e6c5bc75eb8a7b970821d2db2f052220b5dba511d158273db190b0f0cf7188d5"
+      },
+      {
+        "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/session-read/retained-comparison/native-app-state.json",
+        "sha256": "a13dd41af9749b596676026a504ea5df6fa815d30102ae5e25fc160d2c360f39"
+      }
+    ]
+  },
+  "latest_retained_conversion_7b916b74": {
+    "source_run": "single-92988a43-ios26-7b916b749676-persistent-data-5037",
+    "volume_uuid": "862D8079-D6DB-3125-BEDC-448CC49A140A",
+    "raw_hfsx_sha256": "d87e34242004a053f56fad405cd33488492bcc3f372b8fcf0c23996089ba839f",
+    "exported_apfs_sha256": "8dd0d0fa24ed5aad822fd5a6e23949da8cf31c7af87b1b3a5221d544d5b1e047",
+    "logical_contents": {
+      "mobile": {
+        "kinds": {
+          "file": 1411,
+          "directory": 772
+        },
+        "missing": 0,
+        "extra": 0,
+        "changed": 0
+      },
+      "keybags": {
+        "kinds": {
+          "directory": 1,
+          "file": 2
+        },
+        "missing": 0,
+        "extra": 0,
+        "changed": 0
+      }
+    },
+    "host_reopened_bytes": 4294967296,
+    "rollback_source_hash_matched": true,
+    "protected_recovery_read": "33 blocks of store header/bitmap read from the existing TWRP scope and matched to the prior full device capture. No device write or boot.",
+    "forward_pages": 2653,
+    "rollback_pages": 330,
+    "interruption_points": [
+      "invalidate",
+      "payload",
+      "bitmap",
+      "header-mid-identity",
+      "header-first-sector"
+    ],
+    "native_session": "The outer usersession plist reports one entry and booted UID 501. Both outer plist digests match the preceding capture. PID 29 requested user-service persona types 3 and 0 on one thread and received POSIX 2 twice. No UUID field was supplied in the logged lookup criteria. The UUID dictionary key and user-session UUIDs refer to different fields; equality is not required by the available evidence. The contents of opaque records were not decoded.",
+    "limits": "File and directory names, regular file contents and link targets compared. This does not qualify ACLs, ownership, xattrs, iOS key operations, writable device APFS, user login, or app registration. The partitioned host scratch copy was retired after export.",
+    "receipts": [
+      {
+        "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/session-read/read-session-metadata.py",
+        "sha256": "d634c8841aa63ad720c3c0ea9d95f16a0992a580cda076c56c8f8ed9fa8b7194"
+      },
+      {
+        "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/session-read/session-record-metadata.json",
+        "sha256": "1772c80c16fb8610f83e664940659d24ef766a99edc4d483807a444dad6dd163"
+      },
+      {
+        "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/session-read/check-session-identities.py",
+        "sha256": "f934dd8bbb45b6a1c584bd8481628df225534cebff14ff6e2dcec7cd6da422bb"
+      },
+      {
+        "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/session-read/session-identity-lookup.json",
+        "sha256": "62c90ad7a78d463f5ef0bf1a038657bd1e00b6373cc73b7b1693740af555b679"
+      },
+      {
+        "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/session-read/latest-apfs/partition-image.py",
+        "sha256": "934423812b30d7a88dda6d101dddf26c212782aceb560062781142be209d9c61"
+      },
+      {
+        "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/session-read/latest-apfs/host-convert.py",
+        "sha256": "a3a293f5bf167b7da3b2ae681664090e90604676199d5207632b1cb6337741a5"
+      },
+      {
+        "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/session-read/latest-apfs/audit-converted.py",
+        "sha256": "162984a603c9cda9396622c9b6478e20f3b97dec5ed36b1aaebe58cca1402ea4"
+      },
+      {
+        "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/session-read/latest-apfs/retained/layout.json",
+        "sha256": "0385c079bbe4d6049468fda27eeaacb15d2cea88d912f2dc2e6a656186851b95"
+      },
+      {
+        "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/session-read/latest-apfs/retained/rehearsal.json",
+        "sha256": "fc77ddeadc17d8962e24fff5f9cd686fe5c46b227328c16c616906ef47d961f3"
+      },
+      {
+        "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/session-read/latest-apfs/retained/conversion.json",
+        "sha256": "87d78bb087a5ba81544be2c5134d3d288cb545687e393a6afed52f1c6ae88e65"
+      },
+      {
+        "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/session-read/latest-apfs/retained/apfs-readback.json",
+        "sha256": "5984f74360811119749f64aa636ff6314681c7a5a8f6b9bf7a6b5b08b3d32d02"
+      },
+      {
+        "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/session-read/latest-apfs/standalone/export.json",
+        "sha256": "27b08457ea006abf2d11f3c654f0ccdc39b2bb5a21e6481718241d1f52ad4910"
+      },
+      {
+        "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/session-read/latest-apfs/store/store.json",
+        "sha256": "b7a57258847c2c375af957413077a203c2862981148a4882c9adba93922fb8df"
+      },
+      {
+        "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/session-read/latest-apfs/current-store/metadata.json",
+        "sha256": "0def1afb2bed8e7b05a59ed3d5f4dfb03a87f858b87ac20302232ca6f7f288b0"
+      },
+      {
+        "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/session-read/latest-apfs/current-store/capture-as-run.py",
+        "sha256": "291d2376c3bf831b38b04112e42b9c4a655f2fe7b777a4cac6213ae0664e0966"
+      },
+      {
+        "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/session-read/latest-apfs/rehearsal.json",
+        "sha256": "8dbf81bc3e3053e8f34a3598940a5f50e41fa81bcc0bdf1e91ada9c6350ed33f"
+      },
+      {
+        "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/session-read/latest-apfs/user-data.json",
+        "sha256": "003f06649a56bdb6d42617f50995791ee2e5ef741f128f47fdeeda39861abb0d"
+      },
+      {
+        "path": "UniXNU-zorn/patches/storage/ios26-apfs-volume/check-retained-user-data.py",
+        "sha256": "a25e41c3ae8ee6d0a27c63e2dfd8621dd09074a3747c20eb02fe79ee2f97bd1d"
+      },
+      {
+        "path": "UniXNU-zorn/patches/storage/ios26-unixnu-ramblock/capture-data-overlay.py",
+        "sha256": "b16277c7a1ff311c66cf640a9fe56e7a673e9836e896f9c012366b7fa82b56e7"
+      },
+      {
+        "path": "UniXNU-zorn/patches/storage/ios26-unixnu-ramblock/check-persistent-data-recovery.py",
+        "sha256": "66c59f320b520fa2ae5981769882519503bc380a4d74cb0e00b0aae959457705"
+      }
+    ]
+  },
+  "prelaunch_mount_selection": {
+    "prior": "05af3f555bdd473abaa3f3fd3d12ce44",
+    "source_finding": "Before exec of /sbin/launchd.ios, both enabled hooks required HFS. Native staging returned EROFS even for a writable, correctly selected APFS Data mount. Directory preparation would independently reject it with EINVAL.",
+    "reference": {
+      "repository": "https://github.com/UniXNU/UniXNU",
+      "commit": "627c932a1573483dd44c29b48a113c3761dd8f55",
+      "file": "patches/xnu-12377/offline-owner-systemos-mount.patch",
+      "function": "native_owner_data_prepare"
+    },
+    "builds": {
+      "apfs": {
+        "tag": "4d530dfaf5084a77832e74d32b42ecd4",
+        "kernel_sha256": "d2d3cf542937479565453f16d62f379aa120876220ee8e2026cecddd552b883b",
+        "boot_sha256": "8d67b3653af970310e08f6545bb57e22b886241eebeab2bae2d264d4d18ba054",
+        "commands": {
+          "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/prelaunch-data-mount/apfs/commands.json",
+          "sha256": "96944c8f2d154d27f8fa942e6d134a458832195595a9a9e2f5b350f4e81fb313"
+        },
+        "package_review": {
+          "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/prelaunch-data-mount/apfs/kernel/package-review.json",
+          "sha256": "a409f101613eba903959b594122f9c225042a987d0247522e00cf6af79b453a6"
+        },
+        "direct_reference_from_kern_exec": true,
+        "definition_in_ramblock": true,
+        "undefined_symbols": 0,
+        "physical_runs": 0
+      },
+      "hfsx": {
+        "tag": "136984e6898041859782e81b734df7da",
+        "kernel_sha256": "7783f4b5b943ca5c521e6a6b5617aefe53ae6b24b9bdb303549f134c64f7d3b3",
+        "boot_sha256": "c1bfe6fb28503cb1eb8285f112c86a38eb29e933535fda5b207f6bb4daef7e61",
+        "commands": {
+          "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/prelaunch-data-mount/hfsx/commands.json",
+          "sha256": "d5d5ef40d92a94a4f2fc8997e600c182d1a32528c58096707d6e38644e927281"
+        },
+        "package_review": {
+          "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/prelaunch-data-mount/hfsx/kernel/package-review.json",
+          "sha256": "574b6fbf25012eaf1cb860b1968a840faa18f87c606d58b99d1c1c5977da2756"
+        },
+        "direct_reference_from_kern_exec": false,
+        "definition_in_ramblock": false,
+        "undefined_symbols": 0,
+        "physical_runs": 0
+      }
+    },
+    "inputs": [
+      {
+        "path": "UniXNU-zorn/patches/storage/ios26-unixnu-ramblock/ZornWritableDataMount26.h",
+        "sha256": "0879d0270d30ffce99ef5995fc0dbce18a4aad5fbd088352f631952d45046d99"
+      },
+      {
+        "path": "UniXNU-zorn/patches/storage/ios26-unixnu-ramblock/ZornPersistentDataMedia26.inc",
+        "sha256": "0d73df954f20aec74b87878c269d31dceaff6a74c71a8b2948ab5ef6c3d78411"
+      },
+      {
+        "path": "UniXNU-zorn/patches/storage/ios26-unixnu-ramblock/ZornNativeStagedApps26.inc",
+        "sha256": "64e158226679796755bab5c066033526885739daad0b1e79895beed379035cb2"
+      },
+      {
+        "path": "UniXNU-zorn/patches/storage/ios26-unixnu-ramblock/ZornSessionDirectories26.inc",
+        "sha256": "882c9fca9cef8f01e55140ef5219903501227f420aa48e6adf1e33ef28cf177a"
+      },
+      {
+        "path": "UniXNU-zorn/patches/storage/ios26-unixnu-ramblock/ZornStockWatchdogPolicy26.inc",
+        "sha256": "59c384b97faa8eb4c5e704be49318fb24cb2af16a2e093535d14566585e5a295"
+      },
+      {
+        "path": "UniXNU-zorn/patches/storage/ios26-unixnu-ramblock/ZornStockPersonaTemplate26.inc",
+        "sha256": "b654c644ea843c4df8ae138a318704d5ef5089e899c54295363e3a97995943bf"
+      },
+      {
+        "path": "UniXNU-zorn/patches/storage/ios26-unixnu-ramblock/build-writable.py",
+        "sha256": "baf53cd96a5203489fd9f30b685bf950146fabb2fb6cce0a1826ce1d6d03a79e"
+      }
+    ],
+    "tests": [
+      "check-prelaunch-data-mount.py",
+      "check-native-staging-bundles.py",
+      "check-session-directories.py",
+      "check-persona-template.py",
+      "check-watchdog-policy.py"
+    ],
+    "scope": "Host fault injection and K80 native compilation, full links and package readback. Writable APFS runtime, registration and physical verification pending. The HFSX persona error is independent of this APFS-only rejection."
+  }
+}

@@ -20,7 +20,7 @@ PAGE = 4096
 FAT_ROLES = {'BOOTAA64.EFI': 'manager', 'DarwinBoot26.efi': 'loader', 'kernel.macho': 'kernel',
              'kernel.macho.adt': 'ADT', 'unixnu.toml': 'menu'}
 PHYSICAL_SCHEMAS = {316: 313, 317: 317, 318: 318, 319: 318, 320: 320, 321: 321, 322: 322,
-                    325: 325, 326: 325, 327: 325, 328: 325, 329: 325, 330: 325, 331: 325, 332: 325, 333: 325, 334: 334, 335: 335, 336: 336, 337: 337, 338: 338, 339: 339, 340: 340, 341: 341, 342: 342, 343: 343, 344: 344, 345: 345, 346: 346, 347: 347, 348: 348, 349: 349, 350: 350, 351: 351, 352: 352, 353: 353, 354: 354, 355: 355, 356: 356, 357: 357, 358: 358, 359: 359, 360: 360, 361: 361, 362: 362, 363: 363, 364: 362, 365: 362, 366: 362, 367: 367, 368: 367}
+                    325: 325, 326: 325, 327: 325, 328: 325, 329: 325, 330: 325, 331: 325, 332: 325, 333: 325, 334: 334, 335: 335, 336: 336, 337: 337, 338: 338, 339: 339, 340: 340, 341: 341, 342: 342, 343: 343, 344: 344, 345: 345, 346: 346, 347: 347, 348: 348, 349: 349, 350: 350, 351: 351, 352: 352, 353: 353, 354: 354, 355: 355, 356: 356, 357: 357, 358: 358, 359: 359, 360: 360, 361: 361, 362: 362, 363: 363, 364: 362, 365: 362, 366: 362, 367: 367, 368: 367, 370: 370, 371: 370}
 HISTORICAL = (
     'primary_GPT', 'backup_GPT', 'root_manifest', 'Data_header', 'Data_metadata',
     'root_before', 'root_after', 'root_first_page',
@@ -140,12 +140,14 @@ def checked_package(evidence):
             and package['runtime_roots_read_only'] is True
             and (package['watchdog_seconds'], package['recovery_timeout_seconds'], package['retries']) == (300, 600, 0),
             'Unexpected physical observer packaging or watchdog configuration')
+    if version == 371:
+        require(package.get('early_touch_smmu_cdc') is True, 'Unexpected early touch SMMU CDC policy')
     if version == 366:
         require(package.get('early_scanout_cdc') is True, 'Unexpected early scanout CDC policy')
     if version in (364, 365, 366):
         require(package.get('ordinary_present_row_claims') is True, 'Unexpected ordinary row dispatch policy')
         version = 362  # Same display, FT3683 and recovery policy.
-    if version in (363, 367, 368):
+    if version in (363, 367, 368, 370, 371):
         require(package.get('touch_apps_smmu_roundtrip') is True and package.get('touch_DMA_submitted') is False,
                 'Unexpected FT3683 SMMU round trip policy')
         version = 362
@@ -345,7 +347,7 @@ def prepare(evidence_path, observation, output, adb_port=None):
     if 327 <= version < 332:
         require(package['deferred_owner_timeout_checkpoint'] is True, 'Deferred owner checkpoint missing')
         sources['deferred_owner_decoder'] = pin(REPO/'scripts/inspect_ios26_gpu_deferred327_record.py')
-    if version in (332, 333, 334, 335, 336, 337, 338, 339, 340, 341, 342, 343, 344, 345, 346, 347, 348, 349, 350, 351, 352, 353, 354, 355, 356, 357, 358, 359, 360, 361, 362, 363, 364, 365, 366, 367, 368):
+    if version in (332, 333, 334, 335, 336, 337, 338, 339, 340, 341, 342, 343, 344, 345, 346, 347, 348, 349, 350, 351, 352, 353, 354, 355, 356, 357, 358, 359, 360, 361, 362, 363, 364, 365, 366, 367, 368, 370, 371):
         require(package['cdc_before_gpu_board'] is True, 'Pre-GPU CDC gate missing')
         sources['deferred_owner_decoder'] = pin(REPO/'scripts/inspect_ios26_gpu_bootstrap332.py')
         sources['pre_gpu_cdc_decoder'] = pin(REPO/'scripts/inspect_ios26_gpu_early252.py')

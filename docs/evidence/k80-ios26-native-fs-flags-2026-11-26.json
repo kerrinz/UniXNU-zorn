@@ -1,0 +1,173 @@
+{
+  "date": "2026-11-26",
+  "result": "Cached mount flags corrected; host regression and full native link passed; not booted",
+  "cause": "vfs_statfs returns mnt_vfsstat; f_flags there can be stale. XNU vfs_get_statfs64 obtains flags separately from mnt_flag. Observer must use vfs_flags before native fsctl can drop the vnode.",
+  "sources": [
+    {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/source/kernel/zorn26-platform-build-candidate/bsd/vfs/kpi_vfs.c",
+      "sha256": "22d62354690b558e060445f845069fd0379bed661b031bc4057f7b0a41eae356",
+      "bytes": 150336,
+      "functions": [
+        "vfs_statfs",
+        "vfs_flags"
+      ]
+    },
+    {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/source/kernel/zorn26-platform-build-candidate/bsd/vfs/vfs_syscalls.c",
+      "sha256": "67cfe165523ac4375504241a418d3cebbb46a4a10b77b22c5d590a31ebd0235d",
+      "bytes": 390984,
+      "functions": [
+        "vfs_get_statfs64"
+      ]
+    }
+  ],
+  "source_changes": [
+    {
+      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/patches/storage/ios26-unixnu-ramblock/ZornNativeFsControl26.inc",
+      "archive": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-persistent-data.ezyqnm/stock-app-mobile-handoff-root/native-fs-control/live-flags-source-inputs/ZornNativeFsControl26.inc",
+      "sha256": "fcd2f23539fd28745c4116cf700f90cf483d3ada68aa3a9574f82bb908916fe8"
+    },
+    {
+      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/patches/storage/ios26-unixnu-ramblock/check-native-fs-control.py",
+      "archive": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-persistent-data.ezyqnm/stock-app-mobile-handoff-root/native-fs-control/live-flags-source-inputs/check-native-fs-control.py",
+      "sha256": "1c47e61023939bcd93cfdc3d4b409850b83ec9be4b6237bc0a05f6d12edcc325"
+    },
+    {
+      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/patches/storage/ios26-unixnu-ramblock/README-native-fs-control.md",
+      "archive": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-persistent-data.ezyqnm/stock-app-mobile-handoff-root/native-fs-control/live-flags-source-inputs/README-native-fs-control.md",
+      "sha256": "b03093107de12d0366046e783b58e9cfd919897756b80f159addb7505d3eccad"
+    }
+  ],
+  "regression": {
+    "before": {
+      "artifact": {
+        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-persistent-data.ezyqnm/stock-app-mobile-handoff-root/native-fs-control/live-flags-regression-before/check.c",
+        "sha256": "d4485954ddcd386e2bff2f4d814201c6e02a0c02784e0e38deb59027b8b2bb0f",
+        "bytes": 3480
+      },
+      "exit": "SIGABRT",
+      "failed_assertion": "entry flags == 0x18 when cached f_flags=0 and live flags=0x18"
+    },
+    "after": {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-persistent-data.ezyqnm/stock-app-mobile-handoff-root/native-fs-control/live-flags-regression-after/result.json",
+      "sha256": "d062d659972b92cade38209652cda3b4b093c22ba2963bb34183534d3ed22d17",
+      "bytes": 2368
+    },
+    "checks": [
+      "native errno and arguments unchanged",
+      "vnode dropped by backend",
+      "actor exclusion",
+      "live mount flags differ from cached statfs and are resampled",
+      "success/error distinction",
+      "duplicate accounting",
+      "bounded overflow",
+      "nonblocking contention",
+      "frozen fragments",
+      "source drift rejection",
+      "maximum field widths",
+      "missing/corrupt/mixed/reordered fragments rejected"
+    ]
+  },
+  "native_build": {
+    "input": {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-persistent-data.ezyqnm/stock-app-mobile-handoff-root/native-fs-control/live-flags-input.json",
+      "sha256": "0e4516b696bbd82c9c6a4e9f023e519088a11cf0c28bec5d524ddf01b06702b7",
+      "bytes": 2946
+    },
+    "command": [
+      "python3",
+      "-B",
+      "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/patches/storage/ios26-unixnu-ramblock/build-writable.py",
+      "--read-only-review",
+      "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/docs/evidence/k80-ios26-ramblock-v583-quoted-device.json",
+      "--output",
+      "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-persistent-data.ezyqnm/stock-app-mobile-handoff-root/native-fs-control/live-flags-candidate",
+      "--seed",
+      "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-persistent-data.ezyqnm/stock-app-mobile-handoff-root/fresh-data-reset/seed-final/fresh-data.dbr",
+      "--persistent-mount",
+      "--root-overlay",
+      "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-persistent-data.ezyqnm/stock-app-mobile-handoff-root/native-session-debug/pages/read-overlay-receipt.json",
+      "--verify-root-reads",
+      "--signed-native-root",
+      "--root-read-policy",
+      "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-persistent-data.ezyqnm/stock-app-mobile-handoff-root/native-session-debug/signed-root-policy-input.json",
+      "--boot-tag",
+      "543def8b17eb44ca8206c376ec75c876",
+      "--trace-stock-app-opens",
+      "--trace-stock-persona",
+      "--trace-stock-keystore",
+      "--trace-stock-session-statfs",
+      "--trace-stock-persona-bootstrap",
+      "--k80-qtb-provider",
+      "--persistent-start-gpu-ready-ms",
+      "15000",
+      "--builtin-root-args",
+      "--prepare-session-directories",
+      "--trace-native-fs-control",
+      "--startup-dim10"
+    ],
+    "log": {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-persistent-data.ezyqnm/stock-app-mobile-handoff-root/native-fs-control/live-flags-build.log",
+      "sha256": "35c3759277889821e01b8f62fb8297c9efab94d746d6cf58f635aa353e7c3901",
+      "bytes": 155
+    },
+    "manifest": {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-persistent-data.ezyqnm/stock-app-mobile-handoff-root/native-fs-control/live-flags-candidate/offline.json",
+      "sha256": "0b5d96e2cbf8509fdb313af594740e610eab035e978a558f4870d870a7d3ad0d",
+      "bytes": 13375
+    },
+    "kernel": {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-persistent-data.ezyqnm/stock-app-mobile-handoff-root/native-fs-control/live-flags-candidate/kernel.macho",
+      "sha256": "d1aa9b3bf54cf1ed2ed024d79c5786d70c40abe0444a824665fe18fc1b61643e"
+    },
+    "boot_tag": "543def8b17eb44ca8206c376ec75c876",
+    "cpu_page_bytes": 16384,
+    "architecture": "arm64e",
+    "full_link": true,
+    "boot_package_generated": false,
+    "device_run": false
+  },
+  "previous_hardware_correction": {
+    "boot_tag": "dd0a871d9a3f441c800869b65f2e35a2",
+    "record": "docs/evidence/k80-ios26-native-fs-control-2026-11-26.json",
+    "raw_flags": 0,
+    "flags_source": "cached vfsstatfs, not live mount flags",
+    "unchanged": [
+      "fsctl command0x40104a60",
+      "errno25/ENOTTY",
+      "HFS Data identity",
+      "10percent DBV readback",
+      "Data continuity",
+      "automatic Recovery"
+    ],
+    "live_mount_capability_proven": false
+  },
+  "local_kernel_log_read": {
+    "reader": {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-persistent-data.ezyqnm/stock-app-mobile-handoff-root/native-fs-control/inspect-kernel-services-bounded.py",
+      "sha256": "7694145601bbea8b89e5296fbe2a560d8860e4dd6e18930ed1720e4035b953be",
+      "bytes": 4343
+    },
+    "result": {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-persistent-data.ezyqnm/stock-app-mobile-handoff-root/native-fs-control/candidate-r2/snapshot/kernel-services-bounded/events.json",
+      "sha256": "f5964599276502f6cf5cedac574d1a59623386ac7b7cedd94cc579c3dddec5d3",
+      "bytes": 1200
+    },
+    "complete": true,
+    "selected_events": 0,
+    "meaning": "This local snapshot has no current-boot kernel unified-log records; not proof that kernel emitted no messages."
+  },
+  "source_review": {
+    "official_keystore": "AppleKeyStoreState6ff4f11d8fdf remains state/software-wrap only, not a personal keybag or APFS backend; no replacement selected.",
+    "hfs": "Selected sweet_hfs_compat.h disables CONFIG_PROTECT; its ioctl default returns ENOTTY. Do not advertise unsupported Data Protection.",
+    "apfs": "Existing apfs_vfsops uses read-only reader. apfs_write only replaces data in existing unshared extents; it has no allocating metadata transactions. Not usable as writable Data backend.",
+    "linux_apfs": "README explicitly describes reverse-engineering origin; no source imported or code run. https://github.com/linux-apfs/linux-apfs-rw",
+    "private_command": "No matching public definition identified; numeric0x40104a60 is not assigned speculative semantics."
+  },
+  "limits": [
+    "System Apps and personal session remain unresolved. No new runtime claim.",
+    "No device access this turn; the previous run returned to TWRP.",
+    "No userland patch, opaque keybag decode, disassembly or reverse engineering."
+  ],
+  "next_action": "Keep dd0a871d as the current Data continuity baseline. Use corrected flags in any future necessary build, but do not boot solely to repeat the same fsctl diagnostic. A real source-backed native session/volume backend is still required; no success/capability spoofing."
+}

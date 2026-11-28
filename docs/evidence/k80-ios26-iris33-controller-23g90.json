@@ -1,0 +1,197 @@
+{
+  "board": "zorn SM8650 iOS 26.6.2 23G90 / 16 KiB arm64e",
+  "inputs": {
+    "path": "UniXNU-zorn/native/ios26-video/IRIS33-POWER-SOURCES.json",
+    "sha256": "98c07df1948eca41104e1b07e1b531ec47cc1797ae0d3059fbf03bcf31e6d327"
+  },
+  "k80_fdt": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/live-tree/recovery.dtb",
+    "sha256": "98a54d307507fa9e18705946238b129c31b81b8bee4344c60a310c58a192a77a"
+  },
+  "micode": "d9e81e6bcc4ac43c247dcbd382d1d8ff1e5f22d9",
+  "iris33": {
+    "commit": "38d50357db2728300a61b6f757f2d3a09651c155",
+    "controller": [
+      [
+        "gdsc_on",
+        "iris-ctl"
+      ],
+      [
+        "reset_control_assert",
+        "video_axi_reset"
+      ],
+      [
+        "reset_control_assert",
+        "video_mvs0c_reset"
+      ],
+      [
+        "delay_us",
+        1000,
+        1100
+      ],
+      [
+        "reset_control_deassert",
+        "video_axi_reset"
+      ],
+      [
+        "reset_control_deassert",
+        "video_mvs0c_reset"
+      ],
+      [
+        "clk_enable",
+        "gcc_video_axi0_clk"
+      ],
+      [
+        "clk_enable",
+        "video_cc_mvs0c_clk"
+      ]
+    ],
+    "xo_exclusive_during_gdsc": true
+  },
+  "implemented": "Controller GDSC enable and logical state check with exclusive XO, simultaneous AXI/MVS0C assertion, millisecond hold and release in source order. Parent release exclusion and normal pre-clock unwind. Unknown status retains resources. Contention returns busy without touching hardware.",
+  "test": {
+    "coverage": "Synthetic MMIO on production board methods, native GDSC sequencing, reset readbacks and simulated IRQ/lock primitives. Four dropped writes, two GDSC timeouts, peer contention, parent retention, and two successful cycles.",
+    "logs": [
+      {
+        "path": "out/zorn/iris-hfi-20261126/iris33-controller-checked-23g90/build/clocks/probe-host/owner-run.log",
+        "sha256": "a9053077105e3a025958470ba6b8bd439c78649cfb39e8563883a8cd8ecfb213"
+      },
+      {
+        "path": "out/zorn/iris-hfi-20261126/iris33-controller-checked-23g90/build/clocks/interface-host/owner-run.log",
+        "sha256": "d2ab6af8178071c865da970ad5f35981860ad63f27306f070a191a722b5cb2a2"
+      },
+      {
+        "path": "out/zorn/iris-hfi-20261126/iris33-controller-checked-23g90/build/supplies-run.log",
+        "sha256": "bb468164250843b30dce3d21a127526edc6d10a5266366f64a7df140d5dc841b"
+      }
+    ],
+    "probe": {
+      "path": "out/zorn/iris-hfi-20261126/iris33-controller-checked-23g90/build/clocks/probe-host/result.json",
+      "sha256": "168e46f0d61928f2db8b56c84a401420737514cbc955da27e989b2fc7864359c"
+    }
+  },
+  "build": {
+    "command": {
+      "path": "out/zorn/iris-hfi-20261126/iris33-controller-checked-23g90/command.json",
+      "sha256": "64caf3d6b67acbd305f41fd646ddde947eaa851c8b623fc3ecea677d9d534fbd"
+    },
+    "receipt": {
+      "path": "out/zorn/iris-hfi-20261126/iris33-controller-checked-23g90/build/result.json",
+      "sha256": "4a5a6d928b958ab5de7eddd3dd14fb25bde5c0ef1ce328ac8b35318305d98e66"
+    },
+    "link": {
+      "kernel": {
+        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/iris33-controller-checked-23g90/build/kernel-link-only.macho",
+        "sha256": "51a477f78731fc2240f03c0f11188097eee69bfd22b8a659cb269886267dd116"
+      },
+      "recipe": {
+        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/iris33-controller-checked-23g90/build/kernel-link-command.json",
+        "sha256": "0dad379643b0fec90b7d71f2d6e22719411a48ae3eacda86dae30071e3531ba6"
+      },
+      "undefined_symbols": 0,
+      "startup_connected": false,
+      "boot_package_created": false
+    }
+  },
+  "consumer_routes": {
+    "source": {
+      "path": "zorn-kernel/drivers/interconnect/qcom/pineapple.c",
+      "sha256": "5ffe4e07d87407b97325e967c6b151b0857fc4f82f394aa8aeb3ee8c907887b2"
+    },
+    "binding": {
+      "path": "zorn-kernel/include/dt-bindings/interconnect/qcom,pineapple.h",
+      "sha256": "108e65fde8e9e13791dbaa47c0a854d75670b53faf9d42bdb65c98781c0ceffd"
+    },
+    "routes": {
+      "venus-cnoc": {
+        "providers": [
+          "interconnect@24100000",
+          "interconnect@1600000"
+        ],
+        "ids": [
+          3,
+          555
+        ],
+        "path": [
+          "MASTER_APPSS_PROC",
+          "SLAVE_GEM_NOC_CNOC",
+          "MASTER_GEM_NOC_CNOC",
+          "SLAVE_CNOC_CFG",
+          "MASTER_CNOC_CFG",
+          "SLAVE_VENUS_CFG"
+        ],
+        "bcm_membership": {
+          "MASTER_APPSS_PROC": [
+            "bcm_sh1"
+          ],
+          "SLAVE_GEM_NOC_CNOC": [
+            "bcm_sh1"
+          ],
+          "MASTER_GEM_NOC_CNOC": [
+            "bcm_cn0"
+          ],
+          "SLAVE_CNOC_CFG": [
+            "bcm_cn0"
+          ],
+          "MASTER_CNOC_CFG": [
+            "bcm_cn0"
+          ],
+          "SLAVE_VENUS_CFG": [
+            "bcm_cn0"
+          ]
+        }
+      },
+      "venus-ddr": {
+        "providers": [
+          "interconnect@1",
+          "interconnect@1"
+        ],
+        "ids": [
+          4,
+          512
+        ],
+        "path": [
+          "MASTER_LLCC",
+          "SLAVE_EBI1"
+        ],
+        "bcm_membership": {
+          "MASTER_LLCC": [],
+          "SLAVE_EBI1": [
+            "bcm_acv",
+            "bcm_mc0"
+          ]
+        }
+      },
+      "venus-llcc": {
+        "providers": [
+          "interconnect@1780000",
+          "interconnect@24100000"
+        ],
+        "ids": [
+          31,
+          561
+        ],
+        "path": [
+          "MASTER_VIDEO",
+          "SLAVE_MNOC_SF_MEM_NOC",
+          "MASTER_MNOC_SF_MEM_NOC",
+          "SLAVE_LLCC"
+        ],
+        "bcm_membership": {
+          "MASTER_VIDEO": [],
+          "SLAVE_MNOC_SF_MEM_NOC": [
+            "bcm_mm1"
+          ],
+          "MASTER_MNOC_SF_MEM_NOC": [
+            "bcm_sh1"
+          ],
+          "SLAVE_LLCC": [
+            "bcm_sh0"
+          ]
+        }
+      }
+    },
+    "qualified": "Source topology only. No ICC votes issued."
+  },
+  "limits": "No top-level VPU startup call. Bandwidth, AXI0/MVS0C consumer clock enables, hardware domain, firmware start, decoder service and wallpaper remain unverified. XO arbitration covers users of this native reset owner. No device, DMA or boot package."
+}

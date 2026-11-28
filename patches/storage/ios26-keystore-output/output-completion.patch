@@ -1,0 +1,24 @@
+--- a/iokit/Kernel/MiniAppleKeyStore.cpp
++++ b/iokit/Kernel/MiniAppleKeyStore.cpp
+@@ -193,9 +193,18 @@
+ 		}
+ 		ret = out->prepare();
+ 		if (ret == kIOReturnSuccess) {
+-			out->writeBytes(0, bytes, length);
+-			out->complete();
+-			args->structureOutputDescriptorSize = (uint32_t) length;
++			const IOByteCount written = out->writeBytes(0, bytes, length);
++			const IOReturn completed = out->complete();
++			/* Every successful prepare needs complete, including a short write.
++			 * Report success and a full answer only after both operations succeed. */
++			if (written != length) {
++				ret = kIOReturnUnderrun;
++			} else {
++				ret = completed;
++			}
++			if (ret == kIOReturnSuccess) {
++				args->structureOutputDescriptorSize = (uint32_t) length;
++			}
+ 		}
+ 		return ret;
+ 	}

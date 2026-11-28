@@ -1,0 +1,14 @@
+--- a/bsd/miscfs/bindfs/bind_vfsops.c
++++ b/bsd/miscfs/bindfs/bind_vfsops.c
+@@ -559,6 +559,11 @@
+ 	if (bindm == NULL || bindm->bindm_rootvp == NULLVP || bindm->bindm_lowerrootvp == NULLVP) {
+ 		return ENOTSUP;
+ 	}
++	/* bindfs_getattr/readdir advertise this synthetic ID for the mount root.
++	 * It is not the backing directory's ID in the lower filesystem. */
++	if (ino == 2) { /* BIND_ROOT_INO is private to bind_vnops.c. */
++		return bindfs_root(mp, vpp, ctx);
++	}
+ 	error = VFS_VGET(vnode_mount(bindm->bindm_lowerrootvp), ino, &lowervp, ctx);
+ 	if (error) {
+ 		return error;

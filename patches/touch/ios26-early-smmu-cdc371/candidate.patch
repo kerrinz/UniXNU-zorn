@@ -1,0 +1,39 @@
+--- a/ZornUfsOwner26.cpp
++++ b/ZornUfsOwner26.cpp
+@@ -1016,6 +1016,7 @@
+ }
+ extern "C" void zorn26_vm_completed_totals264(uint64_t *);
+ #include "ZornKnownTask266.h"
++extern "C" void zorn26_touch_smmu_report363(uint32_t *);
+ static unsigned zorn_gpu_progress_next201(void *cookie,char *line,unsigned cap,unsigned completedFrames){
+     auto *p=static_cast<ZornGpuProgress201 *>(cookie);
+     // Callback receives only actual complete transfers. Never acknowledge a
+@@ -1106,7 +1107,27 @@
+     size=zorn_known_task_append266(line,cap,size,knownAvailable266,known266);
+     if(!size)return 0;
+     static uint32_t journalCursor248=0;
+-    size=zorn_journal_append248(line,cap,size,journalCursor248,zorn26_journal_snapshot248,zorn26_base64_encode);
++    uint32_t touch[7]{};
++    zorn26_touch_smmu_report363(touch);
++    char summary[72]{};
++    unsigned summaryBytes = 0;
++    if (touch[0]) {
++        const int count = snprintf(summary, sizeof(summary), ",ts371=%08x/%08x/%08x/%08x/%08x/%08x/%08x",
++                                  touch[0], touch[1], touch[2], touch[3], touch[4], touch[5], touch[6]);
++        if (count > 0 && unsigned(count) < sizeof(summary)) summaryBytes = unsigned(count);
++    }
++    unsigned formatted = 0;
++    if (summaryBytes && size + summaryBytes < cap) {
++        formatted = zorn_journal_append248(line, cap - summaryBytes, size, journalCursor248,
++                                          zorn26_journal_snapshot248, zorn26_base64_encode);
++        if (formatted) {
++            memcpy(line + formatted - 2, summary, summaryBytes);
++            formatted += summaryBytes;
++            memcpy(line + formatted - 2, "\r\n", 3);
++        }
++    }
++    size = formatted ? formatted : zorn_journal_append248(line, cap, size, journalCursor248,
++                                                           zorn26_journal_snapshot248, zorn26_base64_encode);
+     if(size){p->emittedPoint=point;zornCallbackEmitted222=callbackPoint;}
+     return size;
+ }

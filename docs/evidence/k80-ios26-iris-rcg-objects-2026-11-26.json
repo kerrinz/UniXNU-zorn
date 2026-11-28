@@ -1,0 +1,152 @@
+{
+  "schema": 1,
+  "date": "2026-11-26",
+  "previous": "k80-ios26-iris-mmcx-2026-11-26.json",
+  "scope": "Board-owned VIDEOCC RCG objects, real DT sleep fixed-clock registration and source voltage/parent binding",
+  "result": "Production object/board host tests and full16KiB arm64e link pass with zero undefined symbols; no complete VIDEOCC provider/startup or phone execution.",
+  "inputs": {
+    "rcg_sources": {
+      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/native/ios26-video/RCG-SOURCES.json",
+      "sha256": "74b99e7445b62be3b37c43662960b5b449cb9e64036d38f8b7fc07ec12f7ce68"
+    },
+    "mmcx_sources": {
+      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/native/ios26-video/MMCX-RAIL-SOURCES.json",
+      "sha256": "45dad9e3107e01f815cdc82f20e17b78e673fc63c9f7324d5fd5342fbd9c8551"
+    },
+    "adt_sources": {
+      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/native/ios26-video/ADT-SOURCES.json",
+      "sha256": "7040812d36614c81fe932ce921d7b95544e95d978fcfe9d7706142b1798e9cbc"
+    },
+    "effective_archive": {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/rcg-objects-link-r1/source-inputs/receipt.json",
+      "sha256": "65e880978877b238b2cc8dfaa5bb4c3cf8494e303dd2c1b10e54b09a2ea85575"
+    },
+    "archive_files": 4209,
+    "archive_bytes": 208397246
+  },
+  "implementation": [
+    {
+      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/native/ios26-video/IrisRcgClock26.cpp",
+      "sha256": "d83b5a4c90f62d0901b71dc8c080243f292595df1c3d4ec30cc637e26f91eaef"
+    },
+    {
+      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/native/ios26-video/IrisRcgClock26.h",
+      "sha256": "9dc910ad1b25c4bebdea9f79f6dda768c729009b58f63cc5fe1189ad29e10fe5"
+    },
+    {
+      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/native/ios26-video/IrisRcgClocksMethods26.inc",
+      "sha256": "52f56f1ec34df53a5a311002187b97a53c42211556f47538920e9b1bed986bb7"
+    },
+    {
+      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/native/ios26-video/IrisRcgClocksOwner26.inc",
+      "sha256": "623203c05d8a3522a37d2bcceb3bd15f0b7aed02ce04c89d33d826e63da4d007"
+    },
+    {
+      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/native/ios26-video/IrisRcgClocksStorage26.inc",
+      "sha256": "adb5f7c9df8e43e960e236b98a15f2b1ed00edd471ec4fe84a55dabfc4287039"
+    },
+    {
+      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/scripts/iris_clock_integration.py",
+      "sha256": "b4c5f3f7e5a472f61b0ae4b05780f10bcb653b86d7fbfba6c41c29bd5be0fc4a"
+    },
+    {
+      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/scripts/iris_supply_integration.py",
+      "sha256": "fbdca7a7a62156c71e1682a2718cd0d19b4606d2aaaedad90c5665033bd4aeed"
+    },
+    {
+      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/scripts/iris_pll_objects_validation.py",
+      "sha256": "f9c8e3895a1a6083e8624509b67e59d0bcd5044505a038b1e479d258d4f2a762"
+    },
+    {
+      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/scripts/iris_rcg_objects_validation.py",
+      "sha256": "7a5e8b15aa907c42aad8e8f75c6180a70db5e40101083094294a0aa0145148dd"
+    },
+    {
+      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/native/ios26-video/Test/rcg-objects.cpp",
+      "sha256": "af8a505c060f68a580dfaf926f8a3585653ad9a192486833413ce782434395f9"
+    },
+    {
+      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/native/ios26-video/Test/rcg-owner.cpp",
+      "sha256": "d99e1e1575c81cc90caa8c04b2ef9ef39d17391f7a0dc5894effb58c73e3758f"
+    },
+    {
+      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/native/ios26-video/Test/resource-fixture.h",
+      "sha256": "c93a97558cfeafbae519cd01ef2ab780b9f1b22fbb62e2e1e97568ac1c8d77fb"
+    }
+  ],
+  "root_cause": "Existing firmware graph had a sleep_clk node/reference, but no registered native sleep fixed clock. A firmware reference alone cannot supply the sleep RCG parent. This is an offline integration finding,not the diagnosed cause of the system-App or wallpaper failure.",
+  "behavior": [
+    "Five persistent noncopyable RCG objects retain distinct actual source identities, independent current/configured caches and live CCF/PM metadata. Native CCF supplies request/prepare state; no live frequency is asserted by the initial zero software caches.",
+    "AHB/XO retain source NULL voltage tables. MVS0/MVS1 use the actual MMCX then MXC classes,including pineapple-v2 sparse FMAX overrides. Sleep uses MMCX alone. Real PLL hardware parents and firmware RPMh parent names are retained.",
+    "Preparation checks the genuine VIDEOCC mapping,owned voltage classes and native sleep clock identity. It reads fixed frequency/optional accuracy from the actual retained ADT node,cross-checks its phandle with VIDEOCC clocks,and reuses the existing OwnedBoardXo fixed-clock object with its name set to sleep_clk before registration.",
+    "Registration requires the held interface lease and registered PLL parents. It registers the actual sleep clock,publishes its Simple firmware provider,then registers all five RCGs and checks their real cores. Raw registration availability/errors are preserved. Unknown/error stops and retains interface/clock state; no retry/reset/forced release occurs.",
+    "Interface and class leases remain held for the following divider/branch/provider work. This is not a completed probe or a new successful shutdown contract."
+  ],
+  "validation": {
+    "full_result": {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/rcg-objects-link-r1/result.json",
+      "sha256": "886c559b917dc8d531da784c088b77a430d903684876e2cfdf0bea3a68aa2246"
+    },
+    "kernel": {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/rcg-objects-link-r1/kernel-link-only.macho",
+      "sha256": "34437c717ec6c09608886650fcff5a49cf45398a0c0dd9fed4a53f23f2561972"
+    },
+    "link_recipe": {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/rcg-objects-link-r1/kernel-link-command.json",
+      "sha256": "633879d4f3849ad2f8aa0ed837a1adc5536552135da8cc158a00642b6bd8e295"
+    },
+    "undefined_symbols": 0,
+    "rcg_objects": {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/rcg-objects-link-r1/clocks/rcg-objects-host/result.json",
+      "sha256": "349213130c6d3b89df38ab73bb605977dd7998609af8a28e9554b8bcd1335fed"
+    },
+    "pll_objects": {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/rcg-objects-link-r1/clocks/objects-host/result.json",
+      "sha256": "aaa03a3baa044a1b89e62261d5e1b971617ac1514ebed38ed35b3e58b178da79"
+    },
+    "rcg_backend": {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/rcg-objects-link-r1/clocks/rcg-host/result.json",
+      "sha256": "229544c5957a90c83f311cd6a90e5bdafae9d1e6cca42af09c2bfd88947d25b6"
+    },
+    "mmcx": {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/rcg-objects-link-r1/clocks/mmcx-host/result.json",
+      "sha256": "8a1a0a4c79f86561693d58060be7825ab7779c6cbf5e8deed1ec344c71c17ac2"
+    },
+    "host_scope": "Real production RCG objects/owner bodies with extracted actual native declarations and explicit synthetic IOKit,allocator and CCF registration boundaries. No actual complete CCF factory execution is claimed.",
+    "cases": [
+      "All sparse source FMAX entries and v2 overrides; source class order; retained native ADT frequency against Recovery FDT",
+      "Distinct actual parent/class identities and per-object state; CPU construction performs no MMIO",
+      "DT/property/identity/map/context/allocation rejection; six native registration boundary faults,unknown results,all parent-readiness points,provider/orphan failure and no replay",
+      "Existing GPU/PLL/RCG full trace comparisons,MMCX lifecycle and resource/supply suites rerun by the full build"
+    ],
+    "early_fixture_failures": "Standalone r1 lacked an is_file check for a relative dependency header;r2 used public_sources instead of the existing public_files manifest key. Corrected before the passing r3 host suite and complete r1 native build."
+  },
+  "connected": {
+    "gcc_video_axi_provider_in_existing_graph": true,
+    "interface_consumer_and_power_methods": true,
+    "interface_power_called_by_startup": false,
+    "video_pll_registration_method": true,
+    "video_pll_registration_called_by_startup": false,
+    "vpu_startup": false,
+    "video_rcg_objects": true,
+    "video_rcg_registration_method": true,
+    "video_rcg_registration_called_by_startup": false,
+    "sleep_fixed_provider_registration_method": true,
+    "video_complete_provider": false
+  },
+  "risks": [
+    "Registration and publication share the existing native CCF root. A physical registration failure can stop that root; bounded startup and GPU/Metal regression remain mandatory before using the candidate.",
+    "The source-derived fixed clock rate is a DT parameter,not a physical frequency measurement. ARC,PLL,RCG and provider hardware behavior is untested on this exact build.",
+    "Clock storage remains on its existing board lifetime. Actual divider/branch objects,complete provider,normal end-of-probe interface release and startup are still pending.",
+    "System Apps,HEIC/wallpaper and full decoder acceptance remain unresolved."
+  ],
+  "next_action": "Integrate source VIDEOCC read-only dividers and branches,complete child registration and provider publication,then normal probe power release and actual startup with independent bounded Recovery.",
+  "brightness": "Retain current dim10 startup setting; prior serial DBV307 to30 confirmation is unchanged. No fresh device observation in this turn.",
+  "boot_package_created": false,
+  "selected_for_boot": false,
+  "phone_access": false,
+  "hardware_qualified": false,
+  "new_userland_patch": false,
+  "disassembly_or_reverse_engineering": false,
+  "commit_created": false
+}

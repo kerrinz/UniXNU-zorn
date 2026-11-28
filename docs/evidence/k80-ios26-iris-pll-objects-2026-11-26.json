@@ -1,0 +1,156 @@
+{
+  "schema": 1,
+  "date": "2026-11-26",
+  "scope": "Actual native VIDEOCC PLL hardware/init fields and board-owned firmware parent metadata; CPU preparation only",
+  "previous": "k80-ios26-iris-resources-2026-11-26.json",
+  "result": "Production PLL objects and board method pass ASan/UBSan fault injection and the complete16KiB arm64e kernel link. No registration/configuration/startup caller or hardware qualification.",
+  "inputs": {
+    "public_source": {
+      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/native/ios26-video/PLL-RAIL-SOURCES.json",
+      "sha256": "2f63a153e20873214fcd0e890621e869b9e58ab7b42a7aaced4a49bc7363eef6"
+    },
+    "native_ccf": {
+      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/native/ios26-video/CCF-SOURCES.json",
+      "sha256": "bc64cf8c9acecfcb57f4eb86e3a9971be414d38406fa1f7370188c27b898e692"
+    },
+    "native_board": {
+      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/native/ios26-video/SUPPLY-SOURCES.json",
+      "sha256": "daaffac3fa08a053015e614b0c74c98a7ad6efd8af9b56bd40d5ca6fbe069dfc"
+    },
+    "effective_source_archive": {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/pll-objects-r2/source-inputs/receipt.json",
+      "sha256": "c4dcffc5283484e9c3fbe59e7d7819c41df27cda8a1b0646543f26823599087b"
+    }
+  },
+  "implementation": [
+    {
+      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/native/ios26-video/IrisPllClock26.h",
+      "sha256": "a575d1238fd0f4496c5e160ed0f4b1061c7a3914effa2403faa2f4649dd49f72"
+    },
+    {
+      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/native/ios26-video/IrisPllClock26.cpp",
+      "sha256": "5c479df42425e1dbc89f4b0c954cc499d587e2eab7ad6f8ace68b7e671178236"
+    },
+    {
+      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/native/ios26-video/IrisPllClocksMethods26.inc",
+      "sha256": "24f4405472c10153f767678fec2b1eb0ee3960a97abe51dfe6ba4b8706b2fef8"
+    },
+    {
+      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/native/ios26-video/IrisPllClocksStorage26.inc",
+      "sha256": "a5fa2817b5ab6db9ffe5de6c9719c5886267d3de7739a3878f30a818a522b6d3"
+    },
+    {
+      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/native/ios26-video/IrisPllClocksOwner26.inc",
+      "sha256": "76b82b70e95e9e9401cdff814c37338d885a9c231f5506b7a816f79f5ea3901f"
+    },
+    {
+      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/native/ios26-video/Test/pll-objects.cpp",
+      "sha256": "4798ce8beb65ea56807f21998930e73b5f66780b4ee7c313da14bec56ce0fdf6"
+    },
+    {
+      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/native/ios26-video/Test/pll-owner.cpp",
+      "sha256": "cbc26a9cd3ef4847f7694397e215ffa82f1b816e3174700a7dacc7cf8b45a9c7"
+    },
+    {
+      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/scripts/iris_pll_objects_validation.py",
+      "sha256": "df9657b3328e8fe163ebd7ff66bcb1d76aaac008060ffb430bec37da28e50cac"
+    },
+    {
+      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/scripts/iris_supply_integration.py",
+      "sha256": "8fbda1c51b759df63d0e2674c5acd2972ef3a9f6451b9c784a1122fdd4b45bfc"
+    },
+    {
+      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/scripts/iris_clock_integration.py",
+      "sha256": "94a4b9ae22f37a001ef89f933a76f581fab7f32aeb8fe9084c26e627664ced15"
+    },
+    {
+      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/scripts/check-iris-hfi-queue.py",
+      "sha256": "a1ece6f925b8c69978b9cc44176999dba1db61f2f501e5cd10d00ae3852564f5"
+    }
+  ],
+  "behavior": [
+    "Two persistent noncopyable NativeClockHardware objects use actual native init/provider/atomic/prepare/VDD/rate fields. Mutable PLL state is independent; both borrow the actual private video MXC class.",
+    "MiCode d9e81e6 videocc-pineapple.c supplies exact names, PLL identities, sparse11-entry FMAX and249.6MHz..2.3GHz VCO range. Native VCO ABI has only min/max; source selector0 is not an extra field.",
+    "Parent data uses firmware name bi_tcxo. No fixed XO rate, standalone success getter or direct GPU hardware pointer is substituted. Native registration must later project live rate/count/parent state.",
+    "Board preparation reuses retained native GCC/RPMh/root/sleep nodes, checks VIDEOCC clock cells against provider phandles and the actual GCC sleep specifier, and binds iface187 to that GCC node. Actual map/extent/cache and unmanaged provider state are checked before allocation.",
+    "Native OwnedNativeClockController uses the actual sync method pointer and observed PM/name state. Consumer/node/parent/hardware fields live in the pinned board allocation ledger. MXC is marked borrowed before the first persistent PLL pointer.",
+    "Precondition rejection makes no allocation. Partial allocation retains board state and prevents re-entry; this is the existing pinned board lifetime, not a powered teardown or per-submit resource-release claim."
+  ],
+  "validation": {
+    "full_result": {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/pll-objects-r2/result.json",
+      "sha256": "e292cecbe4a8c08bc4d908cd8f1bdf273099108c42ec0dfcb94dcc0898cf05e3"
+    },
+    "host_result": {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/pll-objects-r2/clocks/objects-host/result.json",
+      "sha256": "36bd496e4d6ecf80ea3e18b6bb21e697be5ce5a4b22e0a85dbecc1d7d2c1e935"
+    },
+    "objects_host": {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/pll-objects-r2/clocks/objects-host/run.log",
+      "sha256": "bbb1c9e5f3bccb412d5757fe4c49e3b349b1909cfa61e37ae85519d8d629de0a"
+    },
+    "board_host": {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/pll-objects-r2/clocks/objects-host/owner-run.log",
+      "sha256": "99c6632c755780c58ff8b75f9cb72dc413c10c09eaf6b1669c3a691d1308e997"
+    },
+    "objects_native": {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/pll-objects-r2/clocks/IrisPllClock26.o",
+      "sha256": "adadd8b9abaec4c3a3e694608cebadfbb7d222b186773988dafeae54f3048747"
+    },
+    "board_native": {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/pll-objects-r2/clocks/1374-ZornGen7DarwinBoardOwner.cpo",
+      "sha256": "5af40bff76106852406028c70869a007761b8e6d215d4ebebc35a30421f657c5"
+    },
+    "objects_recipe": {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/pll-objects-r2/clocks/IrisPllClock26.o.command.json",
+      "sha256": "546e686e9e053a4cfb387eb936fcb21b44ebae4aaae527b8526077a196d87caf"
+    },
+    "board_recipe": {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/pll-objects-r2/clocks/1374-ZornGen7DarwinBoardOwner.cpo.command.json",
+      "sha256": "57d6fbcf21bca7e1646bf251b6440d05c601793bb7f97c4a81438a8e31bbde12"
+    },
+    "kernel": {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/pll-objects-r2/kernel-link-only.macho",
+      "sha256": "aedb981c3903b33dd6091d43de2269510a119489cb577812e9a4f58fd2d06169"
+    },
+    "link_recipe": {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/pll-objects-r2/kernel-link-command.json",
+      "sha256": "dbe8031be201b56c519fc0456ac52a88b76905d81e0bedd3bf7abf92c36258bb"
+    },
+    "undefined_symbols": 0,
+    "link_warnings": {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/pll-objects-r2/kernel-link.log",
+      "sha256": "74fb40e052dd7e4b349b43f1e0d9b0560244edfa4848d2a6812e0b2053b6442c"
+    },
+    "coverage": [
+      "Host fixture extracts actual native declarations from the effective board recipe, resolving VFS overlays. Production PLL constructor is compiled verbatim.",
+      "Production board method and actual controller constructor run with explicit synthetic IOKit/property/allocation boundaries. Unexpected CCF sync aborts.",
+      "Checks distinct state/stable aliases, PM pointer lifetime, source FMAX/VCO, no MMIO, real parent identities, missing/duplicate/wrong parents, native clock/phandle cells and64-bit reg, map/cache/PM rejection, missing name and all three allocation failure positions.",
+      "Changed board-header users and affected CCF dependencies were rebuilt with actual arm64e recipes; existing queue/firmware/PAS/GDSC/resources/PLL/CCF/VDD regressions and complete kernel link pass."
+    ],
+    "corrected_compile_failure": {
+      "log": {
+        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/pll-objects-r1/clocks/IrisPllClock26.log",
+        "sha256": "a32e3545441bf4cf777e79c3a0aca7b63a289a5d73daf263405efa66cc9d2f70"
+      },
+      "source": {
+        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/pll-objects-r1/IrisPllClock26.failed.cpp",
+        "sha256": "08ac6a12496295e82281c5916e2a2621fb98dda80bf606bd134a83072c5539c7"
+      },
+      "reason": "Linux VCO selector was incorrectly included as a third field; actual native ABI has only min/max. Corrected before successful full build; no phone run."
+    }
+  },
+  "risks": [
+    "Host boundaries do not prove IOKit runtime ownership, PLL lock/rate, MXC voltage, interface readiness or hardware GPU/Metal regression.",
+    "No CCF registration or interface enable is called yet. PLL configuration requires actual power/interface acquisition; GDSC/reset/PAS/SMMU/IRQ/HFI and HEVC/OS decoding are still pending.",
+    "Board lifetime remains pinned after pointer publication. Powered unregister, hardware quiescence and full shutdown remain future work.",
+    "Source PLL FMAX includes VDD_HIGH_L1 while the source class has VDD_HIGH+1 levels; preserve native bounds/errors rather than claim2.3GHz is usable.",
+    "Existing boot/root/Data/brightness/GPU/Recovery artifacts were not deployed or changed. Complete HEIC wallpaper and system Apps remain unverified."
+  ],
+  "next_action": "Acquire real GCC VIDEO_AXI and required power through native owners, then connect ordered PLL configuration and CCF registration before GDSC/PAS/HFI startup.",
+  "boot_package_created": false,
+  "selected_for_boot": false,
+  "phone_access": false,
+  "disassembly_or_reverse_engineering": false,
+  "commit_created": false
+}

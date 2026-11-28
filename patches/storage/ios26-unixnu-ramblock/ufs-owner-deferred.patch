@@ -1,0 +1,34 @@
+--- a/ZornUfsOwner26.cpp
++++ b/ZornUfsOwner26.cpp
+@@ -1005,2 +1005,6 @@
+ extern "C" void zorn26_probe_retained_data(uint32_t (&)[4]);
++extern "C" unsigned native_ufs_store_mode();
++extern "C" unsigned zorn26_install_retained_personalities();
++extern "C" uint32_t zorn26_retained_ramblock_observation(uint64_t *);
++static unsigned retainedCatalogueStage;
+ static uint32_t retainedDataProbe573[4];
+@@ -1014,2 +1018,9 @@
+     __atomic_store_n(&retainedDataProbeReady573, 1, __ATOMIC_RELEASE);
++    if (native_ufs_store_mode() == 1) {
++        // Keep the qualified UFS and CDC bring-up independent of media
++        // matching. This worker is already running in thread context.
++        __atomic_store_n(&retainedCatalogueStage, 1u, __ATOMIC_RELEASE);
++        const auto stage = zorn26_install_retained_personalities();
++        __atomic_store_n(&retainedCatalogueStage, stage, __ATOMIC_RELEASE);
++    }
+     auto failure = ZornGpuStartupFailure428::BoardStart;
+@@ -1325,2 +1336,14 @@
+     }
++    uint64_t retainedReads = 0;
++    const uint32_t retainedReady = zorn26_retained_ramblock_observation(&retainedReads);
++    char retainedBlock[28];
++    const int retainedBytes = snprintf(retainedBlock, sizeof(retainedBlock), ",rb574=%u/%llx",
++        retainedReady, static_cast<unsigned long long>(retainedReads));
++    if (retainedBytes > 0 && unsigned(retainedBytes) < sizeof(retainedBlock))
++        size = ZornQueueAdmission397::append(line, cap, size, retainedBlock, unsigned(retainedBytes));
++    char catalogue[19];
++    const int catalogueBytes = snprintf(catalogue, sizeof(catalogue), ",rbc=%u",
++        __atomic_load_n(&retainedCatalogueStage, __ATOMIC_ACQUIRE));
++    if (catalogueBytes > 0 && unsigned(catalogueBytes) < sizeof(catalogue))
++        size = ZornQueueAdmission397::append(line, cap, size, catalogue, unsigned(catalogueBytes));
+     char thermal[26];

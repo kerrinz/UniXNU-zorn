@@ -1,0 +1,12 @@
+diff --git a/bsd/miscfs/apfs/apfs_vfsops.c b/bsd/miscfs/apfs/apfs_vfsops.c
+--- a/bsd/miscfs/apfs/apfs_vfsops.c
++++ b/bsd/miscfs/apfs/apfs_vfsops.c
+@@ -1432,7 +1432,7 @@
+ 		VFSATTR_SET_SUPPORTED(fsap, f_vol_name);
+ 	}
+ 	if (VFSATTR_IS_ACTIVE(fsap, f_uuid)) {
+-		memcpy(fsap->f_uuid, am->am_nx.uuid, sizeof(fsap->f_uuid));
++		memcpy(fsap->f_uuid, am->am_vol.uuid, sizeof(fsap->f_uuid));
+ 		VFSATTR_SET_SUPPORTED(fsap, f_uuid);
+ 	}
+ 	return 0;

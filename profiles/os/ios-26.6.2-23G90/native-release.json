@@ -18,6 +18,58 @@
     "pthread": "out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-zorn-source-kernel26/kernel-support/pthread-kext-commands.json"
   },
   "ho": "out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/houji-complete-kernel-reference",
+  "kernel_patches": [
+    {
+      "patch": "patches/storage/ios26-stock-app-view/native-union-getattrlistbulk.patch",
+      "patch_sha256": "2908dcc79ebd0cd657c741f8e1de04dab720eeb12f495da97ab09d0416ee10f8",
+      "result_sha256": "735c2fe5f55f9cd3cddcd371b9c3afaef02660e7e2a5600c1fc4957a2ae44ca4",
+      "source": "bsd/vfs/vfs_attrlist.c",
+      "source_sha256": "ac3fe4827e77cd0f98af117e0107e8788723435490b7b4a514d12c666b225fc3",
+      "upstream_path": "patches/xnu-12377/native-union-getattrlistbulk.patch",
+      "upstream_revision": "2ab05c11ae80e8b59dac2d312f627e78cacc0fca"
+    },
+    {
+      "patch": "patches/storage/ios26-stock-app-view/native-union-lower-directory.patch",
+      "patch_sha256": "905c52369f6ff5336323dc729f38d238ba735b607de826f433615ec7aba8d927",
+      "result_sha256": "c48a7f79a1f23fc4f74f0d9d7a35af5d4a880bbcf4be98532f88033e6121a12d",
+      "source": "bsd/vfs/vfs_lookup.c",
+      "source_sha256": "7060ff859ec9d2938d87d88fc4fd1b560aeaa176ddbb0878e8c244c367eaae53",
+      "upstream_path": "patches/xnu-12377/native-union-lower-directory.patch",
+      "upstream_revision": "2ab05c11ae80e8b59dac2d312f627e78cacc0fca"
+    },
+    {
+      "origin": "K80: IOMemoryDescriptor byte-count and completion contract; no selector or key format changes",
+      "patch": "patches/storage/ios26-keystore-output/output-completion.patch",
+      "patch_sha256": "4b1fd7f31f78156e9c639563b0b2ab39bd2c22043390c1d0e117ee6f55a19683",
+      "result_sha256": "9a6e0d1048f768d85283e1764628932dcb811fc7ceba7aa7734462fc1d76d5db",
+      "source": "iokit/Kernel/MiniAppleKeyStore.cpp",
+      "source_sha256": "bc0983ba64522a1444c371cb832a373269c3c4bb5a07a85e6f3cbb34de6d70f9"
+    },
+    {
+      "origin": "K80: APFS mounted-volume UUID from apfs_superblock.apfs_vol_uuid",
+      "patch": "patches/storage/ios26-apfs-volume/volume-identity.patch",
+      "patch_sha256": "8b759263aabb0a03c12de352134387fcfe1ee0925d6bb2b4793728d45a7b5db6",
+      "result_sha256": "147517b34001ea829f176ac452812726b549cd1c6aec71e5e8f54314f9c8fd22",
+      "source": "bsd/miscfs/apfs/apfs_lib.h",
+      "source_sha256": "2335e9adc285b8aaa3c80ac293364363b99790f3ebc90a9e340494268f5a59af"
+    },
+    {
+      "origin": "K80: APFS mounted-volume UUID from apfs_superblock.apfs_vol_uuid",
+      "patch": "patches/storage/ios26-apfs-volume/read-volume-uuid.patch",
+      "patch_sha256": "8f6151231bfb61b1f602356e539e1bf12bb1863d30c536f14a6f03a0df3ae635",
+      "result_sha256": "e77da054264098eebe63fb876fc313306985197aa71340aca06af1610d6ca8fc",
+      "source": "bsd/miscfs/apfs/apfs_lib.c",
+      "source_sha256": "0394fc82350785aac8e40d62e26f0e075d474757c5e925ec9ba7e29e246ccb96"
+    },
+    {
+      "origin": "K80: APFS mounted-volume UUID from apfs_superblock.apfs_vol_uuid",
+      "patch": "patches/storage/ios26-apfs-volume/report-volume-uuid.patch",
+      "patch_sha256": "13f9449213a01914f6b1497fe8781898a2d8b8de23b861ccae6ebed159fd4416",
+      "result_sha256": "08ae76959951dd7f6c3fbd041fe6df0f1bc4701593b6231ef57632a61c5a880b",
+      "source": "bsd/miscfs/apfs/apfs_vfsops.c",
+      "source_sha256": "f8d3efd49152aea388cbc96ee5fd3876dfe19ab3b6efb329c6df6f1d4c19b61b"
+    }
+  ],
   "pinned": {
     "UniXNU-zorn/native/display/ZornFt3683DmaMemory.h": "5ac9024f8dbf4581f534a576b28d12a42cd68b7eff0d790daf9048b9fb8b229d",
     "UniXNU-zorn/out/zorn/ios26-feasibility-20261107/source/board/zorn/firmware/gpu-direct-runtime-attach-quiescence-v83-20261113/ZornGen7AtomicSmmuIo26.h": "e6c6b8a7cbcd2a32d3db8dfb0c72e467320c49d3210122d23cb2c9a09888d3c9",

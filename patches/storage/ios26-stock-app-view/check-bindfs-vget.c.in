@@ -1,0 +1,78 @@
+/* SPDX-License-Identifier: BSD-2-Clause-Patent */
+/* Real bindfs root/vget functions with a separate lower filesystem root. */
+#include <assert.h>
+#include <errno.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#define BIND_ROOT_INO 2
+#define MAXPATHLEN 1024
+#define NULLVP NULL
+#define Z_WAITOK 0
+#define Z_NOFAIL 0
+#define ino64_t uint64_t
+#define BINDFSDEBUG(...) do {} while(0)
+#define MOUNTTOBINDMOUNT(m) ((m)->data)
+#define kalloc_data(n, f) malloc(n)
+#define kfree_data(p, n) free(p)
+#define VNODE_LOOKUP_NOFOLLOW 1
+struct mount;
+struct vnode { struct mount *mount; const char *path; int ios; };
+typedef struct vnode *vnode_t;
+typedef void *vfs_context_t;
+struct bind_mount { vnode_t bindm_rootvp, bindm_lowerrootvp; };
+struct mount { struct bind_mount *data; };
+static struct mount lower_mount, bound_mount;
+static struct vnode lower_fs_root, lower_source, lower_child, lower_outside, root, child;
+static struct bind_mount data;
+static int lower_error, get_error, lower_calls, lookup_calls;
+static struct mount *vnode_mount(vnode_t v) { return v->mount; }
+static int vnode_get(vnode_t v) { if(get_error) return get_error; ++v->ios; return 0; }
+static void vnode_put(vnode_t v) { assert(v->ios>0); --v->ios; }
+static int VFS_VGET(struct mount *mp, ino64_t ino, vnode_t *out, vfs_context_t ctx) {
+    assert(mp==&lower_mount); ++lower_calls; if(lower_error) return lower_error;
+    switch(ino) { case 2:*out=&lower_fs_root;break;case 100:*out=&lower_source;break;
+        case 101:*out=&lower_child;break;case 200:*out=&lower_outside;break;default:return ENOENT; }
+    ++(*out)->ios;return 0;
+}
+static int vn_getpath(vnode_t v, char *out, int *len) {
+    if(strlen(v->path)+1>(size_t)*len) return ENAMETOOLONG;
+    strcpy(out,v->path);*len=(int)strlen(v->path)+1;return 0;
+}
+static int vnode_lookupat(const char *relative,int flags,vnode_t *out,vfs_context_t ctx,vnode_t base) {
+    ++lookup_calls;assert(base==&root && flags==VNODE_LOOKUP_NOFOLLOW);
+    if(strcmp(relative,"Calculator.app/Info.plist")) return ENOENT;
+    *out=&child; ++child.ios;return 0;
+}
+/* XNU_BODY */
+static void reset(void) {
+    lower_mount=(struct mount){NULL};bound_mount=(struct mount){&data};
+    lower_fs_root=(struct vnode){&lower_mount,"/",0};
+    lower_source=(struct vnode){&lower_mount,"/redwood/stock-staging-payloads",0};
+    lower_child=(struct vnode){&lower_mount,"/redwood/stock-staging-payloads/Calculator.app/Info.plist",0};
+    lower_outside=(struct vnode){&lower_mount,"/outside/Info.plist",0};
+    root=(struct vnode){&bound_mount,"/Applications",0};child=(struct vnode){&bound_mount,"/Applications/Calculator.app/Info.plist",0};
+    data=(struct bind_mount){&root,&lower_source};
+    lower_error=get_error=lower_calls=lookup_calls=0;
+}
+static void check(uint64_t id,int expected,vnode_t wanted) {
+    vnode_t out=(vnode_t)(uintptr_t)1;
+    assert(bindfs_vget(&bound_mount,id,&out,NULL)==expected);assert(out==wanted);
+    if(out) vnode_put(out);
+    assert(!root.ios && !child.ios && !lower_fs_root.ios && !lower_source.ios && !lower_child.ios && !lower_outside.ios);
+}
+int main(void) {
+    reset();check(2,EXPECT_FIXED ? 0 : ENOENT,EXPECT_FIXED ? &root : NULL);
+    if(!EXPECT_FIXED){ assert(lower_calls==1);puts("BASELINE reproduces mount-root ID resolving outside the bound tree");return 0; }
+    assert(!lower_calls && !lookup_calls);
+    reset();check(101,0,&child);assert(lower_calls==1 && lookup_calls==1);
+    reset();check(100,0,&root);
+    reset();check(200,ENOENT,NULL);
+    reset();lower_outside.path="/redwood/stock-staging-payloads-other/Info.plist";check(200,ENOENT,NULL);assert(!lookup_calls);
+    reset();lower_error=EIO;check(101,EIO,NULL);
+    reset();get_error=ENOENT;check(2,ENOENT,NULL);
+    reset();bound_mount.data=NULL;check(2,ENOTSUP,NULL);
+    reset();data.bindm_rootvp=NULL;check(2,ENOTSUP,NULL);
+    puts("PASS real bindfs vget: synthetic root ID, child IDs, out-of-tree rejection, failures and balanced references");
+}

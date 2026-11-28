@@ -287,7 +287,10 @@ def main():
 
 if __name__ == "__main__":
     try:
-        if '--ios26-known306-trial' in sys.argv:
+        if '--ios26-scroll309-trial' in sys.argv:
+            from zorn_ios26_gpu_v309_system_trial import main as scroll309
+            scroll309()
+        elif '--ios26-known306-trial' in sys.argv:
             from zorn_ios26_gpu_v306_system_trial import main as known306
             known306()
         elif '--ios26-opp305-trial' in sys.argv:

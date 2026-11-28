@@ -14,7 +14,8 @@ import sys
 import tempfile
 import zlib
 
-from inspect_ios26_ft313 import COST_END, LAYOUTS, LIVE_TRACE_OFFSET, PANEL_END, PHASE_OFFSET, WRITER_GATE_OFFSET, split_physical
+from inspect_ios26_ft313 import (COST_END, LAYOUTS, LIVE_TRACE_OFFSET, PANEL_END, PHASE_OFFSET,
+                                WRITER_GATE_OFFSET, early_touch_smmu_summary, split_physical)
 from inspect_ios26_gpu_progress236 import MAGIC as PANIC_MAGIC
 from inspect_ios26_scroll309 import HEADER_BYTES, MENU_MAGIC, UI276_BYTES, UI_MAGIC
 from zorn_adb_endpoint import bundle_port
@@ -32,7 +33,7 @@ def save(path, item):
     path.write_text(json.dumps(item, indent=2) + '\n')
 
 
-def replay_serial(raw, physical, old_tag, tag, schema):
+def replay_serial(raw, physical, old_tag, tag, schema, early_touch=False):
     before, separator, tail = raw.partition(UI_MAGIC)
     assert separator and UI_MAGIC not in tail
     data = before + tail[UI276_BYTES - len(separator):]
@@ -55,6 +56,8 @@ def replay_serial(raw, physical, old_tag, tag, schema):
         else:
             length = tail.index(b'\r\n') + 2
             part = tail[:length].replace(old_tag.encode(), tag.encode())
+            if early_touch and b',jl=' in part:
+                part = part[:-2] + b',ts371=00000001/ffffffff/ffffffff/00000000/00000000/00000004/00000000\r\n'
         output += part
         at += length
     assert chunks == 7
@@ -86,12 +89,14 @@ def build_fixture(tool, temporary, historic_capture, historic_bundle, package_pa
                   adb_server_port=5511)
     version = package['version']
     idle_budget = 16667 if version in (365, 366) else 8000
+    if version == 371:
+        bundle['early_touch_smmu_cdc'] = True
     if version == 366:
         bundle['early_scanout_cdc'] = True
     if version in (364, 365, 366):
         bundle['ordinary_present_row_claims'] = True
         version = 362
-    if version in (363, 367, 368):
+    if version in (363, 367, 368, 370, 371):
         bundle.update(touch_apps_smmu_roundtrip=True, touch_DMA_submitted=False)
         version = 362
     if version in (343, 344, 345):
@@ -179,7 +184,7 @@ def build_fixture(tool, temporary, historic_capture, historic_bundle, package_pa
 
     tag = package['artifact_identity']['run_id']
     raw = replay_serial((physical_capture / 'cdc.raw').read_bytes(), physical_packet.read_bytes(), old_tag, tag,
-                        package.get('physical_observer_wire_schema', 313))
+                        package.get('physical_observer_wire_schema', 313), package['version'] == 371)
     if version in (332, 333, 334, 335, 336, 337, 338, 339, 340, 341, 342, 343, 344, 345, 346, 347, 348, 349, 350, 351, 352, 353, 354, 355, 356, 357, 358, 359, 360, 361, 362):
         raw = re.sub(rb',ep=([0-9a-f]+)/',
                      lambda match: b',ep=%x/' % (int(match[1], 16) | 0x40), raw)
@@ -442,11 +447,39 @@ def main():
             assert lease['result'] == 'released' and lease['post_sample_unmatched_fault'] is True
             assert lease['gpi_bank'] != lease['qup_bank'] and lease['fault_source'] is None
             exact['touch_smmu_round_trip_bound_to_serial_and_recovery_archive'] = True
-        if schema == 367:
+        if schema in (367, 370):
             lease = report['touch_SMMU_round_trip']
             assert lease['result'] == 'refused' and lease['gate'] == 'lock_busy'
             assert lease['attach_raw'] is None and lease['idr1'] is None
             exact['touch_smmu_pre_attach_gate_bound_to_serial_and_recovery_archive'] = True
+        if schema == 370:
+            packet = bytearray(raw[:LAYOUTS[schema][1]])
+            boundary = len(packet) - 8
+            stage_offset = COST_END - 8 + 5 * 4
+            struct.pack_into('<2I', packet, stage_offset, 10, 0x60000047)
+            struct.pack_into('<I', packet, boundary, zlib.crc32(packet[:boundary]))
+            _, _, samples, partial = split_physical(packet, package['run_id'], schema)
+            gate = samples[2][0]['touch_SMMU_round_trip']
+            assert not partial and gate['result'] == 'refused' and gate['gate'] == 'quiescence_lost'
+            assert gate['attach_raw'] is None and gate['idr1'] == 0x60000047
+            struct.pack_into('<I', packet, stage_offset + 4, 0)
+            struct.pack_into('<I', packet, boundary, zlib.crc32(packet[:boundary]))
+            fails(lambda: split_physical(packet, package['run_id'], schema), 'refusal stage differs')
+            exact['touch_smmu_quiescence_loss_preserves_IDR1_and_refuses_attach'] = True
+        if package['version'] == 371:
+            summary = report['early_touch_smmu_summary']
+            assert summary['gate'] == 'lock_busy' and summary['copies_received'] >= 2
+            assert summary['post_sample_unmatched_fault'] is None
+            suffix = b',ts371=00000001/ffffffff/ffffffff/00000000/00000000/00000004/00000000'
+            row = b'SYNTHETIC progress' + suffix + b'\r\n'
+            normal, summary = early_touch_smmu_summary(row)
+            assert normal == b'SYNTHETIC progress\r\n' and summary['gate'] == 'lock_busy'
+            fails(lambda: early_touch_smmu_summary(row + row.replace(b'/00000004/', b'/00000003/')),
+                  'summary differs between frames')
+            fails(lambda: early_touch_smmu_summary(row.replace(b'ffffffff/', b'00000000/', 1)),
+                  'refusal stage differs')
+            fails(lambda: early_touch_smmu_summary(b'x' * 3072 + row), 'summary syntax differs')
+            exact['touch_smmu_early_progress_matches_full_packet'] = True
         if schema == 362:
             inventory = report['touch_GPI_routes']
             assert inventory['static_GPII']['unallocated'] is True

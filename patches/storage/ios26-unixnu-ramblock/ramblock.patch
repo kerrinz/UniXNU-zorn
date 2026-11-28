@@ -1,0 +1,97 @@
+--- a/NativeRamBlock.cpp
++++ b/NativeRamBlock.cpp
+@@ -109,10 +109,11 @@
+         } else if (result == persist::Open::Fresh) {
+           native_data_persist_state = 3;
+           direct = mode == 2;
+-        } else if (mode == 2) {
+-          // Resumed read-write: nothing is copied into RAM. The window answers for every page whose bit is set.
++        } else if (mode == 2 || isBig) {
++          // The window answers for every page whose bit is set. Large
++          // read-only seeds have no dense sparse-page table to populate.
+           direct = true;
+-          native_data_persist_state = 2;
++          native_data_persist_state = mode == 1 ? 6 : 2;
+         } else {
+           struct Loader {
+             NativeRamBlock *self;
+@@ -170,7 +171,10 @@
+     *present = online; if (changed) *changed = false; return kIOReturnSuccess;
+   }
+   IOReturn reportRemovability(bool *value) override { *value = false; return kIOReturnSuccess; }
+-  IOReturn reportWriteProtection(bool *value) override { *value = false; return kIOReturnSuccess; }
++  IOReturn reportWriteProtection(bool *value) override {
++    *value = isBig && &native_ufs_store_mode && native_ufs_store_mode() == 1;
++    return kIOReturnSuccess;
++  }
+   IOReturn doSynchronizeCache() override {
+     if (!online) return kIOReturnNotReady;
+     // Every changed page is on the medium, with its bitmap bit, before its write completed (PersistOverlay.h): nothing to flush.
+@@ -185,12 +189,14 @@
+ 
+ bool NativeRamBlock::start(IOService *provider)
+ {
++  // This K80 candidate exposes only the explicitly selected retained view.
++  if (!&native_ufs_store_mode || native_ufs_store_mode() != 1) return false;
+   if (!IOBlockStorageDevice::start(provider)) return false;
+   IORegistryEntry *map = IORegistryEntry::fromPath("/chosen/memory-map", gIODTPlane);
+   if (!map) return false;
+   OSData *packed = OSDynamicCast(OSData, map->getProperty("PackedRAMDisk"));
+   OSData *range = OSDynamicCast(OSData, map->getProperty("RAMDisk"));
+-  if(packed && range){map->release();return false;}
++  if(!packed || range){map->release();return false;}
+   if(packed)range=packed;
+   bool packedInput=packed!=nullptr;
+   uint64_t physical = 0, bytes = 0;
+@@ -206,16 +212,16 @@
+   if (!memory || !(gate = IOLockAlloc())) return false;
+   uint64_t logical=bytes;
+   if(packedInput){
+-    if(!ramPackedLayout(memory,bytes,&logical))return false;
++    if(!ramPackedLayout(memory,bytes,&logical) || logical != (UINT64_C(8) << 30))return false;
+     struct ImportOps {uint8_t *allocate(){return static_cast<uint8_t *>(IOMallocZero(4096));}} ops;
+     if(logical>0x80000000ULL){
+       uint64_t nonzero=0;
+       if(!seedCountNonzero(memory,bytes,&nonzero))return false;
+-      big.bytes=logical;big.capacity=nonzero;
++      isBig=true;big.bytes=logical;big.capacity=nonzero;
+       big.index=static_cast<uint64_t *>(IOMallocZero((nonzero?nonzero:1)*sizeof(uint64_t)));
+       big.page=static_cast<uint8_t **>(IOMallocZero((nonzero?nonzero:1)*sizeof(uint8_t *)));
+       if(!big.index||!big.page||!seedImportSparse(big,memory,bytes,ops))return false;
+-      isBig=true;sparse.bytes=logical;
++      sparse.bytes=logical;
+     }else{
+       sparse.bytes=logical;
+       sparse.pages=static_cast<uint8_t **>(IOMallocZero((logical/4096)*sizeof(uint8_t *)));
+@@ -237,6 +243,11 @@
+   }else SHA256_Update(&context, memory, bytes);
+   SHA256_Final(seedHash, &context);
+   }
++  // K80's trigger fires after UFS root registration. Validate and attach
++  // the old overlay before IOMedia or its filesystem clients can read it.
++  if (!isBig) return false;
++  attachStore();
++  if (!direct || !overlay.readOnly || native_data_persist_state != 6) return false;
+   memcpy(native_ram_block_seed_sha256,seedHash,32);
+   native_ram_block_bytes = logical;
+   native_ram_block_sparse=(sparse.pages||isBig)?1:0;
+@@ -257,6 +268,10 @@
+   const uint64_t bytes = count * 512;
+   IOLockLock(gate);
+   if (!online) { IOLockUnlock(gate); return kIOReturnNotReady; }
++  if (direct && overlay.readOnly && buffer->getDirection() == kIODirectionOut) {
++    IOLockUnlock(gate);
++    return kIOReturnNotWritable;
++  }
+   uint64_t actual;bool noMemory=false;
+   if(isBig && !direct) {
+     // Before the store is attached (APFS probes the disk for its volume UUID long before the kernel asks for the Data volume, which is what
+@@ -348,7 +363,7 @@
+ 
+ void NativeRamBlock::free()
+ {
+-  if (overlayBits) { IOFree(overlayBits, persist::bitmapBlocks(sparse.bytes / 4096) * persist::kBlock); overlayBits = nullptr; }
++  if (overlayBits) { IOFree(overlayBits, persist::bitmapBlocks((isBig ? big.bytes : sparse.bytes) / 4096) * persist::kBlock); overlayBits = nullptr; }
+   if (stage) { IOFree(stage, kStagePages * persist::kBlock); stage = nullptr; }
+   if (isBig) {
+     for (uint64_t k = 0; k < big.count; ++k) IOFree(big.page[k], 4096);

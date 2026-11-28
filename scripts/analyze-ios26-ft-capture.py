@@ -80,13 +80,15 @@ def load_bundle(bundle_path, package_path, package):
     bundle = json_record(bundle_path)
     require(same_fields(bundle, CONTROL), 'Archived runner scope differs from bounded K80 policy')
     version = package.get('version')
+    if version == 371:
+        require(bundle.get('early_touch_smmu_cdc') is True, 'Archived early touch SMMU CDC policy differs')
     if version == 366:
         require(bundle.get('early_scanout_cdc') is True, 'Archived early scanout CDC policy differs')
     idle_budget = 16667 if version in (365, 366) else 8000
     if version in (364, 365, 366):
         require(bundle.get('ordinary_present_row_claims') is True, 'Archived ordinary row dispatch policy differs')
         version = 362
-    if version in (363, 367, 368):
+    if version in (363, 367, 368, 370, 371):
         require(same_fields(bundle, dict(touch_apps_smmu_roundtrip=True, touch_DMA_submitted=False)),
                 'Archived FT3683 SMMU round trip scope differs')
         version = 362
@@ -298,6 +300,9 @@ def analyze(package_path, archive, output, *, bundle_path=None, runner_exit=None
     package = json_record(package_path)
     version = package.get('version')
     early_scanout = version == 366
+    early_touch = version == 371
+    if early_touch:
+        require(package.get('early_touch_smmu_cdc') is True, 'Unexpected early touch SMMU CDC package policy')
     if early_scanout:
         require(package.get('early_scanout_cdc') is True, 'Unexpected early scanout CDC package policy')
     idle_budget = 16667 if version in (365, 366) else 8000
@@ -305,7 +310,7 @@ def analyze(package_path, archive, output, *, bundle_path=None, runner_exit=None
     schema = package.get('physical_observer_wire_schema', 313 if legacy else None)
     expected_schema = {313: 313, 314: 313, 315: 313, 316: 313, 317: 317, 318: 318, 319: 318, 320: 320, 321: 321,
                        322: 322, 325: 325, 326: 325, 327: 325, 328: 325, 329: 325, 330: 325, 331: 325,
-                       332: 325, 333: 325, 334: 334, 335: 335, 336: 336, 337: 337, 338: 338, 339: 339, 340: 340, 341: 341, 342: 342, 343: 343, 344: 344, 345: 345, 346: 346, 347: 347, 348: 348, 349: 349, 350: 350, 351: 351, 352: 352, 353: 353, 354: 354, 355: 355, 356: 356, 357: 357, 358: 358, 359: 359, 360: 360, 361: 361, 362: 362, 363: 363, 364: 362, 365: 362, 366: 362, 367: 367, 368: 367}
+                       332: 325, 333: 325, 334: 334, 335: 335, 336: 336, 337: 337, 338: 338, 339: 339, 340: 340, 341: 341, 342: 342, 343: 343, 344: 344, 345: 345, 346: 346, 347: 347, 348: 348, 349: 349, 350: 350, 351: 351, 352: 352, 353: 353, 354: 354, 355: 355, 356: 356, 357: 357, 358: 358, 359: 359, 360: 360, 361: 361, 362: 362, 363: 363, 364: 362, 365: 362, 366: 362, 367: 367, 368: 367, 370: 370, 371: 370}
     require(type(version) is int and version in expected_schema and type(schema) is int and schema == expected_schema[version]
             and same_fields(package, dict(
         synthetic_input_enabled=version == 342, probe_job_disabled=True, watchdog_seconds=300,
@@ -314,7 +319,7 @@ def analyze(package_path, archive, output, *, bundle_path=None, runner_exit=None
     if version in (364, 365, 366):
         require(package.get('ordinary_present_row_claims') is True, 'Unexpected ordinary row dispatch policy')
         version = 362  # The packet schema and device recovery policy are inherited.
-    if version in (363, 367, 368):
+    if version in (363, 367, 368, 370, 371):
         require(same_fields(package, dict(touch_apps_smmu_roundtrip=True, touch_DMA_submitted=False)),
                 'Unexpected FT3683 SMMU round trip package')
         version = 362
@@ -388,11 +393,14 @@ def analyze(package_path, archive, output, *, bundle_path=None, runner_exit=None
     try:
         raw = read(archive / 'cdc.raw', WIRE_LIMIT)
         report['CDC'] = dict(bytes=len(raw), sha256=digest(raw))
-        serial, pixels = inspect_progress(raw, tag, program, schema, early_scanout=early_scanout)
-        if schema in (363, 367) and serial['physical313']:
+        serial, pixels = inspect_progress(raw, tag, program, schema, early_scanout=early_scanout,
+                                          early_touch=early_touch)
+        if early_touch:
+            report['early_touch_smmu_summary'] = serial['early_touch_smmu_summary']
+        if schema in (363, 367, 370) and serial['physical313']:
             report['touch_SMMU_round_trip'] = serial['physical313'][0].get('panel_timing', {}).get(
                 'touch_SMMU_round_trip')
-        schema = 362 if schema in (363, 367) else schema
+        schema = 362 if schema in (363, 367, 370) else schema
         if serial['frame_count']:
             require(serial['checkpoint_precedes_gpu_board'] == (version in (332, 333, 334, 335, 336, 337, 338, 339, 340, 341, 342, 343, 344, 345, 346, 347, 348, 349, 350, 351, 352, 353, 354, 355, 356, 357, 358, 359, 360, 361, 362)),
                     'CDC checkpoint sequencing differs from the selected kernel')
