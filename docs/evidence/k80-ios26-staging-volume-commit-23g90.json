@@ -1,0 +1,187 @@
+{
+  "target": "Redmi K80 / iOS 26.6.2 (23G90)",
+  "device_boots_this_change": 0,
+  "prior_hardware_evidence": "k80-ios26-resume-launchd-cache-23g90.json",
+  "bug": "The copied regular files were individually synced, but completion only synced the new marker vnode. First-boot Recovery readback lacked the marker, and cd989630 repeated the 5961-file, 1122 MiB copy.",
+  "fix": "Acquire an iteration reference to the checked writable Data mount; drop the directory vnode before filesystem iteration. Wait for VFS_SYNC on the copied tree, publish and close the exclusive receipt, then wait for VFS_SYNC before reporting completion. An APFS build limits the operation to the selected volume. Return the first operation error. Existing marker paths and resume semantics are preserved.",
+  "risk": "Two waiting filesystem syncs add first-install latency; exact 23G90 device latency and survival across a hardware reset remain unverified. The macOS adapter invokes fsctl for the same mount-level operation. The native K80 kernel calls VFS_SYNC directly.",
+  "before_detach_comparison": {
+    "hfsx": {
+      "input": "de71a57444d68accf1fd98cac56a9254ec55773577096f77c655e73a265f6536",
+      "prior_marker_recovered": false,
+      "fixed_marker_recovered": true,
+      "unchanged_witnesses": {
+        "staged_system_apps/Weather.app/Info.plist": "2659950f16359681627f71b18bb8113646215af0b45536bcd823eabb6327842a",
+        "staged_system_apps/Calculator.app/Info.plist": "e97e09a3c7e60a57376c4d6fbf3f56711b2ea4c01a0e5aa56cfa11eba1aac304",
+        "mobile/Library/Preferences/com.apple.springboard.plist": "f9a7f67146bcc33b263dd21e0ab6d5f5633f01b40cadbebdf36436030765b208"
+      },
+      "staged_bundles": 50
+    },
+    "apfs": {
+      "input": "8dd0d0fa24ed5aad822fd5a6e23949da8cf31c7af87b1b3a5221d544d5b1e047",
+      "fixed_marker_recovered": true,
+      "unchanged_witnesses": {
+        "staged_system_apps/Weather.app/Info.plist": "2659950f16359681627f71b18bb8113646215af0b45536bcd823eabb6327842a",
+        "staged_system_apps/Calculator.app/Info.plist": "e97e09a3c7e60a57376c4d6fbf3f56711b2ea4c01a0e5aa56cfa11eba1aac304",
+        "mobile/Library/Preferences/com.apple.springboard.plist": "4d16e698201d2c59fc78cd525197d5a348dc7ebb145ddaf2413fc1856ad9e7b4"
+      },
+      "staged_bundles": 50
+    },
+    "method": "Private copy of the real Data image, capture while mounted immediately after publishing, detach writer, replay only a separate clone, then inspect it read-only. Every source digest rechecked. Host filesystem visibility only."
+  },
+  "regressions": [
+    "Actual commit helper, HFSX and APFS, sanitizers, injected failures at lookup, mount retain, first sync, create, marker fsync, close, final sync; vnode and mount reference balance.",
+    "Bundle traversal full set and pair; both linked RamBlock barrier methods; APFS package check; both kernels nm -u empty."
+  ],
+  "source_basis": [
+    {
+      "path": "out/zorn/release-23g90-verified/zorn/ios-26.6.2-23G90/zorn_ios26/kernel/native-build/source/bsd/sys/mount.h",
+      "sha256": "278cf3c858babbe4fa4871818823cff33f122b8a132ef165e6937dbc4db855de"
+    },
+    {
+      "path": "out/zorn/release-23g90-verified/zorn/ios-26.6.2-23G90/zorn_ios26/kernel/native-build/source/bsd/vfs/vfs_syscalls.c",
+      "sha256": "67cfe165523ac4375504241a418d3cebbb46a4a10b77b22c5d590a31ebd0235d"
+    },
+    {
+      "path": "out/zorn/release-23g90-verified/zorn/ios-26.6.2-23G90/zorn_ios26/kernel/native-build/source/bsd/sweet_hfs/core/hfs_vfsops.c",
+      "sha256": "070d63b5defcfc32c074197d85eb6c1913f894f5d453f923b07bc03bd0c15b15"
+    },
+    {
+      "path": "out/zorn/release-23g90-verified/zorn/ios-26.6.2-23G90/zorn_ios26/kernel/native-build/source/bsd/sweet_hfs/core/hfs_vnops.c",
+      "sha256": "a07a8cd9bad0e485a6c7248facac3edcf66736727777715f8cf6a86fb77f3f44"
+    }
+  ],
+  "changed_sources": [
+    {
+      "path": "UniXNU-zorn/patches/storage/ios26-unixnu-ramblock/ZornNativeStagedApps26.inc",
+      "sha256": "c8ae509611de46a46dcc316664173e9de72e96769a824d40a61363ed9f6007ac"
+    },
+    {
+      "path": "UniXNU-zorn/patches/storage/ios26-unixnu-ramblock/check-native-staging-bundles.py",
+      "sha256": "0465e6995e0aba6a002c68d05ee2f808aa4807d888c5a57a659a401c64865d88"
+    },
+    {
+      "path": "UniXNU-zorn/patches/storage/ios26-unixnu-ramblock/check-staging-commit.c",
+      "sha256": "d39b30d316e10138f15ab46f127b454b234ca000df07ab335853182225ea6e06"
+    }
+  ],
+  "offline_builds": {
+    "hfsx": {
+      "boot_tag": "f5860fc001b140caa82111daa434d4df",
+      "boot_sha256": "499209b65fdf549c82c1deb549e927facf232d7803996063d425898a74561f7e",
+      "kernel_sha256": "5431233a6aeabcf539a7e0a5ea14cc7d5fddd9cb7f9eb031cb4ba42f511427b1",
+      "package_review": {
+        "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/staging-volume-commit/hfsx/kernel/package-review.json",
+        "sha256": "5affef99d3fea91277fc8f7658bd1a1a01d6ffdef241856d11c2dbd6e271f78f"
+      },
+      "commands": {
+        "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/staging-volume-commit/hfsx/commands.json",
+        "sha256": "a3d3c34c5d48d98bce75f57951bc92c09b2785b032715acda96a777dd1bc7e39"
+      }
+    },
+    "apfs": {
+      "boot_tag": "62336833c93a4fd5af748a8557499c81",
+      "boot_sha256": "94115d338b6bc32c2808a94104462e3e79067a51407ef966a07fc02763ec3679",
+      "kernel_sha256": "19372ebb6678ec4865764a8661a08ace227f97a1d756457173f55cfa1e84e5e3",
+      "package_review": {
+        "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/staging-volume-commit/apfs/kernel/package-review.json",
+        "sha256": "52fec5f66b0731a756997b225e84b720bde4f2f48c9cbea664079ad1197db924"
+      },
+      "commands": {
+        "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/staging-volume-commit/apfs/commands.json",
+        "sha256": "8c5a7f4d4ab25559f3e72074272e4a3fd71c303ed26d09c67f9a16c649bca781"
+      }
+    }
+  },
+  "security_component_inventory": {
+    "build_manifest_sha256": "0764b189502cfa2f3e2cc0350d1d8ab132d36916cbf25884ae76f7cb0a6d8973",
+    "identifiers": [
+      "com.apple.driver.AppleMobileFileIntegrity",
+      "com.apple.security.AppleImage4",
+      "com.apple.kext.CoreTrust"
+    ],
+    "inspection": "Recursively inspect .kext and .dext bundle Info.plist (including Contents). Directory symlinks are not followed. Metadata only. No executable analysis.",
+    "volumes": [
+      {
+        "component": "OS",
+        "image_sha256": "5ade9e11d55d8a9294c5a4df4c44808110907cb512a149b091b1798a27470460",
+        "packages": 27,
+        "matches": [],
+        "walk_errors": []
+      },
+      {
+        "component": "Cryptex1,AppOS",
+        "image_sha256": "a2feda1141c5ee58eb0fd75660b95a3ba69b52c95f2ecf2eaa2dc4a14bf7ec2b",
+        "packages": 0,
+        "matches": [],
+        "walk_errors": []
+      },
+      {
+        "component": "Cryptex1,SystemOS",
+        "image_sha256": "b64449bb0c758d8855e2190eb7e553d8f0a388a8ba34c379f62ae34378467a9c",
+        "packages": 0,
+        "matches": [],
+        "walk_errors": []
+      }
+    ],
+    "remaining": "No separately packaged AMFI service in these three exact runtime volumes. The matching backend and supported integration into the native board build are still outstanding."
+  },
+  "local_evidence": [
+    {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/staging-volume-commit/hfs-check.c",
+      "sha256": "4e6f5e57a7de2c10033fb071fab653cc8d37aa034ceefbf047383da7bb42dd68"
+    },
+    {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/staging-volume-commit/hfs-previous.c",
+      "sha256": "1e6ef4ab5aa8351d50f318080fca3f5282456f8a1df2ee65b7eb28c807c31402"
+    },
+    {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/staging-volume-commit/hfs-check.py",
+      "sha256": "de32cf93cd4090d185bb1cb1bdc497866f85751a78863d1c3765886146a6621a"
+    },
+    {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/staging-volume-commit/hfs-check.json",
+      "sha256": "39792aadb2ef4b4428c584371883805caa3b981805467caf3903cdfc8b2ed6c1"
+    },
+    {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/staging-volume-commit/hfs-previous.json",
+      "sha256": "aa66df1d0b7177678ebadd9c2d7d5b63dfdadfe0198c00cf8cbb8be2c23eb6e8"
+    },
+    {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/staging-volume-commit/apfs-check.c",
+      "sha256": "2f0acddc12aae79782e0944fd4387118c875be81ada7c54100075750ac65532a"
+    },
+    {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/staging-volume-commit/apfs-check.py",
+      "sha256": "9d68b71761c0555da79ef6b85616b7096c16254b903d82d345c332daf1eb8f7e"
+    },
+    {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/staging-volume-commit/apfs-check.json",
+      "sha256": "7a9b948cb68495234416798b658d6edd494db43fd1a84fb5bcf1f0f8ffc4c6b8"
+    },
+    {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/staging-volume-commit/previous-staging.inc",
+      "sha256": "ff3196365c67b3caa8268c2fa9c3d49d5461e4ae6ffdbbcef8c2b5a8a8f67bfa"
+    },
+    {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/staging-volume-commit/staging-commit.inc",
+      "sha256": "c45533eec6218e307204ac05fba994205e402a5b1089b10eff504b0fa76cb2bf"
+    },
+    {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/staging-volume-commit/standalone-packages.json",
+      "sha256": "530abacca5026480a966560b3e30a8764dd1e9df5f40c46753b6249c96ebf947"
+    },
+    {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/staging-volume-commit/system-cryptex-packages.json",
+      "sha256": "2cfcab4b4375dedea3597b2628ff06ac5af252f05d207edb2c5450ee882981bd"
+    },
+    {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/staging-volume-commit/inspect-packages.py",
+      "sha256": "c9389fe50232a1de1ba8b188dd6652fc5ece12ced116335b5312fa55030a4f2f"
+    },
+    {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/staging-volume-commit/inspect-system-cryptex.py",
+      "sha256": "02cef5b67dcba94815aba1f7192bf9b361d3f5efd290079c8ef6ba9cf5b67854"
+    }
+  ]
+}

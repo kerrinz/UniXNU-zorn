@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Exercise the actual bounded DSI transport against a deterministic register bus."""
+import argparse
 import hashlib
 import json
 from pathlib import Path
@@ -43,8 +44,9 @@ struct Bus {
        r[0x1d4]=(badResponse?8:4)<<16;
        r[0x6c]=0x22000000|((badReadback && dimCommands?level+1:level)<<8);
      } else {
-       assert(fifo[0]==0xc0390003 && fifo[1]==0xff400051);
-       ++dimCommands; level=64;
+       assert(fifo[0]==0xc0390003 && (fifo[1]&0xff0000ff)==0xff000051);
+       ++dimCommands; level=((fifo[1]>>8)&255)*256+((fifo[1]>>16)&255);
+       assert(level>=15 && level<=64);
      }
      r[0x110]|=1;
    }
@@ -66,9 +68,22 @@ int main() {
  {Bus b;b.badResponse=true;Panel<Bus> p(b);assert(!p.run(Dim));assert(p.error==Response && !b.dimCommands);}
  {Bus b;b.level=0xffff;Panel<Bus> p(b);assert(!p.run(Dim));assert(p.error==Range && !b.dimCommands);}
  {Bus b;b.badReadback=true;Panel<Bus> p(b);assert(!p.run(Dim));assert(p.error==Mismatch && b.dimCommands==1);}
+ for(auto pair:{std::pair<unsigned,unsigned>{307,30},{64,15},{100,15},{150,15},
+                {640,64},{4096,64},{16383,64},{0,0},{14,14},{15,15}}) {
+   Bus b;b.level=pair.first;Panel<Bus,10> p(b);assert(p.run(Dim));
+   assert(p.before==pair.first && p.target==pair.second && p.after==pair.second);
+   assert(b.dimCommands==(pair.first!=pair.second) && !p.executionUncertain());
+ }
+ {Bus b;b.level=307;b.badReadback=true;Panel<Bus,10> p(b);
+  assert(!p.run(Dim) && p.error==Mismatch && p.writes==1 && !p.executionUncertain());}
+ {Bus b;b.timeout=true;Panel<Bus,10> p(b);assert(!p.run(Dim) && p.executionUncertain());
+  unsigned count=b.writes.size();assert(!p.readLevel(p.after) && b.writes.size()==count);}
 }
 '''
 
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument('--out', type=Path, default=OUT)
+OUT = parser.parse_args().out.resolve()
 OUT.mkdir(parents=True, exist_ok=True)
 source = OUT / "transport-host-check.cpp"
 binary = OUT / "transport-host-check"
@@ -81,6 +96,7 @@ report = dict(passed=True, hardware_qualified=False,
               checks=["exact handoff and active lanes; zero writes on refusal",
                       "DCS 52 two-byte response, count/type/range checked",
                       "DCS 51 high-byte-first fixed 64; never brighten",
+                      "explicit dim10 keeps measured boot DBV/10, clamped 15..64; off/dim never brighten",
                       "transfer timeout <=5ms; no unsafe reset on timeout",
                       "only whitelisted FIFO/status registers; no IRQ enable",
                       "configuration restored; unrelated pending status preserved",

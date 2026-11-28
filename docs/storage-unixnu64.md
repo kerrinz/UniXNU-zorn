@@ -1,6 +1,18 @@
-# K80 独立 unixnu64 存储（2026-11-01）
+# K80 独立 unixnu64 存储
 
-机主完整线刷 Android 后，明确要求为 iOS 预留64GiB并保留 Android 系统；实际在线缩容成功，没有格式化 Android 数据。当前系统仍为 iPadOS17.7.11 / Darwin23。此页仅记录存储迁移。
+## iOS 26.6.2 Data
+
+启用 `zorn26_data_write=1` 的 iOS 26 启动包使用独立的 4 GiB 日志式 HFSX Data 卷。UniXNU RamBlock 将原始种子保留在内核内，把变更页写入专用 `unixnu` 分区。K80 UFS 后端在接入前核对两份 GPT、固定窗口和种子摘要。PID 1 挂载成功后才初始化 `/private/var` 并启动系统服务。
+
+该卷从 `unixnu` 相对块 15,466,496 开始，占 1,048,609 个 4 KiB 块，绝对 LBA 范围为 62,738,176 至 63,786,784。首块是固定种子的 SHNGDATA 头，接下来是 32 个位图块，其余块用于变更页。启动内核通过只读根镜像叠加层带入新的 PID 1。首次启动与恢复启动使用不同启动标识。两轮临时启动分别在 334.36 和 334.25 秒后自动返回 TWRP。两份 Recovery 快照中的初始化标记及 23 个系统容器标识一致。[实机与构建记录](evidence/k80-ios26-persistent-data-preflight.json)
+
+连续验收可使用 `capture-data-overlay.py --clone-continuity-snapshot`。采集工具校验本轮清单固定的上一份原始快照，在同一文件系统生成写时复制镜像，再完整读取设备位图和当前有效页。位图空缺由固定种子补齐，本机仅写入内容变化的页，整份镜像继续计算 SHA-256。克隆模式适用于支持 APFS 文件克隆的本机目录。
+
+2026-11-26 按机主明确授权执行一次 iOS26 Data 逻辑重置：核对旧完整快照后，仅写相对块 15,466,496 起的 33 个元数据块，使用独立 reset claim 和新种子。旧有效页因此不再可见，未做安全擦除，也未改布局、Android 或历史 iPadOS17 Data。`5356d567` 单次启动后自动返回 TWRP，新的完整快照另行归档。后续应使用本轮新种子／头部和快照，不将旧 Data 的克隆连续性当作新 Data 验证。[精确输入与结果](evidence/k80-ios26-fresh-data-reset-2026-11-26.json) · [工具说明](../patches/storage/ios26-unixnu-ramblock/README-fresh-data.md)
+
+## 2026-11-01 存储迁移记录
+
+机主完整线刷 Android 后，要求为 iOS 预留 64 GiB 并保留 Android 系统。在线缩容成功，保留了 Android 数据。下文记录当时验证的 iPadOS 17.7.11 / Darwin 23 布局及其 Data 卷。
 
 ## 当前布局
 

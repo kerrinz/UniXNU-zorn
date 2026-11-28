@@ -1,0 +1,144 @@
+{
+  "board": "K80 23G90 16 KiB arm64e",
+  "recovery_fdt": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/live-tree/recovery.dtb",
+    "sha256": "98a54d307507fa9e18705946238b129c31b81b8bee4344c60a310c58a192a77a"
+  },
+  "native_base": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-persistent-data.ezyqnm/stock-app-mobile-handoff-root/native-boot-output-dim10/candidate-r2/kernel.macho.adt",
+    "sha256": "1a4d3b8babd208de8583a0b0036a5f2f0831d406f86e22755e9539f25b523514"
+  },
+  "official_adt_producer": {
+    "path": "/Volumes/macData/projects/ios-zorn/UniXNU/scripts/unixnu/devicetree.py",
+    "sha256": "cfda7d9aad326729d1e60bbf2db555c3d1af298d25747377b314dac007e8097d"
+  },
+  "gic": {
+    "source": "/soc/interrupt-controller@17100000",
+    "destination": "/arm-io/gic",
+    "dist": "0x17100000",
+    "redistributor": "0x17180000",
+    "spi": 174,
+    "intid": 206,
+    "trigger": "level-high",
+    "darwin_name": "IOInterruptController0000051E"
+  },
+  "scope": "Candidate ADT and board resource owner. Hardware IRQ registration, delivery, firmware and decoding pending.",
+  "replay": {
+    "command": [
+      "clang++",
+      "-std=c++17",
+      "-fsanitize=address,undefined",
+      "-I",
+      "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/iris33-vidc-irq-darwin-23g90-checked/build/native-adt",
+      "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/iris33-vidc-irq-darwin-23g90-checked/xnu-interrupt-replay/test.cpp",
+      "-o",
+      "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/iris33-vidc-irq-darwin-23g90-checked/xnu-interrupt-replay/test"
+    ],
+    "inputs": [
+      {
+        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/release-23g90-verified/zorn/ios-26.6.2-23G90/zorn_ios26/kernel/native-build/components/1060-1060-IODeviceTreeSupport.cpo.command.json",
+        "sha256": "d67a054fbb505ae0ddbbc1e106df47c27fab1225432ca7b332e208cccf08b4f5"
+      },
+      {
+        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/source/os/ios26/platform-irq-progress-4183982c17de4242afac60c00e330078/IODeviceTreeSupport.cpp",
+        "sha256": "1878e0e00a5668984edef7bd064eb2751f2b892f9b4ca496a3709a0b76cb24f5"
+      },
+      {
+        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/release-23g90-verified/zorn/ios-26.6.2-23G90/zorn_ios26/kernel/native-build/components/1060-1060-IODeviceTreeSupport.cpo",
+        "sha256": "862b0c781c050a6281f6f00b71cf0b67e686bd7e7bc519262a0854f71587be54"
+      },
+      {
+        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/iris33-vidc-irq-darwin-23g90-checked/xnu-interrupt-replay/resolver.inc",
+        "sha256": "612a7cb421bc41514d643fd24f1288b71cf5225487cc639a66710c12275c3afc"
+      },
+      {
+        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/iris33-vidc-irq-darwin-23g90-checked/xnu-interrupt-replay/keys.inc",
+        "sha256": "80c487d8b7f4707fc7ed6a1f8ed0421c83fbac72d810b5e90118fefcbf09bbc0"
+      },
+      {
+        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/iris33-vidc-irq-darwin-23g90-checked/xnu-interrupt-replay/test.cpp",
+        "sha256": "fd502ebd6069e01341fe14ae06ba538626b9375cd051728a93b1aa1d7c024a37"
+      },
+      {
+        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/iris33-vidc-irq-darwin-23g90-checked/build/native-adt/IrisVideoDtProperties26.inc",
+        "sha256": "5074573cd7a002baa8ca9eadac22784211b57c9ac71e113af99d89ee00550c3a"
+      }
+    ],
+    "log": {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/iris33-vidc-irq-darwin-23g90-checked/xnu-interrupt-replay/run.log",
+      "sha256": "1d018ea235c53b412417c7ae33635b569c53bce24772696bfbc4e53c1cb56872"
+    },
+    "registry": "host shim",
+    "hardware": false
+  },
+  "inputs": [
+    {
+      "path": "UniXNU-zorn/scripts/iris_native_adt.py",
+      "sha256": "f90c435a2f58840cdd4ff4720deb213dd6939fabfbfa8672891abea81a9a8bc1"
+    },
+    {
+      "path": "UniXNU-zorn/native/ios26-video/ADT-SOURCES.json",
+      "sha256": "d774bc7e4c6909db9d7a0d39097106c0d9b447c4414b13aa4bb0800ebbad7d05"
+    },
+    {
+      "path": "UniXNU-zorn/native/ios26-video/IrisVideoResources26.cpp",
+      "sha256": "8bf5d597994553b727e54ed2c66c29c95fd0093d0dffce09cfec574a8259b7bb"
+    },
+    {
+      "path": "out/zorn/iris-hfi-20261126/iris33-vidc-irq-darwin-23g90-checked/command.json",
+      "sha256": "6984792f2b3a63bb39aff454e9841e48fd4b03b6482fd419c7070f353ca910ff"
+    }
+  ],
+  "checks": [
+    {
+      "path": "out/zorn/iris-hfi-20261126/iris33-vidc-irq-darwin-23g90-checked/build/native-adt/result.json",
+      "sha256": "302bebd079d9258e8893481306ecc3c94987b0185b5d0e2226d7f1b45572236c"
+    },
+    {
+      "path": "out/zorn/iris-hfi-20261126/iris33-vidc-irq-darwin-23g90-checked/build/resources/host-run.log",
+      "sha256": "580c1567192055f6e3eab275e902d83b4b9ed4974a2a8800f7bb9a50ed32eec0"
+    },
+    {
+      "path": "out/zorn/iris-hfi-20261126/iris33-vidc-irq-darwin-23g90-checked/build/resources/result.json",
+      "sha256": "18500606f25ff84bed4ecb13fc519bfc9f3fe04b1e141b2bf854f9017dec9162"
+    },
+    {
+      "path": "out/zorn/iris-hfi-20261126/iris33-vidc-irq-darwin-23g90-checked/build/clocks/probe-host/owner-run.log",
+      "sha256": "f7f70c187e33fd60eb512170730c66e28bc2820468be6e040b498b78910a037b"
+    },
+    {
+      "path": "out/zorn/iris-hfi-20261126/iris33-vidc-irq-darwin-23g90-checked/build/clocks/rcg-host/original-gpu.trace",
+      "sha256": "92af5f9f3ab358c4879a60b1702c0bb6e9b00e3d34a65843ffc9da7fd6d8eaaa"
+    },
+    {
+      "path": "out/zorn/iris-hfi-20261126/iris33-vidc-irq-darwin-23g90-checked/build/clocks/rcg-host/modified-gpu.trace",
+      "sha256": "92af5f9f3ab358c4879a60b1702c0bb6e9b00e3d34a65843ffc9da7fd6d8eaaa"
+    },
+    {
+      "path": "out/zorn/iris-hfi-20261126/iris33-vidc-irq-darwin-23g90-checked/build/kernel-undefined.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "out/zorn/iris-hfi-20261126/iris33-vidc-irq-darwin-23g90-checked/build/kernel-link.log",
+      "sha256": "74fb40e052dd7e4b349b43f1e0d9b0560244edfa4848d2a6812e0b2053b6442c"
+    },
+    {
+      "path": "out/zorn/iris-hfi-20261126/iris33-vidc-irq-darwin-23g90-checked/build/kernel-link-only.macho",
+      "sha256": "84b919b5ca124fb7b90825b389548402a4b8b6042f9c2fb2c28bd982a3ec5bc1"
+    },
+    {
+      "path": "out/zorn/iris-hfi-20261126/iris33-vidc-irq-darwin-23g90-checked/build/result.json",
+      "sha256": "91b1aafdfd5863b224e476d23b1d75ca4703ccbf40d8d2e3712ef19b1f5d2319"
+    },
+    {
+      "path": "out/zorn/iris-hfi-20261126/iris33-vidc-irq-darwin-23g90-checked/build/native-adt/kernel.video.adt",
+      "sha256": "3ffa8c5ab47afe1a012391fb2f5448640187ef23e74ee5cbf9d7efedd4a57fbd"
+    },
+    {
+      "path": "out/zorn/iris-hfi-20261126/iris33-vidc-irq-darwin-23g90-checked/build/resources/IrisVideoResources26.o",
+      "sha256": "86f002637dae934f672538788e10001ccb833f667425f13623795b360e513e68"
+    }
+  ],
+  "selected_for_boot": false,
+  "hardware_verified": false
+}

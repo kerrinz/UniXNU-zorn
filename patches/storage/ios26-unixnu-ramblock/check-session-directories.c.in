@@ -1,0 +1,117 @@
+#include <assert.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <stdio.h>
+#include <string.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#define VDIR 2
+#define VNODE_LOOKUP_NOFOLLOW 0
+#define NULLVP NULL
+#define MNT_WAIT 0
+#define KERN_SUCCESS 0
+#define VM_MAP_KERNEL_FLAGS_ANYWHERE() 0
+typedef int *proc_t;
+typedef void *vfs_context_t;
+typedef void *vm_map_t;
+typedef uintptr_t mach_vm_address_t;
+typedef size_t mach_vm_size_t;
+struct mount_info {char f_fstypename[16], f_mntonname[64];};
+typedef struct mount_info *mount_t;
+static struct mount_info mounted = {"hfs", "/private/var"}, other;
+struct node {int fd; struct stat st; char path[256];};
+typedef struct node *vnode_t;
+struct vnode_attr {unsigned va_uid,va_gid,va_mode;};
+#define VATTR_INIT(a) memset(a,0,sizeof(*(a)))
+#define VATTR_WANTED(a,b) ((void)(a))
+#define VATTR_IS_SUPPORTED(a,b) (!unsupported)
+static int pid=1,armed=1,store_mode=2,read_only,owner,group,unsupported,cross_mount;
+#ifdef ZORN_RETAINED_APFS_DATA
+int zorn26_selected_apfs_mount(mount_t m){return m==&mounted;}
+#define TEST_FS "apfs"
+#define OTHER_FS "hfs"
+#else
+#define TEST_FS "hfs"
+#define OTHER_FS "apfs"
+#endif
+static int handles,allocs,copies,created,fail_alloc,fail_copy,fail_mkdir,fail_sync,expire,collision;
+static char base[1024];
+static const char *real_path(const char *p){static char out[2048];snprintf(out,sizeof(out),"%s%s",base,p);return out;}
+static int vnode_lookup(const char *p,int flags,vnode_t *out,vfs_context_t c){
+ (void)flags;(void)c;int fd=open(real_path(p),O_RDONLY|O_NOFOLLOW);if(fd<0)return errno;
+ vnode_t v=calloc(1,sizeof(*v));assert(v);v->fd=fd;assert(!fstat(fd,&v->st));strlcpy(v->path,p,sizeof(v->path));*out=v;handles++;return 0;
+}
+static void vnode_put(vnode_t v){assert(!close(v->fd));free(v);handles--;}
+static int vnode_vtype(vnode_t v){return S_ISDIR(v->st.st_mode)?VDIR:0;}
+static mount_t vnode_mount(vnode_t v){return cross_mount&&strcmp(v->path,"/private/var")?&other:&mounted;}
+static int vfs_isrdonly(mount_t m){(void)m;return read_only;}
+static struct mount_info *vfs_statfs(mount_t m){return m;}
+static vfs_context_t vfs_context_current(void){return NULL;}
+static int proc_pid(proc_t p){return *p;}
+unsigned native_ufs_store_mode(void){return (unsigned)store_mode;}
+bool zorn26_platform_recovery_ready(void){return armed&&!(expire&&copies);}
+static int vnode_getattr(vnode_t v,struct vnode_attr *a,vfs_context_t c){
+ (void)c;struct stat s;assert(!fstat(v->fd,&s));a->va_uid=owner;a->va_gid=group;a->va_mode=s.st_mode;return 0;
+}
+static int VNOP_FSYNC(vnode_t v,int wait,vfs_context_t c){(void)wait;(void)c;return fail_sync?EIO:fsync(v->fd)?errno:0;}
+static vm_map_t current_map(void){return NULL;}
+static size_t vm_map_page_size(vm_map_t m){(void)m;return 16384;}
+static int mach_vm_allocate_kernel(vm_map_t m,uintptr_t *p,size_t size,int flags){
+ (void)m;(void)flags;assert(size==16384);if(fail_alloc)return 1;*p=(uintptr_t)calloc(1,size);if(*p)allocs++;return *p?0:1;
+}
+static void mach_vm_deallocate_kernel(vm_map_t m,uintptr_t p,size_t size){(void)m;assert(size==16384);free((void*)p);allocs--;}
+static int copyout(const void *a,uintptr_t b,size_t n){copies++;if(fail_copy)return EFAULT;memcpy((void*)b,a,n);return 0;}
+struct mkdir_args {uintptr_t path;int mode;};
+static int kernel_mkdir(proc_t p,struct mkdir_args *a,int32_t *r){
+ (void)p;(void)r;assert(a->mode==0755);if(fail_mkdir)return ENOSPC;
+ if(collision){int f=open(real_path((char*)a->path),O_CREAT|O_EXCL|O_WRONLY,0600);assert(f>=0);close(f);return EEXIST;}
+ if(mkdir(real_path((char*)a->path),a->mode))return errno;
+ created++;return 0;
+}
+#define mkdir kernel_mkdir
+#include "ZornSessionDirectories26.inc"
+#undef mkdir
+static void fixture(const char *root){
+ assert(!handles&&!allocs);snprintf(base,sizeof(base),"%s/case-XXXXXX",root);assert(mkdtemp(base));
+ pid=armed=1;store_mode=2;read_only=owner=group=unsupported=cross_mount=0;
+ copies=created=fail_alloc=fail_copy=fail_mkdir=fail_sync=expire=collision=0;
+ zornSessionDirectoriesAttempted=zornSessionDirectoriesResult=0;
+ strcpy(mounted.f_fstypename,TEST_FS);strcpy(mounted.f_mntonname,"/private/var");
+ const char *paths[]={"/private","/private/var","/private/var/db","/private/var/containers","/private/var/containers/Data"};
+ for(unsigned i=0;i<sizeof(paths)/sizeof(paths[0]);i++)assert(!mkdir(real_path(paths[i]),0755));
+ int f=open(real_path("/private/var/db/keep"),O_CREAT|O_EXCL|O_WRONLY,0640);assert(f>=0);assert(write(f,"retain",6)==6);close(f);
+}
+static void retained(void){
+ assert(!handles&&!allocs);int f=open(real_path("/private/var/db/keep"),O_RDONLY);assert(f>=0);char b[7];assert(read(f,b,sizeof(b))==6&&!memcmp(b,"retain",6));
+ struct stat st;assert(!fstat(f,&st)&&(st.st_mode&0777)==0640);close(f);
+}
+int main(int argc,char **argv){assert(argc==2);umask(0);
+ int *faults[]={&pid,&armed,&store_mode,&read_only,&owner,&group,&unsupported,&cross_mount,&fail_alloc,&fail_copy,&fail_mkdir,&expire};
+ int values[]={2,0,1,1,501,501,1,1,1,1,1,1};
+ for(unsigned i=0;i<sizeof(values)/sizeof(values[0]);i++){
+  fixture(argv[1]);*faults[i]=values[i];assert(zorn26_prepare_session_directories(&pid));assert(!created);retained();
+ }
+ fixture(argv[1]);strcpy(mounted.f_fstypename,OTHER_FS);assert(zorn26_prepare_session_directories(&pid));assert(!created);retained();
+ fixture(argv[1]);strcpy(mounted.f_mntonname,"/other");assert(zorn26_prepare_session_directories(&pid));assert(!created);retained();
+ fixture(argv[1]);assert(!chmod(real_path("/private/var/db"),0777));assert(zorn26_prepare_session_directories(&pid));assert(!created);retained();
+ fixture(argv[1]);assert(!symlink("/tmp",real_path("/private/var/db/dslocal")));assert(zorn26_prepare_session_directories(&pid));assert(!created);retained();
+ fixture(argv[1]);collision=1;assert(zorn26_prepare_session_directories(&pid));assert(!created);retained();
+ fixture(argv[1]);fail_sync=1;assert(zorn26_prepare_session_directories(&pid)==EIO&&created==1);retained();
+ fail_sync=0;assert(zorn26_prepare_session_directories(&pid)==EIO&&created==1);retained();
+ fixture(argv[1]);
+ assert(!rmdir(real_path("/private/var/containers/Data")));
+ assert(!rmdir(real_path("/private/var/containers")));
+ assert(!zorn26_prepare_session_directories(&pid)&&created==11);
+ assert(!access(real_path("/private/var/containers/Data/Application"),F_OK));retained();
+ zornSessionDirectoriesAttempted=0;
+ assert(!zorn26_prepare_session_directories(&pid)&&created==11);retained();
+ fixture(argv[1]);assert(!zorn26_prepare_session_directories(&pid)&&created==9);retained();
+ struct stat before,after;assert(!stat(real_path("/private/var/db/dslocal"),&before));
+ assert(!zorn26_prepare_session_directories(&pid)&&created==9);retained();
+ zornSessionDirectoriesAttempted=0;assert(!zorn26_prepare_session_directories(&pid)&&created==9);retained();
+ assert(!stat(real_path("/private/var/db/dslocal"),&after)&&before.st_ino==after.st_ino&&before.st_mode==after.st_mode);
+ puts("PASS session directories: actual include, retained files/metadata, idempotence, guarded creation, conflicts, I/O failures and cleanup (ASan/UBSan)");
+}

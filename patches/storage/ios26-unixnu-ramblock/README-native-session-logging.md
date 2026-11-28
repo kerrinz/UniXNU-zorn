@@ -1,0 +1,11 @@
+# Native session logging on 23G90
+
+`compose-native-session-logging.py` prepares a separate, read-only K80 root candidate for diagnosing the original `usermanagerd`. It adds `DEFAULT-OPTIONS.Level.Enable = Debug` and `Persist = Debug` to the existing subsystem plist. The original `legacy.Default-Privacy-Setting = Public` is preserved; private logging is not enabled. No executable, return value, session implementation or Data template is patched.
+
+The key layout follows [Apple's logging configuration documentation](https://developer.apple.com/documentation/os/customizing-logging-behavior-while-debugging). The exact 23G90 root also contains the same `Level` layout in its original `com.apple.containermanager.plist`; the composer checks this input before writing. Whether additional messages are emitted and persisted must be checked on the target boot.
+
+The original `com.apple.usermanagerd.plist` and `com.apple.bubbled.plist` share inode 327060. Editing that inode would change both services. The composer uses the host HFS driver to atomically replace only the usermanagerd directory entry in an APFS clone. It then uses the existing bounded catalog owner tool, built from pinned `planetbeing/libdmg-hfsplus` commit `7ac55ec64c96f7800d9818ce64c79670e7f02b67`, to restore root:wheel. The tool's existing application paths still use root:admin; only the exact new profile path uses root:wheel.
+
+Read-only verification checks the new file's contents and permissions, the untouched bubbled contents and inode, its link count decreasing from two to one, protected launchd/GPU assets, the original launchd detached signature and the complete HFSX filesystem. The original root hash must remain unchanged. Failed compositions stay local and cannot produce a successful receipt.
+
+Use the resulting receipt with the existing root page derivation and VerifiedRoot signing tools, followed by a full K80 build and guarded package. The diagnostic level can increase log volume and boot work; do not use this candidate for performance acceptance. A boot still requires a new scope, exact package checks, current Data continuity, the independent watchdog and bounded Recovery return. Removing this root overlay restores the original logging configuration without changing persistent Data preferences.

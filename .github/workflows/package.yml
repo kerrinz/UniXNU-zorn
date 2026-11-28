@@ -1,0 +1,87 @@
+name: Package
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/package.yml'
+      - 'board.toml'
+      - 'configs/**'
+      - 'profiles/**'
+      - 'dts/**'
+      - 'soc/**'
+      - 'feeds.toml'
+      - 'unixnu.lock'
+      - 'patches/**'
+      - 'scripts/*package*'
+  workflow_dispatch:
+    inputs:
+      repack_v371:
+        description: Repack the pinned v371 inputs on the private macOS build runner
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  preflight:
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: UniXNU-zorn
+      - uses: actions/checkout@v4
+        with:
+          repository: UniXNU/UniXNU
+          ref: 630b85a307f19c8d8a4699d5bfc12f6796b874aa
+          path: UniXNU
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Resolve pinned K80 profiles
+        run: |
+          git -C UniXNU submodule update --init kits/XnuPrelink
+          bash UniXNU-zorn/scripts/check-package-profiles.sh "$RUNNER_TEMP/zorn-package-check"
+      - name: Compile the board device tree
+        run: |
+          brew install dtc
+          dtc -I dts -O dtb -i UniXNU-zorn/soc/sm8650/dts \
+            -o "$RUNNER_TEMP/zorn-package-check/zorn.dtb" UniXNU-zorn/dts/zorn.dts
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zorn-package-preflight
+          retention-days: 1
+          if-no-files-found: error
+          path: ${{ runner.temp }}/zorn-package-check/*.json
+
+  repack-v371:
+    if: github.event_name == 'workflow_dispatch' && inputs.repack_v371
+    needs: preflight
+    runs-on: [self-hosted, macOS, zorn-offline]
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: UniXNU-zorn
+      - uses: actions/checkout@v4
+        with:
+          repository: UniXNU/UniXNU
+          ref: 630b85a307f19c8d8a4699d5bfc12f6796b874aa
+          path: UniXNU
+      - uses: actions/checkout@v4
+        with:
+          repository: kerrinz/uefi-zorn
+          ref: 434f8278c68c6915df5aaa260c22dd0f5988f7b7
+          path: uefi-zorn
+      - name: Assemble and verify the K80 carrier
+        env:
+          ZORN_V371_VERIFIED: ${{ vars.ZORN_V371_VERIFIED }}
+          ZORN_OFFLINE_PACKAGE_ROOT: ${{ vars.ZORN_OFFLINE_PACKAGE_ROOT }}
+        run: |
+          set -euo pipefail
+          : "${ZORN_V371_VERIFIED:?Set ZORN_V371_VERIFIED to the private input manifest}"
+          : "${ZORN_OFFLINE_PACKAGE_ROOT:?Set ZORN_OFFLINE_PACKAGE_ROOT to the private output directory}"
+          python3 -B UniXNU-zorn/scripts/package-ios26-v371-offline.py \
+            --verified "$ZORN_V371_VERIFIED" --upstream UniXNU --uefi uefi-zorn \
+            --out "$ZORN_OFFLINE_PACKAGE_ROOT/$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"

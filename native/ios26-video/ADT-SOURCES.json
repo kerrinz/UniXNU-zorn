@@ -1,0 +1,71 @@
+{
+  "scope": "Recovery-selected K80 VIDEOCC, GDSC and VIDC register resources in the native ADT",
+  "upstream": {
+    "repository": "https://github.com/UniXNU/UniXNU",
+    "revision": "627c932a1573483dd44c29b48a113c3761dd8f55"
+  },
+  "producer": {
+    "path": "/Volumes/macData/projects/ios-zorn/UniXNU/scripts/unixnu/devicetree.py",
+    "sha256": "cfda7d9aad326729d1e60bbf2db555c3d1af298d25747377b314dac007e8097d"
+  },
+  "codec": {
+    "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/scripts/prepare-zorn-smp.py",
+    "sha256": "04f6ec1ccc72ea3d94b68570ef1e99256a7e0db46015efa5130ad31585364e04"
+  },
+  "recovery_fdt": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/live-tree/recovery.dtb",
+    "sha256": "98a54d307507fa9e18705946238b129c31b81b8bee4344c60a310c58a192a77a"
+  },
+  "base_adt": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-persistent-data.ezyqnm/stock-app-mobile-handoff-root/native-boot-output-dim10/candidate-r2/kernel.macho.adt",
+    "sha256": "1a4d3b8babd208de8583a0b0036a5f2f0831d406f86e22755e9539f25b523514"
+  },
+  "anchors": [
+    {
+      "fdt": "/soc/rsc@17a00000/drv@2/clock-controller",
+      "adt": "/soc/rsc/drv/clock-controller"
+    },
+    {
+      "fdt": "/soc/clock-controller@100000",
+      "adt": "/gcc"
+    },
+    {
+      "fdt": "/soc/clocks/sleep_clk",
+      "adt": "/soc/clocks/sleep_clk"
+    },
+    {
+      "fdt": "/soc/rsc@17a00000/drv@2/rpmh-regulator-mmcxlvl/regulator-pm-v8-s1-level",
+      "adt": "/soc/rsc/drv/rpmh-regulator-mmcxlvl/regulator-pm-v8-s1-level"
+    },
+    {
+      "fdt": "/soc/rsc@17a00000/drv@2/rpmh-regulator-mxclvl/regulator-pm-v6d-s3-level",
+      "adt": "/soc/rsc/drv/rpmh-regulator-mxclvl/regulator-pm-v6d-s3-level"
+    },
+    {
+      "fdt": "/soc/rsc@17a00000/drv@2/rpmh-regulator-mxclvl/regulator-pm-v6d-s3-mmcx-voter-level",
+      "adt": "/soc/rsc/drv/rpmh-regulator-mxclvl/regulator-pm-v6d-s3-mmcx-voter-level"
+    }
+  ],
+  "nodes": [
+    {
+      "fdt": "/soc/clock-controller@aaf0000",
+      "adt": "/videocc"
+    },
+    {
+      "fdt": "/soc/qcom,gdsc@aaf804c",
+      "adt": "/video-mvs0c-gdsc"
+    },
+    {
+      "fdt": "/soc/qcom,gdsc@aaf80a4",
+      "adt": "/video-mvs0-gdsc"
+    },
+    {
+      "fdt": "/soc/qcom,vidc@aa00000",
+      "adt": "/vidc"
+    }
+  ],
+  "interrupt_controller": {
+    "fdt": "/soc/interrupt-controller@17100000",
+    "adt": "/arm-io/gic"
+  }
+}

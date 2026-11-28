@@ -1,0 +1,72 @@
+{
+  "base_boot_tag": "0b1d9fe655b34f3cbcf0aa993fe6430b",
+  "base_bundle_sha256": "50a32030ab3b32ced3a272d360eadefbadefe9a3031c48a8e5dd56a7cf16f6aa",
+  "candidate_boot_tag": "21b3c1e0978942b9bc77479c9f68411a",
+  "source_delta": {
+    "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/patches/touch/ios26-apps-smmu-ufs-lock370/candidate.patch",
+    "bytes": 6490,
+    "sha256": "c571d9dfa222a992688313c11a600639f34bf1c312da91614bffecce92e4ef83"
+  },
+  "functional_deltas": [
+    {
+      "file": "ZornFt3683AppsSmmuLink26.inc",
+      "base": {
+        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/source/os/ios26/ft3683-v368-after-root-0b1d9fe655b34f3cbcf0aa993fe6430b/ZornFt3683AppsSmmuLink26.inc",
+        "bytes": 3043,
+        "sha256": "0779eda8d6cfdb7bb044e803dc83bd45b594c0969acabc7bca93aea13c760691"
+      },
+      "functional_delta": {
+        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/source/os/ios26/ft3683-v370-ufs-lock-21b3c1e0978942b9bc77479c9f68411a/ZornFt3683AppsSmmuLink26.inc",
+        "bytes": 3620,
+        "sha256": "f678e157c540d4c68fa81537d8db2c1d18fa89ac22a6d2d8730322724bd54703"
+      },
+      "patch_replay": {
+        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-ft3683-v370-ufs-lock-21b3c1e0978942b9bc77479c9f68411a/patch-replay/ZornFt3683AppsSmmuLink26.inc",
+        "bytes": 3620,
+        "sha256": "f678e157c540d4c68fa81537d8db2c1d18fa89ac22a6d2d8730322724bd54703"
+      }
+    },
+    {
+      "file": "touch-source313/ZornTouchBoard26.cpp",
+      "base": {
+        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/source/os/ios26/ft3683-v368-after-root-0b1d9fe655b34f3cbcf0aa993fe6430b/touch-source313/ZornTouchBoard26.cpp",
+        "bytes": 12051,
+        "sha256": "2593dc6e762d797e39cd4ac00fe6220cf6255854fa5a250e3028c4c050fcc8cd"
+      },
+      "functional_delta": {
+        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/source/os/ios26/ft3683-v370-ufs-lock-21b3c1e0978942b9bc77479c9f68411a/touch-source313/ZornTouchBoard26.cpp",
+        "bytes": 13172,
+        "sha256": "4946c3628c02b01553fe5f30e0e61e5af7705de4b899b80bdc69ecd9356c86b9"
+      },
+      "patch_replay": {
+        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-ft3683-v370-ufs-lock-21b3c1e0978942b9bc77479c9f68411a/patch-replay/touch-source313/ZornTouchBoard26.cpp",
+        "bytes": 13172,
+        "sha256": "4946c3628c02b01553fe5f30e0e61e5af7705de4b899b80bdc69ecd9356c86b9"
+      }
+    },
+    {
+      "file": "ZornManualWire313.h",
+      "base": {
+        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/source/os/ios26/ft3683-v368-after-root-0b1d9fe655b34f3cbcf0aa993fe6430b/ZornManualWire313.h",
+        "bytes": 2657,
+        "sha256": "4b9661c916774905e7282c817341231297284bc82f352e49d7a1cee25514e44b"
+      },
+      "functional_delta": {
+        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/source/os/ios26/ft3683-v370-ufs-lock-21b3c1e0978942b9bc77479c9f68411a/ZornManualWire313.h",
+        "bytes": 2657,
+        "sha256": "7a45bd98ad31431e79af6a25817824f537a3f97e915e619a83f9200f27865b67"
+      },
+      "patch_replay": {
+        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-ft3683-v370-ufs-lock-21b3c1e0978942b9bc77479c9f68411a/patch-replay/ZornManualWire313.h",
+        "bytes": 2657,
+        "sha256": "7a45bd98ad31431e79af6a25817824f537a3f97e915e619a83f9200f27865b67"
+      }
+    }
+  ],
+  "patch_check_command": [
+    "git",
+    "apply",
+    "--check",
+    "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/patches/touch/ios26-apps-smmu-ufs-lock370/candidate.patch"
+  ]
+}

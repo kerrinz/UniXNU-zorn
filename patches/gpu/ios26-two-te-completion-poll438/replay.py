@@ -155,6 +155,7 @@ def main():
     post_refresh_copies = patch == HERE.with_name('ios26-post-refresh-copies500') / 'candidate.patch'
     producer_budget = patch == HERE.with_name('ios26-ordinary-producer-budget525') / 'candidate.patch'
     ordinary_front = patch == HERE.with_name('ios26-ordinary-front-cadence524') / 'candidate.patch'
+    retained_data = patch == HERE.parents[1] / 'storage/ios26-retained-data-ro/candidate.patch'
     manual_end = patch == HERE.with_name('ios26-manual-end572') / 'candidate.patch'
     cadence_trace = manual_end or patch in {HERE.with_name(directory) / 'candidate.patch' for directory in (
         'ios26-manual-cadence570', 'ios26-dedicated-cadence571')}
@@ -206,7 +207,7 @@ def main():
     ordinary_deadline = patch == HERE.with_name('ios26-ordinary-deadline504') / 'candidate.patch'
     manual_pace_hint = patch == HERE.with_name('ios26-manual-pace-hint503') / 'candidate.patch'
     overlay_cutover = patch == HERE.with_name('ios26-overlay-cutover501') / 'candidate.patch'
-    recompile_display = recompile_display or known_image_wb or owner_prefix or physical_cache or cdc_display_tail or producer_budget or ordinary_front or cadence_trace or serial_tail or first_frame or publish_window or admission_wake or cadence_sample or native_scan or wait_reasons or single_preflight or board_owner or active_client or vm_variant or indexed_owner or surface_cursor or ordinary_cost or render_timing or scale_trial or frame_scan or single_claim or flat_pair or native_first or native_probe or cadence_owner or cadence_pair or restored_serial_shot or dynamic_two_te or inherited_te_window or two_te_fault or two_te_idle or two_te_bounded_poll or known_metal_journal or known_metal_budget or desktop_material or two_te_arm_epoch or manual_ordinary_owner or ordinary_probe_plan or ordinary_deadline or dsi_busy_timing or post_refresh_copies
+    recompile_display = recompile_display or retained_data or known_image_wb or owner_prefix or physical_cache or cdc_display_tail or producer_budget or ordinary_front or cadence_trace or serial_tail or first_frame or publish_window or admission_wake or cadence_sample or native_scan or wait_reasons or single_preflight or board_owner or active_client or vm_variant or indexed_owner or surface_cursor or ordinary_cost or render_timing or scale_trial or frame_scan or single_claim or flat_pair or native_first or native_probe or cadence_owner or cadence_pair or restored_serial_shot or dynamic_two_te or inherited_te_window or two_te_fault or two_te_idle or two_te_bounded_poll or known_metal_journal or known_metal_budget or desktop_material or two_te_arm_epoch or manual_ordinary_owner or ordinary_probe_plan or ordinary_deadline or dsi_busy_timing or post_refresh_copies
     presenter_gap = patch == HERE.with_name('ios26-presenter-gap470') / 'candidate.patch'
     completed_transfer_timing = patch == HERE.with_name('ios26-completed-transfer-timing462') / 'candidate.patch'
     manual_completion_poll = patch == HERE.with_name('ios26-manual-completion-poll463') / 'candidate.patch'
@@ -222,7 +223,7 @@ def main():
     }
     recompile_registry_wire = registry_reasons or patch in registry_wire_parents
     replace_root_pages = refresh_root_pages or recompile_registry_wire or known_metal_root
-    retained_overlay = (launch_trace or launch_stages or register_sysctl or replace_root_pages or
+    retained_overlay = (retained_data or launch_trace or launch_stages or register_sysctl or replace_root_pages or
                         sampled_scanout or horizontal_filter or presenter_workers or presenter_gap or recompile_issuer or physical_cache or
                         staged_successor or ordinary_scanout or vig_geometry or qseed_round_trip or qseed_trace or qseed_coefficient or
                         duration_change or logical_scanout or logical_partial_seed or logical_pairs or optical_markers or optical_pairs or present_rate or readable_rate or direct_logical_source or direct_source_successor or deferred_kept_clear or manual_link_timing or confirmed_rgb or optical_rows or replaced_overlay or ordinary_probe_plan or dsi_busy_timing or post_refresh_copies or overlay_cutover or manual_pace_hint or ordinary_deadline or restore_rows or cdc_display_tail or producer_budget or ordinary_front or cadence_trace or serial_tail or first_frame or publish_window or admission_wake or cadence_sample or native_scan or wait_reasons or single_preflight or board_owner or active_client or vm_variant or indexed_owner or surface_cursor or ordinary_cost or render_timing or scale_trial or frame_scan or single_claim or flat_pair or native_first or native_probe or cadence_owner or cadence_pair or restored_serial_shot or dynamic_two_te or inherited_te_window or two_te_fault or two_te_idle or two_te_bounded_poll or known_metal_journal or known_metal_budget or desktop_material or two_te_arm_epoch or manual_ordinary_owner or completed_transfer_timing or manual_completion_poll)
@@ -392,6 +393,8 @@ def main():
     elif ordinary_front:
         assert baseline['version'] == 523 and patched_sources == {SCENE} and not args.thermal_probe
         patched_sources |= {FRAMEBUFFER, UFS, LIVE_SESSION}
+    elif retained_data:
+        assert baseline['version'] == 571 and patched_sources == {UFS} and not args.thermal_probe
     elif manual_end:
         assert baseline['version'] == 568 and patched_sources == {SCENE} and not args.thermal_probe
         patched_sources |= {UFS, 'ZornUsbCdc26.c', 'ZornPostAutoRefresh479.h'}
@@ -836,6 +839,28 @@ def main():
         prior['replace'](staged / 'record-identity' / name, prior['wire'](oldtag), prior['wire'](tag), 1)
     prior['replace'](staged / 'ZornUsbCdc26.c', oldtag[:12].upper(), tag[:12].upper(), 1)
     prior['replace'](staged / 'ZornUfsOwner26.cpp', oldtag, tag, 2)
+    if retained_data:
+        core, = (Path(p) for p in parent['link_objects'] if p.endswith('-ZornUfsCore26.cpo'))
+        recipe_path = Path(str(core) + '.command.json')
+        recipe = read(recipe_path)
+        origin, = (Path(a) for a in recipe['arguments'] if a.endswith('/ZornUfsCore26.cpp'))
+        exact(origin, '04f072939955819edc8dddd8c902a72c2876998d71aa5efe839f92a3f7e1ed7e')
+        core_source = staged / origin.name
+        exact(core_source, sha(origin))
+        extra = set()
+        for name in ('ZornRetainedData26.h', 'ZornRetainedDataUfs26.inc'):
+            target = staged / name
+            assert not target.exists()
+            component = patch.with_name(name)
+            shutil.copyfile(component, target)
+            new_sources[name] = dict(path=str(component), sha256=sha(target))
+            extra.add(target)
+        prior['replace'](core_source, 'namespace ZornUfsCore26 {',
+                         '#include "ZornRetainedData26.h"\n\nnamespace ZornUfsCore26 {', 1)
+        prior['replace'](core_source, '#include "ZornPlatformRecordIo26.inc"',
+                         '#include "ZornPlatformRecordIo26.inc"\n#include "ZornRetainedDataUfs26.inc"', 1)
+        changed.add(origin.name)
+        patched_origins[origin.name] = origin
 
     ledger = {Path(name): digest for name, digest in parent['link_objects'].items()}
     assert len(ledger) == 1400
@@ -1032,6 +1057,8 @@ def main():
                 assert {aliases[str(dep)] for dep in resolved if dep.name == EXEC} == {str(staged / EXEC)}
             else:
                 expected = issuer_source if name == HOST_RING else patched_origins.get(name, staged / name)
+                if retained_data and path == core and name == core_source.name:
+                    expected = core_source
                 if board_owner and path == board_object:
                     expected, = (origin for origin in board_sources if origin.name == name)
                 if path in submit_header_origins and name == Path(DIRECT_SUBMIT_HEADER).name:
@@ -1090,7 +1117,7 @@ def main():
             write(home/'issuer-dependencies.json', verified_inputs)
         generated_consumer = (path == root_object if root_overlay else
                               path.stem.endswith('-' + (SCENE.removesuffix('.cpp') if manual_scene else UFS.removesuffix('.cpp'))))
-        if generated_consumer and not (launch_trace or replace_root_pages or logical_scanout or logical_partial_seed or optical_markers):
+        if generated_consumer and not (retained_data or launch_trace or replace_root_pages or logical_scanout or logical_partial_seed or optical_markers):
             for name in new_sources:
                 assert staged / name in resolved
         if launch_trace:
@@ -1154,9 +1181,9 @@ def main():
             if recompile_display:
                 assert staged / FRAMEBUFFER in actual
             prior_display_deps = (read(pinned('display_dependencies'))
-                                  if known_image_wb or owner_prefix or physical_cache or logical_scanout or logical_partial_seed or logical_pairs or extended_manual or extended_owner or long_two_te or ordinary_tail or optical_markers or optical_pairs or present_rate or readable_rate or direct_logical_source or direct_source_successor or deferred_kept_clear or manual_link_timing or confirmed_rgb or optical_rows or replaced_overlay or ordinary_probe_plan or dsi_busy_timing or post_refresh_copies or overlay_cutover or manual_pace_hint or ordinary_deadline or restore_rows or cdc_display_tail or producer_budget or ordinary_front or cadence_trace or serial_tail or first_frame or publish_window or admission_wake or cadence_sample or native_scan or wait_reasons or single_preflight or board_owner or active_client or vm_variant or indexed_owner or surface_cursor or ordinary_cost or render_timing or scale_trial or frame_scan or single_claim or flat_pair or native_first or native_probe or cadence_owner or cadence_pair or restored_serial_shot or dynamic_two_te or inherited_te_window or two_te_fault or two_te_idle or two_te_bounded_poll or known_metal_journal or known_metal_budget or desktop_material or two_te_arm_epoch or manual_ordinary_owner or known_metal_root else None)
+                                  if retained_data or known_image_wb or owner_prefix or physical_cache or logical_scanout or logical_partial_seed or logical_pairs or extended_manual or extended_owner or long_two_te or ordinary_tail or optical_markers or optical_pairs or present_rate or readable_rate or direct_logical_source or direct_source_successor or deferred_kept_clear or manual_link_timing or confirmed_rgb or optical_rows or replaced_overlay or ordinary_probe_plan or dsi_busy_timing or post_refresh_copies or overlay_cutover or manual_pace_hint or ordinary_deadline or restore_rows or cdc_display_tail or producer_budget or ordinary_front or cadence_trace or serial_tail or first_frame or publish_window or admission_wake or cadence_sample or native_scan or wait_reasons or single_preflight or board_owner or active_client or vm_variant or indexed_owner or surface_cursor or ordinary_cost or render_timing or scale_trial or frame_scan or single_claim or flat_pair or native_first or native_probe or cadence_owner or cadence_pair or restored_serial_shot or dynamic_two_te or inherited_te_window or two_te_fault or two_te_idle or two_te_bounded_poll or known_metal_journal or known_metal_budget or desktop_material or two_te_arm_epoch or manual_ordinary_owner or known_metal_root else None)
             changed_display = {staged / name for name in patched_sources}
-            if known_image_wb or owner_prefix or physical_cache or extended_owner or long_two_te or ordinary_tail or optical_pairs or present_rate or readable_rate or direct_logical_source or direct_source_successor or deferred_kept_clear or manual_link_timing or confirmed_rgb or optical_rows or replaced_overlay or ordinary_probe_plan or dsi_busy_timing or post_refresh_copies or overlay_cutover or manual_pace_hint or ordinary_deadline or restore_rows or cdc_display_tail or producer_budget or ordinary_front or cadence_trace or serial_tail or first_frame or publish_window or admission_wake or cadence_sample or native_scan or wait_reasons or single_preflight or board_owner or active_client or vm_variant or indexed_owner or surface_cursor or ordinary_cost or render_timing or scale_trial or frame_scan or single_claim or flat_pair or native_first or native_probe or cadence_owner or cadence_pair or restored_serial_shot or dynamic_two_te or inherited_te_window or two_te_fault or two_te_idle or two_te_bounded_poll or known_metal_journal or known_metal_budget or desktop_material or two_te_arm_epoch or manual_ordinary_owner or known_metal_root:
+            if retained_data or known_image_wb or owner_prefix or physical_cache or extended_owner or long_two_te or ordinary_tail or optical_pairs or present_rate or readable_rate or direct_logical_source or direct_source_successor or deferred_kept_clear or manual_link_timing or confirmed_rgb or optical_rows or replaced_overlay or ordinary_probe_plan or dsi_busy_timing or post_refresh_copies or overlay_cutover or manual_pace_hint or ordinary_deadline or restore_rows or cdc_display_tail or producer_budget or ordinary_front or cadence_trace or serial_tail or first_frame or publish_window or admission_wake or cadence_sample or native_scan or wait_reasons or single_preflight or board_owner or active_client or vm_variant or indexed_owner or surface_cursor or ordinary_cost or render_timing or scale_trial or frame_scan or single_claim or flat_pair or native_first or native_probe or cadence_owner or cadence_pair or restored_serial_shot or dynamic_two_te or inherited_te_window or two_te_fault or two_te_idle or two_te_bounded_poll or known_metal_journal or known_metal_budget or desktop_material or two_te_arm_epoch or manual_ordinary_owner or known_metal_root:
                 changed_display.update(staged / 'record-identity' / name for name in identities)
             for dep in sorted(actual - added - changed_display - {sustained_dep}):
                 expected_digest = prior_display_deps[str(originals[dep])] if prior_display_deps else sha(originals[dep])
@@ -1190,6 +1217,9 @@ def main():
             assert sustained_dep in actual and aliases.get(str(sustained_dep), str(sustained_dep)) == str(staged / SUSTAINED)
             write(home / 'board-dependencies.json',
                   {str(dep): sha(Path(aliases.get(str(dep), dep))) for dep in sorted(actual)})
+        if retained_data and path == core:
+            original_deps = compile_inputs(path, recipe['cwd'])
+            assert compile_inputs(target, cwd) == {Path(relocate(str(dep))).resolve() for dep in original_deps} | extra
         for name in dependencies[path] & identities:
             assert {aliases.get(str(dep), str(dep)) for dep in resolved if dep.name == name} == {
                 str(staged / 'record-identity' / name)}

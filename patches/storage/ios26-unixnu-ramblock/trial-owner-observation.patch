@@ -1,0 +1,16 @@
+--- a/ZornUfsOwner26.cpp
++++ b/ZornUfsOwner26.cpp
+@@ -1011,2 +1011,3 @@
+ extern "C" void zorn26_probe_retained_data(uint32_t (&)[4]);
++extern "C" uint32_t zorn26_retained_ramblock_observation(uint64_t *);
+ static uint32_t retainedDataProbe573[4];
+@@ -1331,2 +1332,9 @@
+     }
++    uint64_t retainedReads = 0;
++    const uint32_t retainedReady = zorn26_retained_ramblock_observation(&retainedReads);
++    char retainedBlock[28];
++    const int retainedBytes = snprintf(retainedBlock, sizeof(retainedBlock), ",rb574=%u/%llx",
++        retainedReady, static_cast<unsigned long long>(retainedReads));
++    if (retainedBytes > 0 && unsigned(retainedBytes) < sizeof(retainedBlock))
++        size = ZornQueueAdmission397::append(line, cap, size, retainedBlock, unsigned(retainedBytes));
+     char thermal[26];

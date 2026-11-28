@@ -8,6 +8,8 @@
 
 v572 在操作提示后持续保持 2‑TE 普通呈现 552.84 秒。552 个连续窗口各记录 60–61 次显示接口扫描。操作者确认流畅度基本维持开机水平，随后手动返回 TWRP。实际 UI 帧率、Metal 和触控完整验收仍待验证。[实机记录](docs/evidence/k80-gpu-v572-manual-end-device-2026-11-22.json)
 
+持久化 HFSX Data 主线（`hfs-nopersona-lsd-r20..r36`）已完成全部 47 个完整可执行原厂 iOS 26.6.2 系统 App（1.1 GB）安装与跨启动保留，保持 `skipsetup` 并已消除迁移进度条，操作者实机确认进入桌面可见系统 App（调试 trace 与后台守护进程卡顿待清理）。[iOS 26 主线](docs/ios26-mainline.md)
+
 ## 目录
 
 - `native/`、`soc/sm8650/`、`patches/` 和 `scripts/` 存放内核集成、板级资源、构建与验证工具。
@@ -21,4 +23,4 @@ v572 在操作提示后持续保持 2‑TE 普通呈现 552.84 秒。552 个连�
 
 目标为 `92988a43`／`zorn`／slot A，使用独立 64 GiB `unixnu` 分区。实机试验需要新清单、独立看门狗、现场核验 Recovery 和 BCB 整页读回。Android、保留的 iPadOS 系统和 Data 均有明确保护窗口。 [存储边界](docs/storage-unixnu64.md)
 
-新增代码主要使用 [BSD-2-Clause-Patent](LICENSE)，PMGR 保留 [MIT 许可](native/pmgr/LICENSE.MIT)。Apple 镜像、厂商二进制、私钥和生成镜像留在本地工作区。
+新增代码主要使用 [BSD-2-Clause-Patent](LICENSE)，PMGR 保留 [MIT 许可](native/pmgr/LICENSE.MIT)，源自 Linux 的 Iris 视频队列保留 [GPL-2.0-only](native/video/upstream/GPL-2.0)。Apple 镜像、厂商二进制、私钥和生成镜像留在本地工作区。

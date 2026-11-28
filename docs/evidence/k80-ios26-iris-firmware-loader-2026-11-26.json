@@ -1,0 +1,192 @@
+{
+  "date": "2026-11-26",
+  "result": "Opaque firmware staging, 16KiB native metadata integration and full K80 kernel link pass; no VPU activation or wallpaper acceptance",
+  "previous": "docs/evidence/k80-ios26-iris-gen2-bootstrap-2026-11-26.json",
+  "changes": [
+    "Reuse unchanged UniXNU-houji QcomMdt; preflight all loadable ranges and metadata before writes, reject overlaps, copy opaque segments and clear BSS/gaps.",
+    "Record Recovery-selected sm8650-vidc-v2 resources separately from generic image loading.",
+    "Integrate metadata with the actual iOS26 NativeAdrenoMemory backend: independent contiguous 16KiB backing, whole-page cache publication, device reference before PA return; preserve real error and cleanup semantics."
+  ],
+  "sources": {
+    "mdt": {
+      "repository": "https://github.com/lonzzi/UniXNU-houji",
+      "revision": "98bc0960f96076de8e8d16efcfb0c0603b166b85",
+      "license": "BSD-2-Clause-Patent",
+      "modifications": [],
+      "files": [
+        {
+          "path": "QcomMdt.c",
+          "upstream_path": "kernel/overlay/iokit/Kernel/houji-ufs-root/battery/QcomMdt.c",
+          "sha256": "706f4a86624d119282683287bf408ae679275368f9bcc28d6f4ba652d3ad377a"
+        },
+        {
+          "path": "QcomMdt.h",
+          "upstream_path": "kernel/overlay/iokit/Kernel/houji-ufs-root/battery/QcomMdt.h",
+          "sha256": "22d8e567b285e254becf1af41f8ba0c9c1cfcc5295f6246b4b9d09e5fef88477"
+        },
+        {
+          "path": "upstream/battery-adsp-codecs.c",
+          "upstream_path": "checks/battery-adsp-codecs.c",
+          "sha256": "140407124765d4afdba6b18cc9b0559a652ce3fc73cee5f7f0659780fafbb29a"
+        }
+      ]
+    },
+    "metadata_backend": {
+      "scope": "Reuse the existing iOS26 native memory backend; do not substitute the legacy 4KiB ABI",
+      "integration": "IrisFirmwareMetadata26.cpp assembles opaque QcomMdt metadata into an independent allocation, publishes whole CPU pages and takes a device reference before returning PA",
+      "profile": "profiles/os/ios-26.6.2-23G90/native-release.json",
+      "backend_files": {
+        "NativeAdrenoMemory.h": "4f779d3cfc5405e00811f29bcd5e2c139251e1d51df4acfee8a10ce7cf804893",
+        "NativeAdrenoMemory.cpp": "6222f9a652e0d39f9acda242f13c58d6b8c1f1e4e01283be065f9b01ee6c27e5",
+        "NativeAdrenoCpu.cpp": "55a5d49eb20c62d4f7da0d87dcc5dc117021965845b35ef8873189099c99aa94",
+        "NativeAdrenoCpuPagePolicy.h": "a78402db00833d494960776551cea10caa019852140ff2816b3e9057a6c8fe27"
+      },
+      "source_reference": {
+        "repository": "https://github.com/lonzzi/UniXNU-houji",
+        "revision": "98bc0960f96076de8e8d16efcfb0c0603b166b85",
+        "path": "kernel/overlay/iokit/Kernel/houji-ufs-root/battery/HoujiAdspTransport.cpp",
+        "function": "authenticateHeader",
+        "adaptation": "Use the existing 16KiB native backend for allocation/cache/lifetime instead of duplicating IOBuffer allocation; PAS calls are not connected"
+      }
+    },
+    "loader_reference": {
+      "revision": "98bc0960f96076de8e8d16efcfb0c0603b166b85",
+      "upstream_path": "kernel/overlay/iokit/Kernel/houji-ufs-root/battery/HoujiAdspTransport.cpp",
+      "archive": {
+        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/firmware-r4/source-inputs/HoujiAdspTransport.cpp",
+        "sha256": "790658361ae77a5045eff10b925749ee1adf18373c58e55275c229aca5f74684",
+        "bytes": 31149
+      }
+    },
+    "archive": {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/firmware-r4/source-inputs/receipt.json",
+      "sha256": "55a7137359cfb80dd08e582b875c9ff8781dcdf48681c06e4bb516664b14c72f",
+      "bytes": 10836
+    }
+  },
+  "firmware": {
+    "scope": "opaque K80 input for offline staging; not authenticated or selected for a boot",
+    "device": "92988a43/zorn",
+    "filename": "vpu33_4v.mbn",
+    "bytes": 2339528,
+    "sha256": "46b7c0b75a46174ecf07ca073e224cf1fb75a0fda92b29b45a874f1f0b6c407e",
+    "source": "odm_a/firmware/vpu33_4v.mbn",
+    "odm_build": "OS3.0.308.0.WOKCNXM",
+    "receipt": "docs/evidence/k80-ios26-iris-gen2-bootstrap-2026-11-26.json",
+    "input": {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/firmware-inventory/vpu33_4v.mbn",
+      "sha256": "46b7c0b75a46174ecf07ca073e224cf1fb75a0fda92b29b45a874f1f0b6c407e",
+      "bytes": 2339528
+    },
+    "metadata_bytes": 5564,
+    "span_bytes": 8388608,
+    "reservation_bytes": 8388608,
+    "interpretation": "Public loading metadata only; load bytes copied/compared opaquely. No disassembly, instruction analysis, firmware-string discovery, authentication or execution."
+  },
+  "device_tree": {
+    "input": {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/live-tree/recovery.dtb",
+      "sha256": "98a54d307507fa9e18705946238b129c31b81b8bee4344c60a310c58a192a77a",
+      "bytes": 900415
+    },
+    "request": {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/live-tree/request.json",
+      "sha256": "4c88a21e7ee73158b1a1f9d63853e195f9c62abe20275d03a423fea4f7e6be09",
+      "bytes": 323
+    },
+    "projection": {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/live-tree/projection.json",
+      "sha256": "e99f68494d9e307d06b5e931c921795357f83b81f1a3c666677d04ef178468a0",
+      "bytes": 2547
+    },
+    "scope": "Recovery-selected public FDT, not Android vendor_boot identity or XNU memory ownership",
+    "compatible": "qcom,sm8650-vidc-v2",
+    "firmware_base": "0x9bb00000",
+    "firmware_bytes": 8388608,
+    "gic_spi": 174,
+    "nonsecure_sids": [
+      "0x1940",
+      "0x1947"
+    ]
+  },
+  "validation": {
+    "result": {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/firmware-r4/result.json",
+      "sha256": "4c7eaaaccc8d89c22288336beb3b3564071c0b0f5e3d2f5a8a3d6a3c695f9a4a",
+      "bytes": 171562
+    },
+    "logs": [
+      {
+        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/firmware-r4/host-run.log",
+        "sha256": "17007af603e0f197f4b3c5019f78d7c051eed5579dd7fcf68f52a33ece01751a",
+        "bytes": 108
+      },
+      {
+        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/firmware-r4/gen2-run.log",
+        "sha256": "18849fdd24df0b0536bf207ec5af57f5e6a10681f766819e5f3245bc1427c451",
+        "bytes": 106
+      },
+      {
+        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/firmware-r4/firmware-run.log",
+        "sha256": "db22301c92e82bbc1a22556ae6c02bb507ce6a0b96926ed3912d924cb12c20e0",
+        "bytes": 198
+      },
+      {
+        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/firmware-r4/metadata-run.log",
+        "sha256": "6004a4504ae007a5a1539920f888d2c88be0d229efc9b1cf76be9b652f4c2f9c",
+        "bytes": 110
+      },
+      {
+        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/firmware-r4/kernel-link.log",
+        "sha256": "74fb40e052dd7e4b349b43f1e0d9b0560244edfa4848d2a6812e0b2053b6442c",
+        "bytes": 803
+      },
+      {
+        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/firmware-r4/kernel-undefined.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "bytes": 0
+      }
+    ],
+    "full_link": {
+      "kernel": {
+        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/firmware-r4/kernel-link-only.macho",
+        "sha256": "17608b6ba9ca224db7246435ee451d5441f287b98864b3a4ea396ebeb6fb13e3"
+      },
+      "recipe": {
+        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/firmware-r4/kernel-link-command.json",
+        "sha256": "3178cf5366e67cf07c8f3d621f686a712671a95e33dc36e4935e82f94ff012be"
+      },
+      "undefined_symbols": 0,
+      "startup_connected": false,
+      "boot_package_created": false
+    },
+    "source_archive": {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/firmware-r4/source-inputs/receipt.json",
+      "sha256": "55a7137359cfb80dd08e582b875c9ff8781dcdf48681c06e4bb516664b14c72f",
+      "bytes": 10836
+    },
+    "scope": "Host ASan/UBSan and source ABI/full-link verification; host fault injection is not physical allocator or SCM validation."
+  },
+  "failure_and_resolution": {
+    "first_full_link_log": {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/firmware-r3/kernel-link.log",
+      "sha256": "c30374990416ac6b5f9451af3e1338f2f5a2910bd4b3eac14b27aaeceb59bb80",
+      "bytes": 2291
+    },
+    "reason": "The existing native kernel already links identical QcomMdt; the initial standalone partial object duplicated seven symbols.",
+    "fix": "Verify existing source/header identity and share that backend; add the five video integration objects separately. Full link has zero undefined symbols."
+  },
+  "risks": [
+    "The 8MiB firmware reservation is fully occupied. No CPU mapping or PAS call may occur before excluding it from XNU-managed RAM and establishing the actual board owner.",
+    "Gen2 command/response behavior remains unverified against the selected firmware; no protocol probing or opaque blob inspection substitutes for HFI responses.",
+    "Allocation/cache failures propagate; caller retains ownership. Successful metadata preparation does not establish PAS completion, VPU quiescence or permission to release."
+  ],
+  "limits": [
+    "No startup hook or boot package; the link-only kernel inherits its baseline identity and must not be booted as a fresh trial.",
+    "PAS, power/clock/reset, SMMU, IRQ, HEVC sessions and OS decoder integration remain incomplete.",
+    "System Apps/personal session remains unresolved; wallpaper and HEIC have not passed device acceptance. No current GPU hardware regression claim."
+  ],
+  "next_action": "Connect actual reservation ownership and native PAS transport with source-backed power/clock prerequisites; then prepare a fresh guarded firmware/HFI-only trial. Preserve dim10, Data and GPU Metal.",
+  "device_boot_operations": false,
+  "git_commit_created": false
+}

@@ -1,0 +1,60 @@
+#include <assert.h>
+#include <errno.h>
+#include <pthread.h>
+#include <stdbool.h>
+#include <stdio.h>
+#include <string.h>
+struct fake_statfs { char f_fstypename[16]; };
+struct fake_vnode { const char *path; int error; struct fake_statfs fs; };
+typedef struct fake_vnode *vnode_t;
+static const char *actor = "lsd";
+static int current_proc(void) { return 42; }
+static int proc_pid(int p) { return p; }
+static const char *proc_best_name(int p) { (void)p; return actor; }
+static vnode_t vnode_mount(vnode_t vp) { return vp; }
+static struct fake_statfs *vfs_statfs(vnode_t vp) { return &vp->fs; }
+static int vn_getpath(vnode_t vp, char *path, int *len) {
+    if (vp->error) return vp->error;
+    size_t n = strlen(vp->path) + 1;
+    if (n > (unsigned)*len) return ENAMETOOLONG;
+    memcpy(path, vp->path, n); *len = (int)n; return 0;
+}
+@IMPLEMENTATION@
+static void *observe(void *p) {
+    for (unsigned i = 0; i < 10000; ++i)
+        zorn26_app_enumeration(p, 0, 0, 2, 0x20, NULL);
+    return NULL;
+}
+int main(void) {
+    struct fake_vnode app = {"/Applications", 0, {"bindfs"}};
+    struct fake_vnode other = {"/ApplicationsOther", 0, {"hfs"}};
+    unsigned w[9];
+    zorn26_app_enumeration(NULL, 0, 0, 4, 0, NULL);
+    zorn26_app_enumeration(&other, 0, 0, 4, 0, NULL);
+    app.error = ENOENT;
+    zorn26_app_enumeration(&app, 0, 0, 4, 0, NULL);
+    app.error = 0;
+    zorn26_app_enumeration(&app, 4, 0, 4, 0, NULL);
+    assert(!zorn26_app_enumeration_sample(0, w));
+    assert(!zorn26_app_enumeration_sample(16, w));
+    assert(!zorn26_app_enumeration_sample(0, NULL));
+    pthread_t threads[8];
+    for (unsigned i = 0; i < 8; ++i) assert(!pthread_create(&threads[i], NULL, observe, &app));
+    for (unsigned i = 0; i < 8; ++i) assert(!pthread_join(threads[i], NULL));
+    assert(zorn26_app_enumeration_sample(0, w));
+    assert(w[0] == 80000 && w[1] == 0 && w[2] == 0 && w[3] == 160000);
+    assert(w[4] == 0 && w[5] == 0x20 && w[6] == 1 && w[7] == 0 && w[8] == 42);
+    actor = "installd";
+    zorn26_app_enumeration(&app, 1, ENOENT, 0, 0x01, "Calculator.app");
+    zorn26_app_enumeration(&app, 1, EACCES, 0, 0x02, "Weather.app");
+    assert(zorn26_app_enumeration_sample(5, w));
+    assert(w[0] == 2 && w[1] == 2 && w[2] == 0 && w[4] == ENOENT && w[5] == 3 && w[7] == 3);
+    actor = "houji-system-apps";
+    other.path = "/redwood/stock-staging-payloads";
+    zorn26_app_enumeration(&other, 3, 0, 0, 0, NULL);
+    assert(zorn26_app_enumeration_sample(11, w) && w[2] == 1 && w[6] == 2);
+    actor = "other";
+    zorn26_app_enumeration(&app, 2, EIO, 0, 0, "Preferences.app");
+    assert(zorn26_app_enumeration_sample(14, w) && w[7] == 4);
+    puts("PASS: path boundaries, error/empty distinction, actor isolation, concurrent counters");
+}

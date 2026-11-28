@@ -1,0 +1,97 @@
+{
+  "board": "Redmi K80 / zorn / SM8650, iOS 26.6.2 23G90, 16 KiB arm64e",
+  "source": {
+    "vidc_commit": "38d50357db2728300a61b6f757f2d3a09651c155",
+    "micode": "d9e81e6bcc4ac43c247dcbd382d1d8ff1e5f22d9",
+    "recovery_fdt": {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/live-tree/recovery.dtb",
+      "sha256": "98a54d307507fa9e18705946238b129c31b81b8bee4344c60a310c58a192a77a"
+    },
+    "vidc_sources": {
+      "path": "UniXNU-zorn/native/ios26-video/IRIS33-POWER-SOURCES.json",
+      "sha256": "98c07df1948eca41104e1b07e1b531ec47cc1797ae0d3059fbf03bcf31e6d327"
+    }
+  },
+  "hardware_power": [
+    [
+      "gdsc_on",
+      "vcodec"
+    ],
+    [
+      "clk_enable",
+      "video_cc_mvs0_clk"
+    ],
+    [
+      "gdsc_off",
+      "vcodec"
+    ]
+  ],
+  "clock": [
+    "video_cc_mvs0_clk",
+    2
+  ],
+  "owner": "powerIrisHardware26 holds the startup gate across the controller and child transitions. A caller may also supply the existing controller lease. Software-owned vcodec GDSC is bounded by the XO lease; after power acknowledgement the MVS0 clock takes a separate shared-core reference and reads the gate.",
+  "rollback": "Before firmware starts, drop the hardware gate, then the child domain under XO. On a confirmed failed clock acquisition, unwind the controller and bandwidth only if this call acquired them. Unknown state retains dependencies. A busy XO during normal unwind can resume without dropping a clock twice.",
+  "checks": [
+    {
+      "path": "out/zorn/iris-hfi-20261126/iris33-hardware-power-23g90-integrated/build/clocks/probe-host/owner-run.log",
+      "sha256": "6754bf0d7a5fbc33f86673f7dff85b328a30aca5262f9cf400fc9bf64833c2c3"
+    },
+    {
+      "path": "out/zorn/iris-hfi-20261126/iris33-hardware-power-23g90-integrated/build/clocks/branch-objects-host/controller-run.log",
+      "sha256": "19135373a315708811e344fee17793c884fb82a05b34ff06729fa6b86a85bdb2"
+    },
+    {
+      "path": "out/zorn/iris-hfi-20261126/iris33-hardware-power-23g90-integrated/build/clocks/icc-host/run.log",
+      "sha256": "b4f2aeef137c2521ce8117b9e464d61cdc844575656939e2eb765d01ae26c91b"
+    },
+    {
+      "path": "out/zorn/iris-hfi-20261126/iris33-hardware-power-23g90-integrated/build/clocks/probe-host/result.json",
+      "sha256": "32aeb807331d4a5a56be225de68df5288677d0fbdb3f499368e107faa4410d88"
+    },
+    {
+      "path": "out/zorn/iris-hfi-20261126/iris33-hardware-power-23g90-integrated/build/clocks/branch-objects-host/result.json",
+      "sha256": "febd05147169c6e16de4ac448588e86b320264325008f1d0d924e1fd66689e9e"
+    }
+  ],
+  "build": [
+    {
+      "path": "out/zorn/iris-hfi-20261126/iris33-hardware-power-23g90-integrated/command.json",
+      "sha256": "aae343544353107a904e0f33ccca9a2131d59ded51e5d5555047024212a0220c"
+    },
+    {
+      "path": "out/zorn/iris-hfi-20261126/iris33-hardware-power-23g90-integrated/build/result.json",
+      "sha256": "b5d56b64983d39fd67257434ef64572c2d3c67559d028765b58f770e24c481be"
+    },
+    {
+      "path": "out/zorn/iris-hfi-20261126/iris33-hardware-power-23g90-integrated/build/kernel-link-command.json",
+      "sha256": "720f56c8966f28e26010256c8f2ee57104c9300568d9fe997e26c4973657d7e6"
+    },
+    {
+      "path": "out/zorn/iris-hfi-20261126/iris33-hardware-power-23g90-integrated/build/clocks/1374-ZornGen7DarwinBoardOwner.cpo",
+      "sha256": "9236dafc8c791cdfead4215e191b790a46c1a19a87ef1a72a0feb141689de218"
+    },
+    {
+      "path": "out/zorn/iris-hfi-20261126/iris33-hardware-power-23g90-integrated/build/clocks/1333-1333-ZornGen7NativeClockRoot.cpo",
+      "sha256": "2c363707fb78cc2a1224741d55dd2e7487ac4fefa9114e4b89c593aa8be4cb19"
+    },
+    {
+      "path": "out/zorn/iris-hfi-20261126/iris33-hardware-power-23g90-integrated/build/IrisGdsc26.o",
+      "sha256": "6c5b3317ee902895a877a6f4ca8e0ba7bbd7b77a8803f84c80aa28193e138d8f"
+    },
+    {
+      "path": "out/zorn/iris-hfi-20261126/iris33-hardware-power-23g90-integrated/build/kernel-link-only.macho",
+      "sha256": "44e92e561ee8fa3a65f6c9b7bd1af8b65caee1c82fb318fb2d035f22e1324bd7"
+    },
+    {
+      "path": "out/zorn/iris-hfi-20261126/iris33-hardware-power-23g90-integrated/build/kernel-undefined.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "out/zorn/iris-hfi-20261126/iris33-hardware-power-23g90-integrated/build/kernel-link.log",
+      "sha256": "74fb40e052dd7e4b349b43f1e0d9b0560244edfa4848d2a6812e0b2053b6442c"
+    }
+  ],
+  "hardware_verified": false,
+  "limits": "Offline full native kernel link and host fault injection. No VPU boot call, firmware execution, decoded HEIC, wallpaper or on-device GPU regression result."
+}

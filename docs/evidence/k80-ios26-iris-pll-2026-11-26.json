@@ -1,0 +1,117 @@
+{
+  "schema": 1,
+  "date": "2026-11-26",
+  "scope": "Reuse native LUCID_OLE PLL backend for VIDEOCC; no video CCF provider or startup yet",
+  "result": "Old/new GPU and video host traces agree; native configuration boundaries and16KiB arm64e full link pass. Video rate ownership, firmware startup and HEIC remain unqualified.",
+  "previous": "docs/evidence/k80-ios26-iris-supplies-2026-11-26.json",
+  "source_manifest": {
+    "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/native/ios26-video/CLOCK-SOURCES.json",
+    "sha256": "5305eaad9d2a76fa0b0ab73b871286385d6ae06cc20ced630b17b0be4c38ba8c",
+    "bytes": 4906
+  },
+  "implementation": {
+    "common": "native/clock/LucidOleConfigure.h",
+    "configuration": "native/ios26-video/IrisPllConfiguration26.cpp",
+    "board": "native/video/board/ZornVideoPllConfiguration.h",
+    "projection": "scripts/iris_clock_sources.py",
+    "integration": "scripts/iris_clock_integration.py",
+    "reused_operations": [
+      "native PLL configuration,prepare,enable,rate,normal disable"
+    ],
+    "source_identity": "Appended VIDEOCC PLL0/PLL1 enum members; prior GPU/GCC ordinals and mappings unchanged.",
+    "power_contract": "Real borrowed uncached VIDEOCC map and held gate; actual power/interface clocks are caller obligations. No synthetic VDD or fixed success in the native adapter.",
+    "lifetime": "No copying/moving of self-referencing bus owner; refused context/map has no hardware attempt, admitted configure is one-shot. No map/resource release is performed here.",
+    "caller_connected": false
+  },
+  "validation": {
+    "base_result": {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/pll-r2/result.json",
+      "sha256": "23a8f81fc64168add349032ae11a968e487bf0a140be0ed5ac1ffe8855bca8d7",
+      "bytes": 12892972
+    },
+    "final_result": {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/pll-r3/result.json",
+      "sha256": "9bc9d189ebf6ffc7793da966f11945964e7ba3f016964b38ce79d7f9b86821e4",
+      "bytes": 64943
+    },
+    "base_source_archive": {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/pll-r2/source-inputs/receipt.json",
+      "sha256": "f34efdf0d01dcfb5b9567cb308642f7470d2d0540349e99874a1e298ba2583cb",
+      "bytes": 1516316
+    },
+    "final_source_archive": {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/pll-r3/source-inputs/receipt.json",
+      "sha256": "ea876599bd32ff6b35d4924938e3995b4648f48c5d4ef2a7cfe71731a94cded7",
+      "bytes": 11829
+    },
+    "full_kernel": {
+      "kernel": {
+        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/pll-r3/kernel-link-only.macho",
+        "sha256": "50765ed016e0edd8c108c3ab06dc353e51e065ce8bbe0ae5354dc99eae174ebd",
+        "bytes": 60205400
+      },
+      "recipe": {
+        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/pll-r3/kernel-link-command.json",
+        "sha256": "792a40706413f87fc644510fef91d346f5dbd0e243b2a8c082f354dec7540ddf",
+        "bytes": 439296
+      },
+      "undefined_symbols": 0,
+      "startup_connected": false,
+      "boot_package_created": false
+    },
+    "affected_header_users_rebuilt": 68,
+    "final_recompiled_object": {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/pll-r3/clocks/IrisPllConfiguration26.o",
+      "sha256": "37d7afd5057cbbbf0bb222a3bd459565043ffcca017ce5d68fd3e32516f4b905",
+      "bytes": 111760
+    },
+    "host_receipt": {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/pll-r3/clocks/pll-host.json",
+      "sha256": "dc2581f1f5243a3910e7b6bbd2cdbc7b11f2433d7066979c214a8bb332f0ce87",
+      "bytes": 9991
+    },
+    "configuration_receipt": {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/pll-r3/clocks/configuration-host.json",
+      "sha256": "db7814d442c973331681d6efb56fa6de258fed85d055ccec6b5e515c7a2f753e",
+      "bytes": 1869
+    },
+    "coverage": [
+      "514 native operation cases compare original GPU,modified GPU and video result/complete MMIO/barrier/delay/VDD traces under ASan/UBSan.",
+      "K80 PLL0/PLL1 configuration fields compared directly with fixed MiCode source declarations.",
+      "16 production-adapter boundary cases include both PLLs,invalid mapping/cache/context/gate,index,out-of-range addresses,repeated call and positive source1 return.",
+      "Copy/move rejection assertions failed before the fix and pass after it; internal bus cannot retain another instance as owner.",
+      "Shared-header consumers audited/recompiled in pll-r2. Final only-header user rebuilt in pll-r3; every reused full-link input hash checked before relink.",
+      "Queue,Gen2,opaque firmware staging,metadata,CPU window,PAS,GDSC and supply regressions passed in pll-r2; these inputs are unchanged in pll-r3."
+    ],
+    "before_fix": {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/pll-config-before/configuration-host/build.log",
+      "sha256": "2af38b8ba3cf0d9c8c3204ad323903c5666952fd83fa4e631c92943e8c441c1f",
+      "bytes": 870
+    },
+    "limits": [
+      "MMIO,VDD and IOKit host fixtures do not prove hardware PLL rate,voltage,power or clock availability.",
+      "Host PLL matrix covers GPU0/GPU1 and new video identities,not the GCC AO/VOTE_RUN branches.",
+      "Native CCF set-rate still selects only GPU PLL identities; video dispatch/registration,real parent/rate votes,RCGs/dividers/branches and startup caller remain unconnected.",
+      "No kernel boot,phone access,PAS authentication,HFI completion,HEVC decode or HEIC/wallpaper acceptance."
+    ],
+    "link_warnings": "Exactly the previous segment_order and __DATA,__bss sectalign warnings; zero undefined symbols is not a hardware/layout qualification.",
+    "earlier_build_failure": {
+      "archive": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/pll-r1",
+      "reason": "Repeated -MF arguments caused first changed clock consumer dependency file to use archived last -MF. Rewrote every -MF for fresh outputs; restored original dependency only after exact pre-build hash match. Old object/kernel unchanged.",
+      "restoration": {
+        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/pll-r1/dependency-restore.json",
+        "sha256": "2cdc26af6e89307fa8ffbdb4dca2a64f554623e4ed01d0190f409aff00083a90",
+        "bytes": 386
+      }
+    }
+  },
+  "risks": [
+    "Shared PLL helper is compiled into GPU callers; host equality has not been requalified on device. Preserve the tested existing boot baseline.",
+    "Future VIDEOCC owner must satisfy actual parent power/clock ordering and lifetime before calling the backend; do not select GPU identities as video clock inputs."
+  ],
+  "next_action": "Extend real CCF video registration/dispatch and parent/rate-vote ownership,then connect VIDEOCC/GDSC/PAS and bounded HFI startup.",
+  "phone_access": false,
+  "boot_package_created": false,
+  "disassembly_or_reverse_engineering": false,
+  "commit_created": false
+}

@@ -1,0 +1,144 @@
+--- a/ZornFt3683AppsSmmuLink26.inc
++++ b/ZornFt3683AppsSmmuLink26.inc
+@@ -10,19 +10,20 @@
+     return displayAperture338.snapshot(inherited) == ZornDisplaySmmu336::Observed && inherited;
+ }
+ 
+-extern "C" void zorn26_touch_apps_smmu_roundtrip363(uint32_t (&out)[7])
++extern "C" void zorn26_touch_apps_smmu_roundtrip370(uint32_t (&out)[7],
++                                                    bool (*quiescent)(void *), void *cookie)
+ {
+     namespace Route = ZornFt3683AppsSmmu;
+     // status, attach, detach, bank pair, interrupt that latched a fault
+     out[0] = 1;
+     out[1] = out[2] = UINT32_MAX;
+     out[3] = out[4] = out[6] = 0;
+-    // Detail only. All preparation and active writes still use the v363 gates.
+     enum Gate : uint32_t {
+-        Thread = 1, Aperture, LockMissing, LockBusy, Host, Mapping, Geometry, UfsBank, Attach
++        Thread = 1, Aperture, LockMissing, LockBusy, Host, Mapping, Geometry, UfsBank, Attach, Quiescence
+     };
+     out[5] = Thread;
+-    if (!preemption_enabled() || ml_at_interrupt_context() || !ml_get_interrupts_enabled()) return;
++    if (!quiescent || !cookie || !preemption_enabled() || ml_at_interrupt_context() ||
++        !ml_get_interrupts_enabled()) return;
+     uintptr_t inherited = 0;
+     out[5] = Aperture;
+     if (displayAperture338.snapshot(inherited) != ZornDisplaySmmu336::Observed || !inherited) return;
+@@ -30,11 +31,20 @@
+     out[5] = LockMissing;
+     if (!lock) return;
+     out[5] = LockBusy;
+-    if (!IOLockTryLock(lock)) return;
++    // Root I/O can already hold the transport lock when touch starts.
++    // Sleep only while unlocked and never repeat an attach.
++    uint64_t deadline = 0;
++    clock_interval_to_deadline(250, kMillisecondScale, &deadline);
++    bool held = false;
++    while (mach_absolute_time() < deadline && !(held = IOLockTryLock(lock)))
++        IOSleep(2);
++    if (!held) return;
++    // An acquire at the deadline still owns the lock. Track it explicitly.
+     struct Release {
+         IOLock *lock;
+         ~Release() { IOLockUnlock(lock); }
+     } locked{lock};
++    if (mach_absolute_time() >= deadline) return;
+     out[5] = Host;
+     if (!gHost.ready || gHost.poisoned || gHost.smmu != inherited || gHost.cb <= inherited) return;
+ 
+@@ -57,6 +67,9 @@
+     out[5] = UfsBank;
+     if (ufsBank >= (geometry & 255u)) return;
+ 
++    out[5] = Quiescence;
++    if (!quiescent(cookie)) return;
++
+     out[5] = Attach;
+     out[1] = touchSmmuOwner363.attachQuiesced(full, unsigned(ufsBank), cacheCivac);
+     const auto &plan = touchSmmuOwner363.plan();
+--- a/touch-source313/ZornTouchBoard26.cpp
++++ b/touch-source313/ZornTouchBoard26.cpp
+@@ -29,7 +29,7 @@
+ }
+ 
+ extern "C" bool zorn26_touch_apps_smmu_ready363();
+-extern "C" void zorn26_touch_apps_smmu_roundtrip363(uint32_t (&)[7]);
++extern "C" void zorn26_touch_apps_smmu_roundtrip370(uint32_t (&)[7], bool (*)(void *), void *);
+ extern "C" void zorn26_touch_smmu_report363(uint32_t *out)
+ {
+     const bool ready = __atomic_load_n(&smmuRoundTripReady363, __ATOMIC_ACQUIRE);
+@@ -172,22 +172,39 @@
+     s.bus.cooperateEvery = pacing.cooperateBytes;
+     struct StaticGpiPort {
+         Storage::Reader &reader;
++        uint32_t (&config)[3];
+         bool read(uint32_t address, uint32_t &value)
+         {
+             for (unsigned i = 0; i < 3; ++i) {
+                 if (address != Gpi::ContextRegisters[i]) continue;
+                 if (!reader.readMapped(address, value)) return false;
+-                staticGpii[i] = value;
++                config[i] = value;
+                 return true;
+             }
+             return false;
+         }
+-    } gpiPort{s.reader};
++    } gpiPort{s.reader, staticGpii};
+     const bool engineReadable = geniInventory[Geni::Status] >= Geni::BusyOrDmaMode;
+     const bool staticIdle = engineReadable && Gpi::staticGpiiUnallocated(gpiPort);
+     __atomic_store_n(&staticGpiiReady, 1u, __ATOMIC_RELEASE);
++    bool lostQuiescence = false;
+     if (staticIdle && ZornTouchIdBus::engineQuiescent(capture) && s.bus.idleGpi()) {
+-        zorn26_touch_apps_smmu_roundtrip363(smmuRoundTrip363);
++        struct Admission { Storage &storage; IOLock *gate; bool &lost; };
++        Admission admission{s, gate_, lostQuiescence};
++        zorn26_touch_apps_smmu_roundtrip370(smmuRoundTrip363, [](void *cookie) {
++            auto &ctx = *static_cast<Admission *>(cookie);
++            IOLockLock(ctx.gate);
++            const bool stopped = ctx.storage.stopRequested;
++            IOLockUnlock(ctx.gate);
++            ZornTouch::Snapshot current;
++            uint32_t config[3]{};
++            StaticGpiPort fresh{ctx.storage.reader, config};
++            const bool ready = !stopped && !ZornTouch::capture(ctx.storage.reader, current) &&
++                ZornTouchIdBus::engineQuiescent(current) && Gpi::staticGpiiUnallocated(fresh) &&
++                ctx.storage.bus.idleGpi();
++            ctx.lost = !ready;
++            return ready;
++        }, &admission);
+         __atomic_store_n(&smmuRoundTripReady363, 1u, __ATOMIC_RELEASE);
+     }
+     IOLockLock(gate_);
+@@ -195,8 +212,12 @@
+     IOLockUnlock(gate_);
+     // A retained translation or IRQ can still have a live owner. Leave the
+     // GPIO and GPI masters untouched until the watchdog returns to Recovery.
+-    const unsigned prepared = staticIdle && smmuRoundTrip363[0] != 3 && !stopAfterSmmu
+-        ? s.bus.prepare(capture,s.reader.gpioMaps) : 11;
++    ZornTouch::Snapshot gpioCapture;
++    uint32_t gpioConfig[3]{};
++    StaticGpiPort gpioPort{s.reader, gpioConfig};
++    const unsigned prepared = staticIdle && smmuRoundTrip363[0] != 3 && !stopAfterSmmu &&
++        !lostQuiescence && !ZornTouch::capture(s.reader, gpioCapture) && Gpi::staticGpiiUnallocated(gpioPort)
++        ? s.bus.prepare(gpioCapture, s.reader.gpioMaps) : 11;
+     IOLockLock(gate_);
+     s.status.preparationRaw = prepared; s.status.preparationReturned = true;
+     s.status.phase = prepared ? Phase::BusRefused : Phase::Identifying;
+--- a/ZornManualWire313.h
++++ b/ZornManualWire313.h
+@@ -47,11 +47,11 @@
+ {
+     if (!out || cap < Bytes) return 0;
+     auto *p = reinterpret_cast<uint8_t *>(out);
+-    memcpy(p, "K80FT367", 8);
++    memcpy(p, "K80FT370", 8);
+     memcpy(p + 8, tag, 16);
+     for (unsigned i = 0; i < Words; ++i) zorn_panic_le236(p, 24 + 4 * i, values[i]);
+     zorn_panic_le236(p, Bytes - 8, zorn_panic_crc236(p, Bytes - 8));
+-    zorn_panic_le236(p, Bytes - 4, 367);
++    zorn_panic_le236(p, Bytes - 4, 370);
+     return Bytes;
+ }
+ }

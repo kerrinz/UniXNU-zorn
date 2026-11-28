@@ -1,0 +1,397 @@
+--- a/var_store.c
++++ b/var_store.c
+@@ -1,65 +1,16 @@
+ /*
+- * The data volume of iOS between two boots: /private/var packed into the phone's flash and
+- * unpacked out of it again.
+- *
+- * /private/var is a memory filesystem (bsd/miscfs/ramfs), mounted empty by init at every boot and
+- * given the directories of the template iOS ships with (ios165/mkvarskel.py), so nothing iOS keeps
+- * there outlives the boot that wrote it: no home screen layout, no application data, no baked
+- * wallpaper. The kernel's APFS driver reads and does not write, and writing APFS is not the point
+- * here -- what is needed is that the bytes come back. So the tree is packed into a plain archive
+- * and the archive is written into the one place on the phone's flash this port owns and nothing of
+- * it uses: the partition darwin, past the iOS volume and both cryptexes. The kernel takes those
+- * writes on /dev/rufs_darwin alone and refuses anything else (bsd/dev/redwood_ufs.c, ufs_write=1).
+- *
+- *   var_store save          pack /private/var into the store
+- *   var_store load          unpack the newest good store into /private/var (init, at boot)
+- *   var_store watch [SECS]  stay and save by itself: when the kernel says the run is ending, and
+- *                           every SECS seconds besides (a launchd job of ours does this)
+- *   var_store show          what the store holds, both slots
+- *   var_store erase         forget both slots (the next boot starts empty again)
+- *   var_store stamp PATH    write a line into PATH saying when: a marker for a run
+- *   var_store bootok        tell the loader's boot guard that this generation came up
+- *
+- * Nobody has to remember to save. `watch` registers with the kernel (kern.redwood.var_save), and
+- * on the orderly way back to the loader -- the run's time up, or "xl stop" -- the kernel asks it
+- * for the volume and waits, bounded, before it goes (bsd/dev/redwood_ufs.c,
+- * redwood_var_save_on_return). A save every SECS seconds is there as well but is not the default:
+- * one costs seconds of the run and a hundred-odd megabytes of flash, and while it runs the
+- * storage is read through the loader rather than through this kernel's own driver.
+- *
+- * One saver at a time: a write to the store is refused unless the writer holds the claim
+- * (kern.redwood.var_busy), so two of them cannot interleave into one slot. Even if they did, the
+- * slot being written is never the one holding the newest good archive, and a header is written
+- * last and over a zeroed one -- so the worst an interrupted or doubled save can do is lose itself.
+- *
+- * Two slots, written in turn: the one not holding the newest good archive is the one written, its
+- * header first zeroed, the archive next, the header last. So a save that does not finish -- the
+- * phone reset in the middle of it -- loses nothing: the other slot still holds the archive from
+- * before, and `load` takes the newest slot whose header and contents both check out.
+- *
+- * `load` reads the archive twice: once to see that its checksum is the one in the header, and only
+- * then to make files. A store that was torn or is half a different archive therefore leaves
+- * /private/var as init made it rather than half filled.
+- *
+- * The boot guard (xnuloader/flashboot.c in hakios-xnu-kernel): the loader counts every start of a boot
+- * bundle in a block of darwin's boot area and gives up on a generation that was started three times
+- * without coming up. `bootok` is the "came up": the watcher says it once the run has lasted
+- * BOOTOK_AFTER seconds, so a kernel or a userland that dies early is rolled back by itself.
+- *
+- * What is left out: sockets and devices, which the daemons of a new boot make for themselves, and
+- * the directories in SKIP below, which hold what only this boot can mean (its runtime sockets, its
+- * swap, its logs) or what is grafted from a read-only image at every boot anyway.
++ * K80 adaptation of Hakios var_store at f1ae906fcc43ba8f763663257724ba938fb820ab.
++ * The board device exposes two 2 GiB slots beginning at its byte zero.
++ * A validated generation stays untouched until another archive is complete.
+  */
+ #include "mini.h"
+ 
+ #define BLOCK           4096
+ #define BUFFER          (4u << 20)              /* the loader's own buffer: one request a write */
+-#define STORE_AT        8589934592LL            /* darwin's block 2097152: past the cryptexes, with room to spare */
++#define STORE_AT        0LL                     /* first byte of the K80 store device */
+ #define SLOT_BYTES      0x80000000LL            /* 2 GiB a slot, two slots */
+ #define SLOTS           2
+-#define DEVICE          "/dev/rufs_darwin"
+-#define STATE_AT        8566865920LL            /* darwin's block 2091520: the boot state (common/flash/bundlefmt.py) */
+-#define BOOTOK_AFTER    60                      /* seconds of a run that make it a good start */
++static char device_path[16];
+ #define ROOT            "/private/var"
+ #define MAX_PATH        1024
+ #define MAX_DEPTH       32
+@@ -176,7 +127,7 @@
+ static int
+ claim(void)
+ {
+-	if (sysctl_set_int("kern.redwood.var_busy", 1) != 0) {
++	if (sysctl_set_int("kern.zorn_var_busy", 1) != 0) {
+ 		printf("var_store: the store is claimed by another saver (%s)\n", strerror(errno));
+ 		return 0;
+ 	}
+@@ -186,7 +137,7 @@
+ static void
+ release(void)
+ {
+-	(void)sysctl_set_int("kern.redwood.var_busy", 0);
++	(void)sysctl_set_int("kern.zorn_var_busy", 0);
+ }
+ 
+ /* ---- checksum (the same one the loader reads a write back with) ---- */
+@@ -823,6 +774,39 @@
+ 	return ok;
+ }
+ 
++static int pass(const struct head *h, int make);
++
++static int
++newest_complete(struct head *head)
++{
++    int best = newest(head);
++    if (best < 0 || pass(head, 0)) {
++        return best;
++    }
++    int other = 1 - best;
++    if (read_head(other, head) && pass(head, 0)) {
++        return other;
++    }
++    return -1;
++}
++
++static int
++blank_store(void)
++{
++    uint8_t header[BLOCK];
++    for (int slot = 0; slot < SLOTS; ++slot) {
++        if (!device_read(slot_at(slot), header, sizeof(header))) {
++            return 0;
++        }
++        for (size_t i = 0; i < sizeof(header); ++i) {
++            if (header[i]) {
++                return 0;
++            }
++        }
++    }
++    return 1;
++}
++
+ static int
+ save(void)
+ {
+@@ -831,7 +815,11 @@
+ 	static uint8_t block[BLOCK];
+ 
+ 	memset(&old, 0, sizeof(old));
+-	best = newest(&old);
++	best = newest_complete(&old);
++	if ((best < 0 && !blank_store()) || (best >= 0 && old.generation == ~(uint64_t)0)) {
++		printf("var_store: no safe target slot\n");
++		return 0;
++	}
+ 	slot = best < 0 ? 0 : (best + 1) % SLOTS;
+ 	printf("var_store: saving into slot %d (slot %d holds generation %llu)\n", slot, best,
+ 	    best < 0 ? 0ULL : (unsigned long long)old.generation);
+@@ -1162,34 +1150,17 @@
+ 	int best;
+ 
+ 	memset(&h, 0, sizeof(h));
+-	best = newest(&h);
++	best = newest_complete(&h);
+ 	if (best < 0) {
+-		printf("var_store: no store yet: /private/var stays as init made it\n");
++		if (!blank_store()) {
++			printf("var_store: no complete generation in a nonempty store\n");
++			return 0;
++		}
++		printf("var_store: store is blank\n");
+ 		return 1;
+ 	}
+-	printf("var_store: slot %d: generation %llu of %llu seconds, %llu entries, %llu bytes\n", best,
+-	    (unsigned long long)h.generation, (unsigned long long)h.seconds,
+-	    (unsigned long long)h.entries, (unsigned long long)h.bytes);
+-	/* read once to prove the checksum, and only then make anything */
+-	if (!pass(&h, 0)) {
+-		struct head other;
+-		int left = -1;
+-
+-		/* the newest is torn: the one before it, which a save never touches, may still be whole */
+-		for (int slot = 0; slot < SLOTS; slot++) {
+-			if (slot != best && read_head(slot, &other) && pass(&other, 0)) {
+-				left = slot;
+-				break;
+-			}
+-		}
+-		if (left < 0) {
+-			printf("var_store: nothing good in the store: /private/var stays as init made it\n");
+-			return 1;
+-		}
+-		h = other;
+-		printf("var_store: slot %d is good after all: generation %llu\n", left,
+-		    (unsigned long long)h.generation);
+-	}
++	printf("var_store: restoring slot %d generation %llu\n", best,
++	    (unsigned long long)h.generation);
+ 	if (!pass(&h, 1)) {
+ 		printf("var_store: the archive read differently the second time: what was made stays\n");
+ 		return 0;
+@@ -1225,21 +1196,6 @@
+ 	}
+ }
+ 
+-static int
+-erase(void)
+-{
+-	static uint8_t block[BLOCK];
+-
+-	memset(block, 0, sizeof(block));
+-	for (int slot = 0; slot < SLOTS; slot++) {
+-		if (!device_write(slot_at(slot), block, BLOCK)) {
+-			return 0;
+-		}
+-	}
+-	printf("var_store: both slots forgotten\n");
+-	return 1;
+-}
+-
+ /*
+  * Stay and save by itself. The kernel is told there is a saver, and then this waits: for the
+  * kernel to ask (the run is ending, and it waits for the answer before it goes), and, if seconds
+@@ -1257,9 +1213,9 @@
+ 	 * device is closed (bsd/dev/redwood_ufs.c, ufs_cclose). A watcher that kept the device open
+ 	 * would leave iOS reading the flash through the loader for the rest of the run.
+ 	 */
+-	fd = open(DEVICE, O_RDWR, 0);
++	fd = open(device_path, O_RDWR, 0);
+ 	if (fd < 0) {
+-		printf("var_store: %s: %s\n", DEVICE, strerror(errno));
++		printf("var_store: %s: %s\n", device_path, strerror(errno));
+ 		return 0;
+ 	}
+ 	ok = claim() && save();
+@@ -1269,86 +1225,21 @@
+ 	return ok;
+ }
+ 
+-/* The boot state's block, as the loader keeps it (the layout: common/flash/bundlefmt.py). */
+-struct boot_state {
+-	char magic[8];
+-	uint64_t trying, tries_flags;    /* tries_flags: u32 tries, u32 flags */
+-	uint64_t good, boots, bad, sum;
+-};
+-
+-static uint64_t
+-fnv64(const void *data, uint64_t n)
+-{
+-	const uint8_t *p = data;
+-	uint64_t h = 0xcbf29ce484222325ULL;
+-
+-	for (uint64_t i = 0; i < n; i++) {
+-		h ^= p[i];
+-		h *= 0x100000001b3ULL;
+-	}
+-	return h;
+-}
+-
+-/* This start came up: the generation the loader is trying is a good one. */
+-static int
+-bootok(void)
+-{
+-	static uint8_t block[BLOCK] __attribute__((aligned(BLOCK)));
+-	struct boot_state st;
+-	int ok;
+-
+-	fd = open(DEVICE, O_RDWR, 0);
++static int
++watch(int seconds)
++{
++	uint64_t last = 0;
++	int asked = 0;
++
++	fd = open(device_path, O_RDWR, 0);
+ 	if (fd < 0) {
+-		printf("var_store: bootok: %s: %s\n", DEVICE, strerror(errno));
+-		return 0;
+-	}
+-	ok = device_read(STATE_AT, block, BLOCK);
+-	memcpy(&st, block, sizeof(st));
+-	if (!ok || memcmp(st.magic, "HKSTATE1", 8) != 0 || fnv64(&st, 48) != st.sum) {
+-		printf("var_store: bootok: no boot state (not started from darwin): nothing to say\n");
+-		close(fd);
+-		fd = -1;
+-		return 1;
+-	}
+-	if (st.good == st.trying && (uint32_t)st.tries_flags == 0) {
+-		printf("var_store: bootok: generation %llu is already known good\n", (unsigned long long)st.good);
+-		close(fd);
+-		fd = -1;
+-		return 1;
+-	}
+-	st.good = st.trying;
+-	st.tries_flags &= ~0xffffffffULL;        /* tries = 0, the flags kept */
+-	if (st.bad == st.trying) {
+-		st.bad = 0;
+-	}
+-	st.sum = fnv64(&st, 48);
+-	memcpy(block, &st, sizeof(st));
+-	ok = claim() && device_write(STATE_AT, block, BLOCK);
+-	release();
++		printf("var_store: %s cannot be written (%s): nothing would be saved\n", device_path,
++		    strerror(errno));
++		return 0;
++	}
+ 	close(fd);
+ 	fd = -1;
+-	if (ok) {
+-		printf("var_store: bootok: generation %llu came up (start %llu)\n", (unsigned long long)st.good,
+-		    (unsigned long long)st.boots);
+-	}
+-	return ok;
+-}
+-
+-static int
+-watch(int seconds)
+-{
+-	uint64_t last = 0;
+-	int asked = 0;
+-
+-	fd = open(DEVICE, O_RDWR, 0);
+-	if (fd < 0) {
+-		printf("var_store: %s cannot be written (%s): nothing would be saved\n", DEVICE,
+-		    strerror(errno));
+-		return 0;
+-	}
+-	close(fd);
+-	fd = -1;
+-	if (sysctl_set_int("kern.redwood.var_save", VAR_SAVE_IDLE) != 0) {
++	if (sysctl_set_int("kern.zorn_var_save", VAR_SAVE_IDLE) != 0) {
+ 		printf("var_store: this kernel does not keep the data volume (%s)\n", strerror(errno));
+ 		return 0;
+ 	}
+@@ -1360,17 +1251,13 @@
+ 		gettimeofday(&tv, NULL);
+ 		last = (uint64_t)tv.tv_sec;
+ 	}
+-	for (uint64_t started = last, said_ok = 0;;) {
++	for (;;) {
+ 		struct timeval tv = { 0, 0 };
+ 		int state = VAR_SAVE_NONE;
+ 
+ 		gettimeofday(&tv, NULL);
+-		if (!said_ok && (uint64_t)tv.tv_sec - started >= BOOTOK_AFTER) {
+-			said_ok = 1;
+-			(void)bootok();
+-		}
+-
+-		if (sysctl_int("kern.redwood.var_save", &state) == 0 && state == VAR_SAVE_WANTED) {
++
++		if (sysctl_int("kern.zorn_var_save", &state) == 0 && state == VAR_SAVE_WANTED) {
+ 			asked = 1;
+ 		}
+ 		gettimeofday(&tv, NULL);
+@@ -1383,7 +1270,7 @@
+ 			last = (uint64_t)tv.tv_sec;
+ 			if (asked) {
+ 				/* answered either way: the kernel is waiting on this to go back to the loader */
+-				(void)sysctl_set_int("kern.redwood.var_save", VAR_SAVE_DONE);
++				(void)sysctl_set_int("kern.zorn_var_save", VAR_SAVE_DONE);
+ 				return ok;
+ 			}
+ 		}
+@@ -1441,11 +1328,21 @@
+ 
+ 	(void)envp;
+ 	crc_init();
+-	if (strcmp(what, "bootok") == 0) {
+-		return bootok() ? 0 : 1;
+-	}
+ 	if (strcmp(what, "stamp") == 0) {
+ 		return stamp(argc > 2 ? argv[2] : "/private/var/redwood-stamp") ? 0 : 1;
++	}
++	int device = 0;
++	if (sysctl_int("kern.zorn_var_device", &device) || device < 1 || device > 16) {
++		printf("var_store: K80 store device is unavailable\n");
++		return 1;
++	}
++	--device;
++	strcpy(device_path, "/dev/rmd");
++	if (device >= 10) {
++		device_path[8] = '1';
++		device_path[9] = (char)('0' + device - 10);
++	} else {
++		device_path[8] = (char)('0' + device);
+ 	}
+ 	buffer = mmap(NULL, BUFFER, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
+ 	links = mmap(NULL, LINKS * sizeof(*links), PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
+@@ -1465,9 +1362,9 @@
+ 		}
+ 		return watch(argc > 2 ? (int)parse_number(argv[2]) : 0) ? 0 : 1;
+ 	}
+-	fd = open(DEVICE, strcmp(what, "load") == 0 || strcmp(what, "show") == 0 ? O_RDONLY : O_RDWR, 0);
++	fd = open(device_path, strcmp(what, "load") == 0 || strcmp(what, "show") == 0 ? O_RDONLY : O_RDWR, 0);
+ 	if (fd < 0) {
+-		printf("var_store: %s: %s (the kernel takes writes with ufs_write=1)\n", DEVICE,
++		printf("var_store: %s: %s (the kernel takes writes with ufs_write=1)\n", device_path,
+ 		    strerror(errno));
+ 		return 1;
+ 	}
+@@ -1476,9 +1373,6 @@
+ 		release();
+ 	} else if (strcmp(what, "load") == 0) {
+ 		ok = load();
+-	} else if (strcmp(what, "erase") == 0) {
+-		ok = claim() && erase();        /* a write like any other: the claim first */
+-		release();
+ 	} else {
+ 		show();
+ 		ok = 1;

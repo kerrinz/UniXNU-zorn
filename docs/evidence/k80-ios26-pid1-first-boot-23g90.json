@@ -1,0 +1,81 @@
+{
+  "target": "Redmi K80 zorn / iOS 26.6.2 (23G90) / arm64e / 16 KiB",
+  "boot_tag": "0a9247c55b54444b92693140d9772280",
+  "data": "fresh HFSX",
+  "kernel_sha256": "f1a319d580329203eefdeb25b336b7fbde2617af8d335ed6fd9c1399aa317832",
+  "boot_sha256": "0c2aeded73da0cd58458341a866f2f48f519dd4ac0b88cb852ab31f54a9d7d5c",
+  "first_boot_fix": {
+    "prior_behavior": "An interrupted first write could leave a partial final marker. Reproduced with a 5-byte marker in a local HFSX volume.",
+    "change": "Synchronize the private pending marker, publish with exclusive rename, and synchronize its parent. A matching partial pending file can be completed on restart.",
+    "host_tests": [
+      "Five process-interruption checkpoints",
+      "Mounted HFSX partial-marker recovery across detach and reattach with preference preserved",
+      "HFSX and APFS PID1 compilation and signature checks"
+    ]
+  },
+  "trial": {
+    "boot_attempts": 1,
+    "adb_server_port": 5037,
+    "root_mount_proven": true,
+    "PID1_image_activation_proven": true,
+    "desktop_proven": false,
+    "recovery_observed_seconds": 335.22916816704674
+  },
+  "observations": {
+    "recovery": "TWRP",
+    "cdc_staging": "K80 NSTG26 19 2/5961/1122/0/0",
+    "staged_bundles": 50,
+    "staged_examples": [
+      "Calculator.app",
+      "Weather.app"
+    ],
+    "setup_preferences": {
+      "ForceNoBuddy": true,
+      "SetupDone": true,
+      "SetupFinishedAllSteps": true
+    },
+    "marker": {
+      "marker_sha256": "28da6abb741edf521030ec5ad84bb641963d0e84c8a262efa10a5616b5a3e6fa",
+      "marker_size": 18,
+      "overlay_pages": 293665,
+      "image_sha256": "191c2df935b7a9ed3b10e27359bc7a29706f05eaab77db34938c02d1e7081d2b"
+    },
+    "pending_marker_present": false,
+    "preference": {
+      "path": "mobile/Library/Preferences/com.apple.springboard.plist",
+      "present": true,
+      "bytes": 369,
+      "sha256": "f9a7f67146bcc33b263dd21e0ab6d5f5633f01b40cadbebdf36436030765b208"
+    },
+    "diagnostics_files": {
+      "db/diagnostics/.migrated": 0,
+      "db/diagnostics/timesync/.migrated": 0
+    },
+    "native_log_show": {
+      "exit": 65,
+      "stderr": "log: Could not open log store directory: The log archive is corrupt or incomplete and cannot be read\n"
+    },
+    "late_camera": "Boot console visible at approximately 254 seconds.",
+    "limits": "No native registration, app launch, second-boot user session, or Metal result in this trial. Native failure cause undetermined."
+  },
+  "workspace_artifacts": {
+    "out/zorn/ios26-stock-app-scan-inputs-23g90/first-boot-template/candidate-commands.json": "a3efb5c356c4b7b624b7e42403449fd5b536791b2946ee94f197b8e4d3841580",
+    "out/zorn/ios26-stock-app-scan-inputs-23g90/first-boot-template/pid1-commands.json": "8c33bbc54bec3c3c5d4896cc07ed0ec47ac7f01bd986bb1543a49b7fa927e9fc",
+    "out/zorn/ios26-stock-app-scan-inputs-23g90/first-boot-template/preboot.json": "37f9523df5bb6e53bf8164c4fa58cc09a071adb2d4a6b2bd50fcedd3ee7894ef",
+    "out/zorn/ios26-stock-app-scan-inputs-23g90/first-boot-template/prepare.json": "05d26969da97076ff630da391c70afc24a711a42bc6299950c41d34d98c50b6b",
+    "out/zorn/ios26-stock-app-scan-inputs-23g90/first-boot-template/fs-control.json": "4d3dbc2e604e47f0a5134dce90d0eef2e1b80af989a98c553bbf01b1aab3d7eb",
+    "out/zorn/ios26-stock-app-scan-inputs-23g90/first-boot-template/thermal.json": "f9ff878ac41ce1fd156e608a7bd296136568f2c6da417c5822c020e6bb206d24",
+    "out/zorn/ios26-stock-app-scan-inputs-23g90/first-boot-template/root/compose-receipt.json": "168bbe81792c28e8eb476d47c900c77eda6092627c3d8d32a6f87fc2156c61bc",
+    "out/zorn/ios26-stock-app-scan-inputs-23g90/first-boot-template/pages/read-overlay-receipt.json": "66cdd60ff6630d294327dbaa5cbe177e3163eb72e91d9df5ed675d2193e2b28c",
+    "out/zorn/ios26-stock-app-scan-inputs-23g90/first-boot-template/converted-regression.json": "1a4ce0eae384662997e0ff0bc3a2d52dff74ae70cc7e231d76aa15cf4df10374",
+    "out/zorn/ios26-stock-app-scan-inputs-23g90/first-boot-template/kernel/package-review.json": "cc670da69e5b31a8c4147b5e33cfc40c4a8eb74dbeb4581827aef0b3b186a1a8",
+    "out/zorn/ios26-stock-app-scan-inputs-23g90/first-boot-template/kernel/observation-reset/trial/cdc.raw": "6f428fa5ac92b600fd6d12204d803640bbd0f7689dc00e21bdbf6e469ded06f3",
+    "out/zorn/ios26-stock-app-scan-inputs-23g90/first-boot-template/kernel/observation-reset/trial/run.json": "d4782bb78553643652c1d9a3cadee85feea3b0d11c87da6b99fcf3e7dc78f6ea",
+    "out/zorn/ios26-stock-app-scan-inputs-23g90/first-boot-template/kernel/observation-reset/trial/data-reset.result.json": "90d88ecffc7c6ab41753e2b69cb563b8bd984c36c9b4d151c92c66bffac8ffc4",
+    "out/zorn/ios26-stock-app-scan-inputs-23g90/first-boot-template/kernel/observation-reset/trial/camera-fresh-data-late.json": "f5c7c346fe5ea92171fecdd95412d6dbfa2586dd9be2608fdbcdd82b8c98de9a",
+    "out/zorn/ios26-stock-app-scan-inputs-23g90/first-boot-template/kernel/snapshot/snapshot.json": "70b2940d8b3f2177184712e6c93927ee9431321a5231994260025cea339ef632",
+    "out/zorn/ios26-stock-app-scan-inputs-23g90/first-boot-template/kernel/snapshot/template-proof.json": "60e1c43d3c7c3d6c0df5a0a76c99ddbd429a65c09807377a7b1c3dc24521a5f4",
+    "out/zorn/ios26-stock-app-scan-inputs-23g90/first-boot-template/kernel/snapshot/volume-state.json": "b846b57ff907a4b18502b6de7b52369dfc77f455d304c64cb5d3f94fe86480b2",
+    "out/zorn/ios26-stock-app-scan-inputs-23g90/first-boot-template/kernel/snapshot/native-log-files.json": "7c864236ada7cb79fdfb4a3413f1d8d51e3cde365967573d3b386f904f57cb4d"
+  }
+}

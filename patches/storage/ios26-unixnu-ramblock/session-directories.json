@@ -1,0 +1,12 @@
+{
+  "repository": "https://github.com/UniXNU/UniXNU",
+  "revision": "627c932a1573483dd44c29b48a113c3761dd8f55",
+  "path": "scripts/prepare-offline-data.py",
+  "sha256": "a72cff4596d6f4d3030cb92e79670a9303b4d2b719b78e82b0741ab3f4d71ae8",
+  "selected_missing_directories": [
+    "db/dslocal", "db/dslocal/nodes", "db/dslocal/nodes/Default",
+    "db/dslocal/nodes/Default/users", "db/dslocal/nodes/Default/groups",
+    "db/dslocal/nodes/Default/config", "containers", "containers/Data", "containers/Data/Application", "preboot", "Library"
+  ],
+  "adaptation": "Before the original launchd exec, PID 1 creates only missing empty directories on the selected writable K80 Data volume. Validate each parent and object, retain all files and existing metadata, sync created directories and parents, and stop exec on failure. The upstream directory fixture is APFS/QEMU; this does not claim equivalent native persona behavior on HFSX."
+}

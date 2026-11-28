@@ -141,3 +141,11 @@ Owner-confirmed lock screen is now the baseline; heartbeat is active.
 Modes 1/2/3 are register snapshot / panel read / fixed low limit with readback;
 mode 0 remains off. UEFI menu brightness and OS sliders are not implemented.
 See [current brightness evidence](../../docs/progress-2026-10-28-brightness.md).
+
+The iOS26 `--startup-dim10` candidate uses `ZornStartupBrightness26.inc` and the
+same O11 transport before root registration. It lowers measured boot DBV to
+10% (bounded to raw 15–64), without brightening an already lower/off panel.
+Build `c73f8999` measured 307 → 30 → readback 30 and automatically returned to
+TWRP in 337.24 seconds. This is a dark-room startup setting, not a calibrated
+OS slider or optical percentage. The historical default remains 64.
+See [exact iOS26 inputs and readback](../../docs/evidence/k80-ios26-native-boot-output-dim10-2026-11-26.json).

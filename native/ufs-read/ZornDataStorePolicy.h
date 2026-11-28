@@ -35,13 +35,16 @@ static inline bool zornDataGeometry(uint64_t first, uint64_t last, uint64_t imag
         kZornDataFirst > logLba && kZornDataRelativeFirst * 4096 >= imageBytes + 8 * 1024 * 1024 &&
         kZornDataFirst + kZornDataWindowBlocks <= last + 1;
 }
+static inline bool zornDataRangeWithin(uint64_t offset, uint32_t blocks, uint64_t windowBlocks)
+{
+    return blocks && blocks <= 32 && offset < windowBlocks && blocks <= windowBlocks - offset;
+}
 static inline bool zornDataRange(uint64_t offset, uint32_t blocks)
 {
-    return blocks && blocks <= 32 && offset < kZornDataWindowBlocks &&
-        blocks <= kZornDataWindowBlocks - offset;
+    return zornDataRangeWithin(offset, blocks, kZornDataWindowBlocks);
 }
-static inline bool zornDataCommandAllowed(const uint8_t *u, unsigned n, unsigned direction,
-    uint32_t bytes, unsigned mode, bool opened)
+static inline bool zornDataCommandAllowedForWindow(const uint8_t *u, unsigned n, unsigned direction,
+    uint32_t bytes, unsigned mode, bool opened, uint64_t first, uint64_t windowBlocks)
 {
     if (!opened || mode != 2 || !u || n < 32 || u[0] != 1 || u[2] || u[3] ||
         u[8] || u[10] || u[11]) return false;
@@ -58,5 +61,11 @@ static inline bool zornDataCommandAllowed(const uint8_t *u, unsigned n, unsigned
     if (direction != 1 || u[1] != 0x20 || c[0] != 0x2a || c[1] != 8 || c[6] || c[9]) return false;
     uint64_t lba = (uint32_t(c[2]) << 24) | (uint32_t(c[3]) << 16) | (uint32_t(c[4]) << 8) | c[5];
     uint32_t blocks = (uint32_t(c[7]) << 8) | c[8];
-    return lba >= kZornDataFirst && zornDataRange(lba - kZornDataFirst, blocks) && bytes == blocks * 4096U;
+    return lba >= first && zornDataRangeWithin(lba - first, blocks, windowBlocks) && bytes == blocks * 4096U;
+}
+static inline bool zornDataCommandAllowed(const uint8_t *u, unsigned n, unsigned direction,
+    uint32_t bytes, unsigned mode, bool opened)
+{
+    return zornDataCommandAllowedForWindow(u, n, direction, bytes, mode, opened,
+        kZornDataFirst, kZornDataWindowBlocks);
 }

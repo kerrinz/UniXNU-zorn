@@ -1,0 +1,99 @@
+--- a/ZornGen7IccInputs26.cpp
++++ b/ZornGen7IccInputs26.cpp
+@@ -459,0 +460,9 @@
++
++IOReturn irisVideoBandwidth26(ZornGen7IccInputs26 &input, bool enable)
++{
++    if (!normal() || !input.voterReady()) return kIOReturnNotReady;
++    auto &s = *input.storage_;
++    if (!s.startupGate || !IORecursiveLockHaveLock(s.startupGate) || !s.qosReady)
++        return kIOReturnNotReady;
++    return s.voter->setVideoBandwidth(s.startupGate, enable);
++}
+--- a/ZornGen7IccInputs26.h
++++ b/ZornGen7IccInputs26.h
+@@ -18,0 +19 @@
++    friend IOReturn irisVideoBandwidth26(ZornGen7IccInputs26 &, bool);
+--- a/ZornGen7IccVoter26.cpp
++++ b/ZornGen7IccVoter26.cpp
+@@ -104,0 +105,5 @@
++    bool cnocAttempted=false, cnocReady=false;
++    enum class VideoPhase { Empty, Prepared, Held, Retained };
++    VideoPhase videoPhase=VideoPhase::Empty;
++    NativeRequest *videoRequests[3][Source::max_video_path]{};
++    NativeConstraintApplication::Owner *videoOwners[3]{};
+@@ -308,0 +314,15 @@
++// Both display and video traverse these same CNOC nodes and BCMs.
++bool ZornGen7IccVoter26::prepareCnocSlice()
++{
++    auto &s = *storage_;
++    if (!IORecursiveLockHaveLock(s.domainGate)) return false;
++    if (s.cnocReady) return true;
++    if (s.cnocAttempted) return false;
++    s.cnocAttempted = true;
++    if (!prepareGraphSlice(Source::gpu_startup_provider_count, Source::cnoc_provider_end,
++                           Source::gpu_startup_node_count, Source::cnoc_node_end,
++                           Source::gpu_startup_bcm_count, Source::cnoc_bcm_end)) return false;
++    s.cnocReady = true;
++    return true;
++}
++
+@@ -317,5 +337 @@
+-    // No BCM sends occur in this graph construction. The live voter sees
+-    // only its four existing bindings until every display object is attached.
+-    if (!prepareGraphSlice(Source::gpu_startup_provider_count, Source::provider_count,
+-                           Source::gpu_startup_node_count, Source::node_count,
+-                           Source::gpu_startup_bcm_count, Source::bcm_count)) return finish(kIOReturnNotReady);
++    if (!prepareCnocSlice()) return finish(kIOReturnNotReady);
+@@ -325 +341 @@
+-    s.transport.binding_count = Source::bcm_count;
++    if (s.transport.binding_count < Source::cnoc_bcm_end) s.transport.binding_count = Source::cnoc_bcm_end;
+@@ -459,0 +476,2 @@
++
++#include "IrisVideoBandwidth26.inc"
+--- a/ZornGen7IccVoter26.h
++++ b/ZornGen7IccVoter26.h
+@@ -15,0 +16 @@
++    friend IOReturn irisVideoBandwidth26(ZornGen7IccInputs26 &, bool);
+@@ -27,0 +29,2 @@
++    bool prepareCnocSlice();
++    IOReturn setVideoBandwidth(IORecursiveLock *, bool);
+--- a/ZornGen7IccHlosSource26.inc
++++ b/ZornGen7IccHlosSource26.inc
+@@ -83,0 +84,9 @@
++constexpr uint32_t video_links_qnm_camnoc_hf[]={565u};
++constexpr uint32_t video_links_qnm_camnoc_icp[]={566u};
++constexpr uint32_t video_links_qnm_camnoc_sf[]={566u};
++constexpr uint32_t video_links_qnm_vapss_hcp[]={566u};
++constexpr uint32_t video_links_qnm_video_cv_cpu[]={566u};
++constexpr uint32_t video_links_qnm_video_cvp[]={566u};
++constexpr uint32_t video_links_qnm_video_v_cpu[]={566u};
++constexpr uint32_t video_links_qns_mem_noc_sf[]={24u};
++constexpr uint32_t video_links_qnm_video[]={566u};
+@@ -162,0 +172,9 @@
++ {"qnm_camnoc_hf",12u,4u,2u,32u,0u,0u,false,false,true,video_links_qnm_camnoc_hf,1},
++ {"qnm_camnoc_icp",13u,4u,1u,8u,0u,0u,false,false,true,video_links_qnm_camnoc_icp,1},
++ {"qnm_camnoc_sf",14u,4u,2u,32u,0u,0u,false,false,true,video_links_qnm_camnoc_sf,1},
++ {"qnm_vapss_hcp",30u,4u,1u,32u,0u,0u,false,false,false,video_links_qnm_vapss_hcp,1},
++ {"qnm_video_cv_cpu",32u,4u,1u,8u,0u,0u,false,false,true,video_links_qnm_video_cv_cpu,1},
++ {"qnm_video_cvp",33u,4u,2u,32u,0u,0u,false,false,true,video_links_qnm_video_cvp,1},
++ {"qnm_video_v_cpu",34u,4u,1u,8u,0u,0u,false,false,true,video_links_qnm_video_v_cpu,1},
++ {"qns_mem_noc_sf",566u,4u,2u,32u,0u,0u,false,false,false,video_links_qns_mem_noc_sf,1},
++ {"qnm_video",31u,4u,2u,32u,0u,0u,false,false,true,video_links_qnm_video,1},
+@@ -169,0 +188 @@
++constexpr size_t video_members_MM1[]={78u,79u,80u,81u,82u,83u,84u,85u};
+@@ -176,0 +196 @@
++ {"MM1",4u,1u,0u,0u,false,false,true,video_members_MM1,8},
+@@ -183,2 +203,2 @@
+-constexpr uint32_t bcm_provider_masks[]={1u,1u,2u,2u,12u,8u};
+-constexpr size_t provider_count=4,node_count=78,bcm_count=6,max_bcm_members=54,path_count=4;
++constexpr uint32_t bcm_provider_masks[]={1u,1u,2u,2u,12u,8u,16u};
++constexpr size_t provider_count=5,node_count=87,bcm_count=7,max_bcm_members=54,path_count=4;
+@@ -186,0 +207,7 @@
++constexpr size_t cnoc_provider_end=4, cnoc_node_end=78, cnoc_bcm_end=6;
++constexpr uint32_t video_cnoc[]={3,559,15,571,35,555};
++constexpr uint32_t video_ddr[]={4,512};
++constexpr uint32_t video_llcc[]={31,566,24,561};
++struct VideoRoute {const uint32_t *ids; size_t count; uint32_t startupAvgKbps;};
++constexpr size_t max_video_path=6;
++constexpr VideoRoute video_routes[]={{video_cnoc,6,1000},{video_ddr,2,15000000},{video_llcc,4,15000000}};

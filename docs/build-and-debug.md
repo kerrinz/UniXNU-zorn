@@ -8,6 +8,10 @@ v401 沿用 v400 的扫描写入和恢复路径，通过只读 `kern.zorn_screen
 
 ## 主机工作区
 
+回收工具 `capture-data-overlay.py` 随完整快照保存 `header-and-bitmap.bin`。如旧快照缺这份元数据，设备仍在同一次回收的 Recovery 时，可以使用同一 `--scope`、`--metadata-for <snapshot.json>` 及新的 `--out` 目录只读补取。记录仅确认卷头和位图匹配，数据页沿用原快照的完整回读。转换后运行 `patches/storage/ios26-apfs-volume/check-retained-user-data.py --export <export.json> --out <新报告.json>`，比较两种文件系统的用户文件内容与链接目标。[已验证的输入和结果](evidence/k80-ios26-apfs-data-23g90.json)
+
+检查系统进程是否读到上次留下的偏好时，在 `patches/storage/ios26-unixnu-ramblock/` 运行 `prepare-session-read.py --snapshot <上次回收的 snapshot.json> --initial-seed-record <初装种子记录> --out <witness.json>`，再用 `build-writable.py --session-read-witness <witness.json>` 加入同一次续启配方。先运行 `check-session-read.py` 检查错误摘要、短读和复制失败。设备回到 Recovery 后运行 `inspect-session-read.py <observation-resume 目录>`。它核对启动标识、镜像、续启页和串口，分别报告文件打开、完整长度读取与内容匹配。读取 UID 取自文件描述符，进程名独立记录。仅当有相应客户端证据时，才能判断偏好是否实际用于界面。[首次真机验证和输入](evidence/k80-ios26-apfs-data-23g90.json)
+
 在共同父目录维护 `UniXNU/`、`UniXNU-houji/`、`UniXNU-zorn/`、`uefi-zorn/`、K80 小米内核与设备树参考。匹配候选记录中的 XNU、工具链、IPSW、依赖组件和原厂固件。Wi-Fi、摄像头等未验收组件的历史资料见对应阶段记录。
 
 隔离 iOS 26 产物放在 `out/zorn/ios26-feasibility-20261107/`。复核新候选时查看同一轮的源码清单、实际编译配方、完整链接输入和 `boot-package/verified.json`。从新目录构建，保留已有归档及精确 SHA-256。准备工作区和证据中的本地输入路径均归属具体候选。 [主线验证记录](progress-2026-11-18-ios26-upstream-gpu.md)
@@ -24,6 +28,20 @@ bash UniXNU-zorn/scripts/check-package-profiles.sh "$PWD/out/profile-check"
 脚本把 `profiles/os/ios-26.6.2-23G90/profile.toml` 安装到独立的上游检出，再用原版 `scripts/package.sh --check` 对两个明确的 profile 预检。23G90 解析为 iPhone18,1／v53ap、arm64e、16 KiB CPU 页和 `zorn_ios26_defconfig`。使用完整的 `--os ios-26.6.2-23G90`。上游数字别名 `--os 26` 解析为 iPadOS 26.5.2（23F84）。[官方打包流程](https://unixnu.com/zh/porting/packaging)
 
 ## 23G90 原生 release
+
+首次验证转换后已安装的 Data 时，在 `prepare-writable-trial.py --resume` 的原 HFSX scope、模板证明和快照参数之外，提供 `--converted-store <转换后的 store.json>`，输出目录使用候选内核下的 `observation-converted`。工具核对转换来源、APFS 种子和完整逻辑卷，生成 `converted-expected.json`。真正启动前，Recovery 还会重读设备上的卷头、位图和全部已写页，并复核存储边界。该入口只核验已经安装的卷。首次启动后的回读可以克隆已核验的本地 APFS 镜像；第二次启动沿用普通同卷续启流程。[精确准备命令及回归证据](evidence/k80-ios26-apfs-data-23g90.json)
+
+构建保留 Data 的 APFS 候选时，`build-data-init.py --retained-apfs` 生成板级 PID 1，`compose-data-root.py` 将其装入独立根镜像并校验启动文件。为该镜像重新生成只读页覆盖、哈希表和签名，再将 `--apfs-retained-seed-report`、相应的 `--seed` 和已验证的根镜像传给 `build-writable.py`。`--apfs-reader-release` 可指定同版 16 KiB 发布构建的 `native-inputs.json`。配方按卷 UUID 匹配种子，对照依赖和编译产物摘要，将七个受影响的对象纳入板级链接。仅在 APFS Data 候选中，VFS 配置表为原厂 APFS 留出注册项。[输入与配方](evidence/k80-ios26-apfs-data-23g90.json)
+
+打包配方从已核验的只读 HFSX 根镜像读取并校验原版启动缓存、分离签名和板级 PID 1。用 `python3 -B patches/storage/ios26-apfs-volume/check-provider-package.py <候选内核目录>` 可重查链接对象、包内内核和看门狗参数。`check-store-barrier.py <候选内核目录>/source/ramblock` 从该次构建取出两个同步方法，与相同构建的位图写入实现一起做并发回归。主机在数据页和位图写入之间暂停写线程，分别检查全盘同步、范围屏障和位图写失败。旧构建 `ad435f8a` 复现提前返回，`05af3f55` 通过。真机可写 APFS 挂载和跨启动文件回读仍待对应原厂组件接入后验证。[离线包和回归结果](evidence/k80-ios26-apfs-data-23g90.json)
+
+`patches/storage/ios26-apfs-volume/rehearse-store-transition.py` 用实际回收的 HFSX 镜像、对应的 33 块元数据、两个安装种子及 APFS 保留页记录，在临时克隆上演练首次切换和回滚。旧位图未标记的页，其底层内容未知，只要新位图需要该页就必须写入。用 `--undo-journal <新文件> --check-restarts` 保存原卷可见且将被覆盖的页、原位图和卷头，执行五处进程中断及恢复。日志含用户数据，保存在本机归档。每个阶段启动新的 RamBlock 读取进程，核对全卷摘要。实际参数和结果见[迁移演练记录](evidence/k80-ios26-apfs-data-23g90.json)。
+
+验证用户文件跨启动保留时，给 `patches/storage/ios26-unixnu-ramblock/verify-data-persistence.py` 传入两次相邻启动的 `--first`、`--first-snapshot`、`--second`、`--second-snapshot` 和 `--witness mobile/Library/Preferences/com.apple.springboard.plist`。两次均须从已有 Data 继续启动。校验器对照两次启动前的页记录，再只读比较首次启动前及两次回收后的文件。首次启动需创建或改变文件，第二次回收后内容须一致。HFSX 需要回放日志时只读挂载已核验的独立回放副本。APFS 按卷 UUID 和所属磁盘匹配。已归档的两次 HFSX 启动可用于复测。[启动标识与回读结果](evidence/k80-ios26-apfs-data-23g90.json)
+
+23G90 配方已修正内核 APFS 读取代码所报告的卷 UUID。`patches/storage/ios26-apfs-volume/check-volume-uuid.py` 对照原版与修正后的源码，核验同一容器中的两个卷。`prepare-retained-store.py` 用官方 RamBlock 从紧凑的初始种子和保留页重新读取完整 4 GiB Data，输出小型头部、位图及其引用的页数据路径。归档包含实际参数、原始输入及内核链接和打包摘要。[APFS 回归与发布核验](evidence/k80-ios26-apfs-data-23g90.json)
+
+独立板级内核 `baa78013` 继承持久 Data 实测基线 `d123c2b1` 的配方，编入一份 APFS 种子。与 APFS 共享头文件有关的七个对象来自同版 16 KiB 完整重编，逐个核对了编译参数和依赖内容。该内核完整链接通过。其 PID 1 仍使用 HFS 挂载路径，当前归档止于离线内核。[板级内核和实际链接输入](evidence/k80-ios26-apfs-data-23g90.json)
 
 在独立父目录准备 `UniXNU-zorn`、`uefi-zorn` 和固定提交的 `UniXNU`。主机需要 Xcode 27.0（27A266a）、Python 3.11 以上、mtools、LLVM 的 `clang`、`llvm-objcopy`、`llvm-nm`。`inputs` 指向保留 `out/zorn/ios26-feasibility-20261107/` 和 `references/ios26-build-inputs-20261107/` 的本地输入树。
 
@@ -42,6 +60,8 @@ UniXNU-zorn/scripts/package.sh --os ios-26.6.2-23G90 --no-deps \
 独立暂存快照上的正式运行编译了 1194 个基础对象和 206 个板级对象，两个支持库均从源码重建。链接无未定义符号。通用校验通过后，另行回读了内嵌 FD、FAT、五个 FAT 文件和两个标记扇区。[本地 release 构建证据](evidence/k80-ios26-native-release-2026-11-19.json)
 
 当前 23G90 配方将 provider 申领修补应用到固定的板级源码副本，并把新源码摘要及实际链接对象写入回执。独立检出重建了 1,400 个对象，保持 994 字节启动参数。通用 `verify` 及内嵌 FD、FAT 和五个成员回读通过。 [申领修复构建](evidence/k80-ios26-native-release-provider-2026-11-20.json)
+
+23G90 的原生配方现在还会在固定 XNU 树的副本上应用两项官方联合目录修复。`native-release.json` 的 `kernel_patches` 固定补丁提交、原文件和结果摘要，`kernel/native-inputs.json` 记录本次应用结果。打包拒绝与本次源码清单不符的内核回执。此前归档仍对应修复前构建。[编译、链接与主机回归](evidence/k80-ios26-native-union-offline-2026-11-25.json)
 
 ## 固定输入的离线打包
 

@@ -1,0 +1,136 @@
+
+#include <assert.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <stdio.h>
+#include <string.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#undef FREAD
+#undef FWRITE
+#define FREAD 0x10000000
+#define FWRITE 0x20000000
+#define VREG 1
+#define VDIR 2
+#define VNODE_LOOKUP_NOFOLLOW 0
+#define NULLVP NULL
+#define UIO_READ 0
+#define UIO_WRITE 1
+#define UIO_SYSSPACE 0
+#define IO_NOAUTH 0
+#define IO_UNIT 0
+#define MNT_WAIT 0
+#define Z_WAITOK 0
+#define KERN_SUCCESS 0
+#define VM_MAP_KERNEL_FLAGS_ANYWHERE() 0
+typedef int *proc_t;
+typedef char *caddr_t;
+typedef void *vfs_context_t;
+typedef void *vm_map_t;
+typedef uintptr_t mach_vm_address_t;
+typedef size_t mach_vm_size_t;
+struct mount_info {char f_fstypename[16], f_mntonname[64];};
+typedef struct mount_info *mount_t;
+static struct mount_info mounted = {"hfs", "/private/var"};
+struct node { int fd; struct stat st; };
+typedef struct node *vnode_t;
+struct vnode_attr {unsigned va_uid,va_gid,va_mode,va_nlink;size_t va_data_size;uint64_t va_fileid;};
+#define VATTR_INIT(a) memset(a,0,sizeof(*(a)))
+#define VATTR_WANTED(a,b) ((void)(a))
+#define VATTR_IS_SUPPORTED(a,b) (!unsupported)
+#define VATTR_SET(a,b,c) ((a)->b=(c))
+static int pid=1, armed=1, store_mode=2, read_only, links, handles, fail_write, fail_sync, fail_rename, fail_read, owner, group, unsupported, fail_alloc, allocs, copies, fail_copy, rename_calls, collide, wrong_id, short_read, expire;
+static char base[1024];
+static const char *real_path(const char *p) {static char out[2048];snprintf(out,sizeof(out),"%s%s",base,p);return out;}
+static int vnode_open(const char *p,int flags,int mode,int unused,vnode_t *out,vfs_context_t ctx) {
+ (void)unused;(void)ctx;int access=(flags&FWRITE)?O_WRONLY:O_RDONLY;
+ int fd=open(real_path(p),(flags&~(FREAD|FWRITE))|access,mode);if(fd<0)return errno;
+ vnode_t v=calloc(1,sizeof(*v));assert(v);v->fd=fd;assert(!fstat(fd,&v->st));*out=v;handles++;return 0;
+}
+static int vnode_lookup(const char *p,int flags,vnode_t *out,vfs_context_t ctx) {(void)flags;return vnode_open(p,FREAD|O_NOFOLLOW,0,0,out,ctx);}
+static int vnode_close(vnode_t v,int flags,vfs_context_t ctx) {(void)flags;(void)ctx;int e=close(v->fd)?errno:0;free(v);handles--;return e;}
+static void vnode_put(vnode_t v){assert(!vnode_close(v,0,NULL));}
+static int vnode_vtype(vnode_t v){return S_ISDIR(v->st.st_mode)?VDIR:S_ISREG(v->st.st_mode)?VREG:0;}
+static mount_t vnode_mount(vnode_t v){(void)v;return &mounted;}
+static int vfs_isrdonly(mount_t m){(void)m;return read_only;}
+static struct mount_info *vfs_statfs(mount_t m){return m;}
+static vfs_context_t vfs_context_current(void){return NULL;}
+static void *vfs_context_ucred(vfs_context_t c){return c;}
+static proc_t vfs_context_proc(vfs_context_t c){(void)c;return &pid;}
+static int proc_pid(proc_t p){return *p;}
+unsigned native_ufs_store_mode(void){return store_mode;}
+bool zorn26_platform_recovery_ready(void){return armed && !(expire && copies);}
+static int vnode_getattr(vnode_t v,struct vnode_attr *a,vfs_context_t c){(void)c;struct stat s;assert(!fstat(v->fd,&s));
+ a->va_uid=owner;a->va_gid=group;a->va_mode=s.st_mode;a->va_nlink=links?2:s.st_nlink;a->va_data_size=s.st_size;a->va_fileid=s.st_ino+(wrong_id&&rename_calls);return 0;}
+static int vn_rdwr(int rw,vnode_t v,char *b,int n,int64_t off,int seg,int flags,void *cred,int *resid,proc_t p){
+ (void)seg;(void)flags;(void)cred;(void)p;assert(rw==UIO_READ);if(fail_read)return EIO;
+ ssize_t done=rw==UIO_WRITE?pwrite(v->fd,b,n,off):pread(v->fd,b,n,off);if(done<0)return errno;*resid=short_read?1:n-done;return 0;}
+static int VNOP_FSYNC(vnode_t v,int wait,vfs_context_t c){(void)wait;(void)c;if(fail_sync==1||(fail_sync==2&&S_ISDIR(v->st.st_mode)))return EIO;return fsync(v->fd)?errno:0;}
+static vm_map_t current_map(void){return NULL;}
+static size_t vm_map_page_size(vm_map_t m){(void)m;return 16384;}
+static int mach_vm_allocate_kernel(vm_map_t m,uintptr_t *p,size_t size,int flags){(void)m;(void)flags;assert(size==16384);if(fail_alloc)return 1;*p=(uintptr_t)calloc(1,size);if(*p)allocs++;return *p?0:1;}
+static void mach_vm_deallocate_kernel(vm_map_t m,uintptr_t p,size_t size){(void)m;(void)size;free((void*)p);allocs--;}
+static int copyout(const void *a,uintptr_t b,size_t n){copies++;if(fail_copy)return EFAULT;memcpy((void*)b,a,n);return 0;}
+struct renameatx_np_args {int fromfd;uintptr_t from;int tofd;uintptr_t to;unsigned flags;};
+static int test_rename(proc_t p,struct renameatx_np_args *a,int32_t *r){
+ (void)p;(void)r;rename_calls++;assert(a->flags==RENAME_EXCL&&a->fromfd==AT_FDCWD&&a->tofd==AT_FDCWD);
+ if(fail_rename)return EIO;
+ char from[2048];strcpy(from,real_path((char*)a->from));
+ if(collide){int fd=open(real_path((char*)a->to),O_WRONLY|O_CREAT|O_EXCL,0600);assert(fd>=0);assert(write(fd,"keep",4)==4);close(fd);}
+ return renamex_np(from,real_path((char*)a->to),RENAME_EXCL)?errno:0;
+}
+#define renameatx_np test_rename
+#include "ZornStockPersonaTemplate26.inc"
+#undef renameatx_np
+static void reset(void){
+ assert(!handles&&!allocs);
+ pid=armed=1;store_mode=2;read_only=links=fail_write=fail_sync=fail_rename=fail_read=owner=group=unsupported=fail_alloc=0;
+ copies=fail_copy=rename_calls=collide=wrong_id=short_read=expire=0;
+ zorn26PersonaTemplateAttempted=zorn26PersonaTemplateResult=0;
+ strcpy(mounted.f_fstypename,"hfs");strcpy(mounted.f_mntonname,"/private/var");
+ unlink(real_path(zorn26PersonaPath));unlink(real_path(zorn26PersonaBackup));
+ assert(!chmod(real_path(zorn26PersonaDirectory),0700));
+ int fd=open(real_path(zorn26PersonaPath),O_WRONLY|O_CREAT|O_EXCL,0600);assert(fd>=0);
+ assert(write(fd,zorn26PersonaEmpty,sizeof(zorn26PersonaEmpty))==sizeof(zorn26PersonaEmpty));assert(!close(fd));
+}
+static uint64_t exact(const char *path){
+ int fd=open(real_path(path),O_RDONLY|O_NOFOLLOW);assert(fd>=0);
+ struct stat st;assert(!fstat(fd,&st));assert(S_ISREG(st.st_mode)&&(st.st_mode&07777)==0600&&st.st_nlink==1);
+ unsigned char bytes[sizeof(zorn26PersonaEmpty)+1];assert(read(fd,bytes,sizeof(bytes))==sizeof(zorn26PersonaEmpty));
+ assert(!memcmp(bytes,zorn26PersonaEmpty,sizeof(zorn26PersonaEmpty)));assert(!close(fd));return st.st_ino;
+}
+static void unchanged(void){assert(!handles&&!allocs);exact(zorn26PersonaPath);assert(!rename_calls);}
+static void fail_untouched(int *fault,int value){reset();*fault=value;assert(zorn26_stock_persona_template(&pid));unchanged();}
+int main(int argc,char **argv){assert(argc==2);strcpy(base,argv[1]);
+ const char *dirs[]={"/private","/private/var",zorn26PersonaDirectory};
+ for(unsigned i=0;i<3;i++)assert(!mkdir(real_path(dirs[i]),0700));
+ fail_untouched(&pid,2);fail_untouched(&armed,0);fail_untouched(&store_mode,1);
+ fail_untouched(&read_only,1);fail_untouched(&links,1);fail_untouched(&owner,501);fail_untouched(&group,501);
+ fail_untouched(&unsupported,1);fail_untouched(&fail_read,1);fail_untouched(&short_read,1);
+ fail_untouched(&fail_sync,1);fail_untouched(&fail_alloc,1);fail_untouched(&fail_copy,1);fail_untouched(&expire,1);
+ reset();strcpy(mounted.f_fstypename,"apfs");assert(zorn26_stock_persona_template(&pid));unchanged();
+ reset();strcpy(mounted.f_mntonname,"/other");assert(zorn26_stock_persona_template(&pid));unchanged();
+ reset();assert(!chmod(real_path(zorn26PersonaDirectory),0777));assert(zorn26_stock_persona_template(&pid));unchanged();
+ reset();assert(!chmod(real_path(zorn26PersonaPath),0644));assert(zorn26_stock_persona_template(&pid));assert(!handles&&!allocs&&!rename_calls);
+ reset();int fd=open(real_path(zorn26PersonaPath),O_WRONLY);assert(fd>=0&&write(fd,"X",1)==1);close(fd);
+ assert(zorn26_stock_persona_template(&pid));assert(!handles&&!allocs&&!rename_calls);
+ reset();unlink(real_path(zorn26PersonaPath));assert(!symlink("/dev/null",real_path(zorn26PersonaPath)));
+ assert(zorn26_stock_persona_template(&pid));assert(!handles&&!allocs&&!rename_calls);
+ reset();assert(!symlink("/does-not-exist",real_path(zorn26PersonaBackup)));assert(zorn26_stock_persona_template(&pid));unchanged();
+ reset();fail_rename=1;assert(zorn26_stock_persona_template(&pid)==EIO);assert(rename_calls==1&&!handles&&!allocs);exact(zorn26PersonaPath);
+ assert(zorn26_stock_persona_template(&pid)==EIO&&rename_calls==1);
+ reset();collide=1;assert(zorn26_stock_persona_template(&pid)==EEXIST);assert(rename_calls==1&&!handles&&!allocs);exact(zorn26PersonaPath);
+ fd=open(real_path(zorn26PersonaBackup),O_RDONLY);char keep[4];assert(fd>=0&&read(fd,keep,4)==4&&!memcmp(keep,"keep",4));close(fd);
+ reset();uint64_t inode=exact(zorn26PersonaPath);fail_sync=2;assert(zorn26_stock_persona_template(&pid)==EIO);
+ assert(!handles&&!allocs&&inode==exact(zorn26PersonaBackup));assert(access(real_path(zorn26PersonaPath),F_OK));
+ reset();wrong_id=1;assert(zorn26_stock_persona_template(&pid)==EINVAL);assert(!handles&&!allocs);exact(zorn26PersonaBackup);
+ reset();inode=exact(zorn26PersonaPath);assert(!zorn26_stock_persona_template(&pid));assert(!handles&&!allocs);
+ assert(inode==exact(zorn26PersonaBackup)&&access(real_path(zorn26PersonaPath),F_OK));assert(rename_calls==1);
+ assert(!zorn26_stock_persona_template(&pid)&&rename_calls==1);
+ zorn26PersonaTemplateAttempted=0;assert(zorn26_stock_persona_template(&pid)==EEXIST&&rename_calls==1);
+ assert(!handles&&!allocs);
+ puts("PASS exact template, identity and watchdog guards, 16 KiB scratch, exclusive rename race, same inode, faults, no rollback and no repeated mutation (ASan/UBSan)");
+}

@@ -1,0 +1,107 @@
+{
+  "schema": 1,
+  "date": "2026-11-26",
+  "scope": "Iris shared firmware queue implementation; no decoder or wallpaper acceptance",
+  "result": "Pinned Linux queue algorithm ported; differential host test and actual 16KiB arm64e compile/relocatable link passed",
+  "upstream": {
+    "repository": "https://github.com/torvalds/linux",
+    "revision": "4dce97c6c265544342e716e62fd24bbb232590c5",
+    "license": "GPL-2.0-only",
+    "files": [
+      {
+        "path": "upstream/GPL-2.0",
+        "upstream_path": "LICENSES/preferred/GPL-2.0",
+        "sha256": "8780e78a1a737e127f25a65f6d95269bffd36158dc261114de7859b490bfc5aa"
+      },
+      {
+        "path": "upstream/iris_core.h",
+        "upstream_path": "drivers/media/platform/qcom/iris/iris_core.h",
+        "sha256": "f0240903caae1c2ba88ebea70a8dd3848697d60a9956ced19ed5bc97892f6c45"
+      },
+      {
+        "path": "upstream/iris_hfi_queue.c",
+        "upstream_path": "drivers/media/platform/qcom/iris/iris_hfi_queue.c",
+        "sha256": "42b1687d106f61ba48e05552715de41ca6994aee6ca80316bc25707ef7001ef8"
+      },
+      {
+        "path": "upstream/iris_hfi_queue.h",
+        "upstream_path": "drivers/media/platform/qcom/iris/iris_hfi_queue.h",
+        "sha256": "a4b2586de5f9f1fecc8f5217cd0ef3e57412d33067df05c88240870a2113694d"
+      }
+    ]
+  },
+  "changes": [
+    {
+      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/native/video/IrisHfiQueue.c",
+      "sha256": "f9dfbe3cdf2e0949a6168eee15c855db0b56149657658069f8898b5d9342543a"
+    },
+    {
+      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/native/video/IrisHfiQueue.h",
+      "sha256": "c7675880c0845ef83e9fdba1ec0b1560c2d1d8a8659a45ff5df8cbc9d5a21897"
+    },
+    {
+      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/native/ios26-video/IrisHfiMemory26.c",
+      "sha256": "aef347140651055b4f803182a7a8a7c5ab7d6f6d708b7e770e468fb516d7f267"
+    },
+    {
+      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/native/video/Test/iris-hfi-queue.c",
+      "sha256": "43190e152f6370f49084f2c57a17ccf3eab58baca2cb002b767a75265fb04841"
+    },
+    {
+      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/scripts/check-iris-hfi-queue.py",
+      "sha256": "d0b9c04f54e1a77ab814959629ff1ff94460c7d962295d1f9c0112e8f34c7cda"
+    },
+    {
+      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/native/video/SOURCES.json",
+      "sha256": "b974d58df344edb3c089cdd873fc13b75718d9a65bd5ce4de690f8d0f6f2630e"
+    }
+  ],
+  "verification": {
+    "receipt": {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/queue-r4/result.json",
+      "sha256": "942932fc2e363e46aa1b5c8afb091328726b4346f7b85f81996044f1b5995c32"
+    },
+    "host_result": "passed: ABI, 16KiB allocation, differential written=9854 read=9600 full=2146, wrap, publication, corruption",
+    "linked_object": {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/queue-r4/IrisHfi26.o",
+      "sha256": "52f08bc349dbf1bade870f3a5f6f47e9c2e3be8e6ca58dfeabd01e157d471843"
+    },
+    "symbol_check": {
+      "arguments": [
+        "xcrun",
+        "nm",
+        "-u",
+        "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/queue-r4/IrisHfi26.o"
+      ],
+      "output": "",
+      "exit": 0,
+      "scope": "symbol metadata of our newly compiled source object only"
+    },
+    "native_page_size": 16384,
+    "firmware_queue_alignment": 4096,
+    "full_kernel_link": false,
+    "catalog": {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/catalog-check.json",
+      "sha256": "e02449beb5c4f84fa83d3265df873a96b67bcf35bae1dada554ae7a4a5756468"
+    }
+  },
+  "stock_resources": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/stock-video-resources.json",
+    "sha256": "cb632444081cb33d47cf136e5d31a410919fa40ca2213225e29cde5b769f1291"
+  },
+  "board_findings": [
+    "Four stock FDT variants agree on VIDC MMIO 0x0aa00000/0xf0000 and GIC SPI174, but compatible differs between sm8650-vidc and sm8650-vidc-v2. No runtime variant selected.",
+    "Stock reset list includes video_mvs0_reset in addition to video_axi_reset, video_xo_reset and video_mvs0c_reset; do not copy the shorter reference DTS list.",
+    "Stock nonsecure SIDs 0x1940 and 0x1947, with separate IOVA pools; firmware video_region is 0x9bb00000/0x800000. These are source inputs, not mapped or authenticated resources."
+  ],
+  "remaining": [
+    "Select actual stock firmware/variant and bind power, clocks, reset, SMMU and IRQ owners.",
+    "Implement firmware initialization and HEVC sessions with actual buffers and completions.",
+    "Connect supported OS video decode interface and verify complete HEIC color/auxiliary images and wallpaper rendering.",
+    "System App native personal-session failure remains unresolved; queue work does not fix that failure."
+  ],
+  "hardware_execution": false,
+  "gpu_metal_boot_path_changed": false,
+  "no_disassembly_or_reverse_engineering": true,
+  "git": "staged only; no commit/push"
+}

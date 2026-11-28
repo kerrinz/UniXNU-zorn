@@ -1,0 +1,86 @@
+{
+  "kernel": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-official-ramblock.GEkMmi/startup/verified/kernel-ramblock-startup.macho",
+    "sha256": "eca6381c3c5910f00b55f75b15879d94b488282de1df3b4c539ceff5eb896ccc"
+  },
+  "ramblock_revision": "25c57e0e9b68bf452dd1986914525edc9d2320bc",
+  "patches": [
+    {
+      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/patches/storage/ios26-unixnu-ramblock/kernel-config.patch",
+      "sha256": "12be910245887036be672a42082df815d4dafc6f888b4f2ff198fbba84d5c867"
+    },
+    {
+      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/patches/storage/ios26-unixnu-ramblock/ufs-owner.patch",
+      "sha256": "19c1658b5c868de7a26c2f56996e97bc30dbf93283088a2e6ea849f2815b6806"
+    },
+    {
+      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/patches/storage/ios26-unixnu-ramblock/ramblock.patch",
+      "sha256": "49c2e09e6e557021aaed33359db25088cb7ffb63de4b6c50a2c80dc162f652c8"
+    }
+  ],
+  "replaced_objects": [
+    {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-official-ramblock.GEkMmi/startup/verified/KernelConfigTables.cpo",
+      "sha256": "6fd8417d343ddd303a5421efd37efec4e47b5d663be3badacbd02a0f01c6c5a8"
+    },
+    {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-official-ramblock.GEkMmi/startup/verified/1230-ZornUfsOwner26.cpo",
+      "sha256": "d2b8aedfd7761bc57bf8e0132540875e7646148c1953e0181dd361bc955cee04"
+    },
+    {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-official-ramblock.GEkMmi/startup/verified/NativeRamBlock.cpo",
+      "sha256": "5d0198d1190db7b5a4f755bec21c9848a9106e275b2643b8f481c6eaae9c1b4d"
+    }
+  ],
+  "link": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-official-ramblock.GEkMmi/startup/verified/link.command.json",
+    "sha256": "b137408c480fe8b65f23990f5bc83c804dd1ba616b5033bc741f950aab515165"
+  },
+  "filelist": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-official-ramblock.GEkMmi/startup/verified/link.filelist",
+    "sha256": "a95b8eef4a964bde3018f999d02d5598c5fa97e0b49e6f13e66f513ac3c15231"
+  },
+  "boot_ready": false,
+  "device_runs": 0,
+  "baseline_evidence": {
+    "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/docs/evidence/k80-ios26-official-ramblock-compile-link.json",
+    "sha256": "ec6f98ea0876ded0420a0dead39bf84e3dea999685d97cfe34b2f67c69d7bdc3"
+  },
+  "replay": {
+    "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/patches/storage/ios26-unixnu-ramblock/link-startup.py",
+    "sha256": "3b18938a8f450cf3cf855dcf723b5235a1514d05aeedcc6a27dbf53cc46c0f5e"
+  },
+  "parent_io_storage_revision": "e45fbe30a7879e0b16e26dddb78538f1b00e0bff",
+  "official_unixnu_revision": "627c932a1573483dd44c29b48a113c3761dd8f55",
+  "loader_parser_source": {
+    "path": "/Volumes/macData/projects/ios-zorn/UniXNU/drivers/DarwinBoot/DarwinBootPkg/Driver/DarwinBoot.c",
+    "sha256": "d13facd71aa802e02a33b8c463d83a7a9a2f9d5b0a5e5a5fcd96cfdce7985e1a"
+  },
+  "loader_parser_harness": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-official-ramblock.GEkMmi/startup/candidate/parser-test.py",
+    "sha256": "59bfe4ffcf73ca94a2248fd531663b08865a2b15ae109114c516ea45c22a65e3"
+  },
+  "loader_parser_log": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-official-ramblock.GEkMmi/startup/candidate/test-loader.log",
+    "sha256": "0bc50c3130dac4f998272a027dd13d16057dca77eb003347afcaaae85540dc43"
+  },
+  "overlay_test_log": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-official-ramblock.GEkMmi/startup/candidate/test-overlay.log",
+    "sha256": "bb8a9a886f82915363d8c0f47be1bc5da96b3d5aea514a17a619ad684a35bd75"
+  },
+  "data_seed": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/data-grow8/base-8g.dbr",
+    "sha256": "f66cfa66a3a7d88f5b1bf14d317c924b866ebb1bf69bd9f3dad0ec6a86b71f9a"
+  },
+  "retained_readback": {
+    "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/docs/evidence/k80-ios26-retained-data-readback-2026-11-22.json",
+    "sha256": "8a7ea294075a91b67c3d13b3e58b788433ffc38fb0ba6adbd1b3c39009cc752d"
+  },
+  "result": "arm64e compile and link, loader ADT parser host test and read-only seed/overlay host test passed",
+  "scope": "read-only startup candidate; uses the v573 artifact identity and is not packaged for deployment",
+  "hardware_unverified": [
+    "UEFI seed allocation and handoff",
+    "kernel IOKit matching and BSD media publication",
+    "iOS26 Data mount and persistence"
+  ]
+}

@@ -1,0 +1,47 @@
+{
+  "scope": "Reuse actual K80 native resource acquisition; XNU source establishes DT promotion, exclusive default open and actual unmap API",
+  "inputs": [
+    {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/source/board/zorn/firmware/gpu-native-smmu-full-authorized-2e1bd4b9aa7b4179916dcbe3cbdead0b/ZornGen7ClockResources26.cpp",
+      "sha256": "7a989d112445ce9f6d3c2512607ef6866fccf8625ce4964062a253f560f1b6f1"
+    },
+    {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/source/board/zorn/firmware/gpu-native-smmu-full-authorized-2e1bd4b9aa7b4179916dcbe3cbdead0b/ZornGen7ClockResources26.h",
+      "sha256": "c3d2f3f211f0a59100650e60d33a49fd8e56acf3def916e719b8c54c9c8f216f"
+    },
+    {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/source/board/zorn/firmware/gpu-native-smmu-full-authorized-2e1bd4b9aa7b4179916dcbe3cbdead0b/ZornGen7NativeDtEntry26.h",
+      "sha256": "9cb900529257362961398f6a1e998307c090726412173bd6ae21d15f738b4057"
+    },
+    {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/release-23g90-verified/zorn/ios-26.6.2-23G90/zorn_ios26/kernel/native-build/source/iokit/Kernel/IORegistryEntry.cpp",
+      "sha256": "50e1ea9a8aca9618fe71b7eaa8d95b63b96561d59d332147bfd5280a51d18bc8"
+    },
+    {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/release-23g90-verified/zorn/ios-26.6.2-23G90/zorn_ios26/kernel/native-build/source/iokit/Kernel/IOService.cpp",
+      "sha256": "f2f13815e5e0b0e9ff9732fb9fc14dda348495ca06ef493abcc2a0bb2055f04d"
+    },
+    {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/release-23g90-verified/zorn/ios-26.6.2-23G90/zorn_ios26/kernel/native-build/source/iokit/Kernel/IOPlatformExpert.cpp",
+      "sha256": "72032958b90e3372ba6aeeff90ca8d76d6a6bf6178de18a53b4a9a1e8321c873"
+    },
+    {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/release-23g90-verified/zorn/ios-26.6.2-23G90/zorn_ios26/kernel/native-build/source/iokit/Kernel/IOMemoryDescriptor.cpp",
+      "sha256": "0f18c6b7d0d7569a58fa4aa763eb81dd6ebb8e8e235093d4e5298529bbaf13cc"
+    },
+    {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/release-23g90-verified/zorn/ios-26.6.2-23G90/zorn_ios26/kernel/native-build/source/iokit/IOKit/IOMemoryDescriptor.h",
+      "sha256": "f55ae31c85a90790731b943898a8ad8bf7123c96604b3b12a8f055d519f3189e"
+    }
+  ],
+  "native_dt_entry": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/source/board/zorn/firmware/gpu-native-smmu-full-authorized-2e1bd4b9aa7b4179916dcbe3cbdead0b/ZornGen7NativeDtEntry26.h",
+    "sha256": "9cb900529257362961398f6a1e998307c090726412173bd6ae21d15f738b4057"
+  },
+  "notes": [
+    "IORegistryEntry::init(entry,plane) transfers registry links; do not destroy promoted nodes on error.",
+    "Native IOService::handleOpen is exclusive without seize; only fresh base IOPlatformDevice nubs are accepted.",
+    "Map VIDEOCC once and use domain subranges; no separate GDSC page aliases.",
+    "Unused retirement is allowed only before borrow; no power or DMA shutdown claim."
+  ]
+}

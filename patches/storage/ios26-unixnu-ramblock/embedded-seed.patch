@@ -1,0 +1,83 @@
+--- a/ramblock/NativeRamBlock.cpp
++++ b/ramblock/NativeRamBlock.cpp
+@@ -189,0 +190,2 @@
++#include "ZornRetainedPackedSeed26.inc"
++
+@@ -197,10 +199,4 @@
+-  OSData *packed = OSDynamicCast(OSData, map->getProperty("PackedRAMDisk"));
+-  OSData *range = OSDynamicCast(OSData, map->getProperty("RAMDisk"));
+-  if(!packed || range){map->release();return false;}
+-  if(packed)range=packed;
+-  bool packedInput=packed!=nullptr;
+-  uint64_t physical = 0, bytes = 0;
+-  if (range && range->getLength() == 16) {
+-    memcpy(&physical, range->getBytesNoCopy(), 8);
+-    memcpy(&bytes, static_cast<const uint8_t *>(range->getBytesNoCopy()) + 8, 8);
+-  }
++  // This build carries the pinned DBRDISK1 seed in the kernel. Reject
++  // a simultaneous loader handoff so there is only one source of Data.
++  const bool loaderSeed = map->getProperty("PackedRAMDisk") || map->getProperty("RAMDisk") ||
++                          map->getProperty("RAMDisk1");
+@@ -208,23 +204,20 @@
+-  // Boot memory belongs to the loader/kernel; never allocate or free it here.
+-  if (!bytes || bytes > 0x80000000 || (physical & 4095) || (!packedInput && (bytes & 4095)) ||
+-      physical < gPhysBase || bytes > gPhysSize || physical - gPhysBase > gPhysSize - bytes) return false;
+-  memory = reinterpret_cast<uint8_t *>(ml_static_ptovirt(physical));
+-  if (!memory || !(gate = IOLockAlloc())) return false;
+-  uint64_t logical=bytes;
+-  if(packedInput){
+-    if(!ramPackedLayout(memory,bytes,&logical) || logical != (UINT64_C(8) << 30))return false;
+-    struct ImportOps {uint8_t *allocate(){return static_cast<uint8_t *>(IOMallocZero(4096));}} ops;
+-    if(logical>0x80000000ULL){
+-      uint64_t nonzero=0;
+-      if(!seedCountNonzero(memory,bytes,&nonzero))return false;
+-      isBig=true;big.bytes=logical;big.capacity=nonzero;
+-      big.index=static_cast<uint64_t *>(IOMallocZero((nonzero?nonzero:1)*sizeof(uint64_t)));
+-      big.page=static_cast<uint8_t **>(IOMallocZero((nonzero?nonzero:1)*sizeof(uint8_t *)));
+-      if(!big.index||!big.page||!seedImportSparse(big,memory,bytes,ops))return false;
+-      sparse.bytes=logical;
+-    }else{
+-      sparse.bytes=logical;
+-      sparse.pages=static_cast<uint8_t **>(IOMallocZero((logical/4096)*sizeof(uint8_t *)));
+-      if(!ramSparseImport(sparse,memory,bytes,ops))return false;
+-    }
+-  }
++  if (loaderSeed) return false;
++
++  const uint8_t *seed = reinterpret_cast<const uint8_t *>(zornRetainedPackedSeed);
++  const uint64_t bytes = sizeof(zornRetainedPackedSeed) - 1;
++  uint64_t logical = 0;
++  uint64_t nonzero = 0;
++  if (!ramPackedLayout(seed, bytes, &logical) || logical != (UINT64_C(8) << 30) ||
++      !seedCountNonzero(seed, bytes, &nonzero) || !(gate = IOLockAlloc()))
++    return false;
++
++  struct ImportOps {
++    uint8_t *allocate() { return static_cast<uint8_t *>(IOMallocZero(4096)); }
++  } ops;
++  isBig = true;
++  big.bytes = logical;
++  big.capacity = nonzero;
++  const uint64_t entries = nonzero ? nonzero : 1;
++  big.index = static_cast<uint64_t *>(IOMallocZero(entries * sizeof(uint64_t)));
++  big.page = static_cast<uint8_t **>(IOMallocZero(entries * sizeof(uint8_t *)));
++  if (!big.index || !big.page || !seedImportSparse(big, seed, bytes, ops)) return false;
+@@ -233,13 +226,5 @@
+-  SHA256_Init(&context);
+-  if(isBig){
+-    seedIdentity(big,context,[](SHA256_CTX &c){SHA256_Init(&c);},[](SHA256_CTX &c,const void *p,size_t n){SHA256_Update(&c,p,n);},
+-                 [](SHA256_CTX &c,uint8_t *out){SHA256_Final(out,&c);},seedHash);
+-    memory=nullptr;
+-  }else{
+-  if(sparse.pages){
+-    static const uint8_t zero[4096]={};
+-    for(uint64_t i=0;i<logical/4096;++i)SHA256_Update(&context,sparse.pages[i]?sparse.pages[i]:zero,4096);
+-    memory=nullptr;
+-  }else SHA256_Update(&context, memory, bytes);
+-  SHA256_Final(seedHash, &context);
+-  }
++  seedIdentity(big, context,
++               [](SHA256_CTX &c) { SHA256_Init(&c); },
++               [](SHA256_CTX &c, const void *p, size_t n) { SHA256_Update(&c, p, n); },
++               [](SHA256_CTX &c, uint8_t *out) { SHA256_Final(out, &c); }, seedHash);
++

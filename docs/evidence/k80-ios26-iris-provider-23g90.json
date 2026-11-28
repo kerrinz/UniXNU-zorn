@@ -1,0 +1,95 @@
+{
+  "board": "zorn / SM8650 / 23G90 / arm64e 16 KiB",
+  "source_revision": "d9e81e6bcc4ac43c247dcbd382d1d8ff1e5f22d9",
+  "source_files": [
+    {
+      "path": "/Volumes/macData/projects/ios-zorn/zorn-kernel/drivers/clk/qcom/videocc-pineapple.c",
+      "sha256": "e45f8d80c2e4a6695db7a99224aa1b21989506acefcacc37dc332dcb8ed83e04"
+    },
+    {
+      "path": "/Volumes/macData/projects/ios-zorn/zorn-kernel/drivers/clk/qcom/common.c",
+      "sha256": "e6d56c307b26cc49566bdc9864276b2bfaf1183c6d27e5752125c104283bbee6"
+    },
+    {
+      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/native/ios26-video/qcom,videocc-pineapple.h",
+      "sha256": "ad6f5b059ff519ab4f54dd9aab7059f2b322c1a2ff5d7b284ac14c1afff87209"
+    }
+  ],
+  "slots": [
+    null,
+    "video_cc_ahb_clk_src",
+    "video_cc_mvs0_clk",
+    "video_cc_mvs0_clk_src",
+    "video_cc_mvs0_div_clk_src",
+    "video_cc_mvs0_shift_clk",
+    "video_cc_mvs0c_clk",
+    "video_cc_mvs0c_div2_div_clk_src",
+    "video_cc_mvs0c_shift_clk",
+    "video_cc_mvs1_clk",
+    "video_cc_mvs1_clk_src",
+    "video_cc_mvs1_div_clk_src",
+    "video_cc_mvs1_shift_clk",
+    "video_cc_mvs1c_clk",
+    "video_cc_mvs1c_div2_div_clk_src",
+    "video_cc_mvs1c_shift_clk",
+    "video_cc_pll0",
+    "video_cc_pll1",
+    null,
+    "video_cc_sleep_clk_src",
+    null,
+    "video_cc_xo_clk_src"
+  ],
+  "checks": [
+    "Compared all 19 board hardware selections to MiCode designated initializers and all 22 numeric binding slots",
+    "Host ran selected native firmware namespace publication and lookup for every slot, three null slots, out-of-range index and malformed argument count",
+    "Synthetic CCF orphan-scan failure and real namespace allocator refusal retained board resources and excluded replay"
+  ],
+  "inputs_and_results": [
+    {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/video-provider-23g90/check-evidence.py",
+      "sha256": "0f6b0b24281cc2ae46fd0a8550e3b52397bc1c94b6dd806cbaa02980dd817dcc"
+    },
+    {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/video-provider-23g90/command.json",
+      "sha256": "cb5ceef46350a63209114438a0a64c3d066f5a6dde68b8fad044dddc3270627f"
+    },
+    {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/video-provider-23g90/build/result.json",
+      "sha256": "379308678dd9283483c0e90e0b311f1936ac847343d8368275f7ed571e25de7f"
+    },
+    {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/video-provider-23g90/build/clocks/branch-objects-host/result.json",
+      "sha256": "2ff32a8c716153cb4dfc7eea55193c5d330fe50f25ec4cd2f918525ae422a65f"
+    },
+    {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/video-provider-23g90/build/clocks/branch-objects-host/run.log",
+      "sha256": "215e51c17b676d9f1b1925616ad991d377c7b2e6782768007bd00f33996989c1"
+    },
+    {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/video-provider-23g90/build/clocks/1374-ZornGen7DarwinBoardOwner.cpo",
+      "sha256": "bbba01da88bccd9f5d7303bb9d32591869c68eb13bbdd068bc2ba9bfbda8babe"
+    },
+    {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/video-provider-23g90/build/clocks/1374-ZornGen7DarwinBoardOwner.d",
+      "sha256": "d608614646c7ab44306bd28bd43a95115fa5201e6158c3067930a261de04034e"
+    }
+  ],
+  "link": {
+    "kernel": {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/video-provider-23g90/build/kernel-link-only.macho",
+      "sha256": "2193bdf341f5849d85b9a16d8861ced1502de440fab801997b16ec569d9969a8"
+    },
+    "recipe": {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/video-provider-23g90/build/kernel-link-command.json",
+      "sha256": "bacfed8ef814b3ac085767bbbc755d1cb6ad50b58b6d862bf573d79154c87268"
+    },
+    "undefined_symbols": 0,
+    "startup_connected": false,
+    "boot_package_created": false
+  },
+  "adt": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/video-provider-23g90/build/native-adt/kernel.video.adt",
+    "sha256": "97f21659fa703c9065af35a4a3d15f43e953f08fd5ac042023044ecd8b6f5f6f"
+  },
+  "limitations": "Clock registration method only. Full probe ordering, reset controller registration, regulator proxy votes, runtime suspend/resume and consumer startup remain outstanding. No hardware execution, HEIC output or wallpaper verification."
+}

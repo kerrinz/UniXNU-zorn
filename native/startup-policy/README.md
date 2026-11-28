@@ -1,5 +1,19 @@
 # zorn temporary startup service policy
 
+iOS 26 native-root diagnostics use the separate optional
+[`--stock-watchdog-policy` integration](../../patches/storage/ios26-unixnu-ramblock/build-writable.py).
+It follows the same UniXNU-sheng `com.apple.watchdogd` launch override, with a
+policy prepared from the exact verified retained Data snapshot. All preceding
+job settings are preserved. The kernel checks PID 1, the admitted persistent
+Data mode, and successful arming of the independent K80 recovery watchdog
+before original launchd executes. It rejects changed input bytes or file
+identity, writes and verifies a new file, then atomically replaces the policy.
+This setting persists on iOS Data and is recorded in the candidate manifest;
+the preceding policy bytes and immutable Data snapshot remain archived.
+It is a diagnostic service policy, not an IOWatchdog backend or app acceptance.
+The [host check](../../patches/storage/ios26-unixnu-ramblock/check-watchdog-policy.py)
+uses local files to exercise rejection, failed I/O cleanup and atomic replacement.
+
 `--data-permissions` additionally restores numeric uid/gid/mode on 232 existing
 paths of the volatile RAM Data copy before launchd. `DataPermissions.h` and
 `data-permissions.json` record the readonly original template and the selected

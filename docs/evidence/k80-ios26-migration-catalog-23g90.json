@@ -1,0 +1,731 @@
+{
+  "device": "Redmi K80 (zorn), 92988a43",
+  "os": "iOS 26.6.2 (23G90)",
+  "purpose": "Determine how far native Data migration proceeds with the same skipsetup settings and stock app copy.",
+  "reference": {
+    "pr": "https://github.com/UniXNU/UniXNU/pull/41",
+    "source": "https://github.com/UniXNU/UniXNU/blob/2ab05c11ae80e8b59dac2d312f627e78cacc0fca/patches/xnu-12377/zzy-staged-system-apps.patch",
+    "xnu12377_patch_git_blob": "a096475cd7cad7cf00d018e342426401f18ee92a",
+    "skipsetup": "https://unixnu.com/zh/guide/skip-setup"
+  },
+  "previous_evidence": [
+    "k80-ios26-native-staging-23g90.json",
+    "k80-ios26-fresh-data-reset-2026-11-26.json"
+  ],
+  "input_comparison": {
+    "migration_preferences_and_buddy": {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/native-migration-catalog/boot-input-comparison.json",
+      "sha256": "1ff84682940843498feba436f027a91a01809c82ca7504f3a056e0561be944b7"
+    },
+    "launch_jobs": {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/native-migration-catalog/boot-jobs.json",
+      "sha256": "5b91f76d123df21c9a738eb13d62af517eecb0d763fcc5a7d604b01353d165d1"
+    },
+    "declared_plugin_metadata": {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/native-migration-catalog/declared-plugin-order.json",
+      "sha256": "a10c7ad2d3a4432c109844d9447fd45f5d37c48289d194386cec193409df4ac9"
+    },
+    "stock_and_candidate_catalog": {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/migration-plugin-inputs.json",
+      "sha256": "20c29a6694b8cdd0856d3b643165d985ce5cff3167c377a61255c5114f57842f"
+    },
+    "prior_full_to_catalog_build": {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/native-migration-catalog/input-check.json",
+      "sha256": "8a4d80a9f64f80ab65e89ab081c05892492332cdc3179a039bf675430f797d50"
+    },
+    "full_copy_inventory": {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/retained-native-staging/host-copy/inventory.json",
+      "sha256": "5d96a668e24e69f26de19ea38a4fd921530ed3137770a8e399b0880a6b58767d"
+    },
+    "notes": "12 migration preference files match between the earlier App-manifest-reading boot and the subsequent control. Both report SetupDone and SetupFinishedAllSteps true and SetupVersion 99. The sole differing top-level Buddy key was lastPrepareLaunchSentinel. The 57 plugin manifest inputs match on the two roots."
+  },
+  "ram_controls": [
+    {
+      "selection": "all 50 original apps",
+      "boot_tag": "f743ee373fd74178ac10e2f8793f7c34",
+      "boot_sha256": "ae38b872d5031376d0fa6ab7f308e375b4cfef3ac76e85b71de0dbb8e0d3f00a",
+      "kernel_sha256": "ab2dc1c15850e1e0aaaa737ad138a2c6256a699f76792ebf8712b35a7ff5e180",
+      "result": {
+        "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/native-migration-catalog/device-result.json",
+        "sha256": "991df391cf314aff740cd75985cc8cb0f320c6a21dd9995b1fcef130dd289525"
+      },
+      "catalog": {
+        "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/native-migration-catalog/catalog-result.json",
+        "sha256": "aedddab7e47400b2ad30b6d68ad3a2370f0bad71f5f4e12b1fd3c8406eb72ce1"
+      },
+      "recipe": {
+        "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/native-migration-catalog/recipe.json",
+        "sha256": "45517eac07e72c4f36b4d1e5f8d966196890d9bf1924c4dc672de8894e7b8b95"
+      },
+      "package": {
+        "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/native-migration-catalog/kernel/package-review.json",
+        "sha256": "25911bbce9e24ac7d4682321cc613756c57f848e492574f5ae197a1e95c15ebb"
+      },
+      "serial": {
+        "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/native-migration-catalog/kernel/observation-resume/trial/cdc.raw",
+        "sha256": "435379b8bec262eff530178249ae75abaca1a1c92d054ed538614a6b5f20ec7c"
+      },
+      "retained_backing_read_only": true,
+      "completed_copy_files": 5961,
+      "completed_copy_mib": 1122,
+      "native_plugin_manifest_opens": 55,
+      "native_plugin_executable_opens": [
+        "00LaunchServicesMigrator",
+        "ContainerMigrator"
+      ],
+      "services_and_directory_notifications": [
+        "datamigrator_exec",
+        "migrationpluginwrapper_exec",
+        "catalog_directory_open",
+        "native_catalog_directory_open"
+      ],
+      "samples": 12,
+      "first_capacity_error_sample": {
+        "transfer": 22,
+        "uptime_us": 158337188,
+        "errors": 28
+      },
+      "final_sample": {
+        "transfer": 31,
+        "uptime_us": 289421300,
+        "services": 27,
+        "all_info": "01fffdffffffdfff",
+        "all_exec": "0000000000004001",
+        "native_info": "01fffdffffffdfff",
+        "native_exec": "0000000000004001",
+        "private_pages": 327680,
+        "io_errors": 319,
+        "capacity_errors": 319
+      },
+      "apps_manifest_opens": [],
+      "registrar": {
+        "transfers": 12,
+        "finished": false,
+        "outcomes": {
+          "calculator": [],
+          "weather": [],
+          "settings": []
+        }
+      },
+      "twrp_return_seconds": 336.7394370419788,
+      "protected_windows": 7,
+      "peak_deci_c": {
+        "cpu": 598,
+        "gpu": 511
+      }
+    },
+    {
+      "selection": "Weather and Calculator",
+      "boot_tag": "13d6b57dcdf1406396bdd5df14325061",
+      "boot_sha256": "50f627eefac3a1be4e1a321d4b6c934d3d3216e06fedf0febd55bcf243b5438f",
+      "kernel_sha256": "8a2e3badbe1262979594745cebe0f7a8f2cbe91f879c2a7cb46d9bf236cd420b",
+      "result": {
+        "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/native-migration-catalog-pair/device-result.json",
+        "sha256": "154626accfb30fc9a92138863eefb03ac97cbe4bede6eb044c407eb69785a66b"
+      },
+      "catalog": {
+        "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/native-migration-catalog-pair/catalog-result.json",
+        "sha256": "b2b03dfb74326131251c9894794ce5c4fec9308bc9629ffde727e3b0cf15b58d"
+      },
+      "recipe": {
+        "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/native-migration-catalog-pair/recipe.json",
+        "sha256": "efac4a9de7cfb81e900b66469814b447924920b0451b366498284e763e291ccd"
+      },
+      "package": {
+        "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/native-migration-catalog-pair/kernel/package-review.json",
+        "sha256": "01d0d12834af9755e72aaa09788a2d9643b49291e1135c9e008d38591b4d5a40"
+      },
+      "serial": {
+        "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/native-migration-catalog-pair/kernel/observation-resume/trial/cdc.raw",
+        "sha256": "7fed1715e183206d2b39d5fa21c23b526ecafe1b9bc183ade0bfe1835f4571ce"
+      },
+      "retained_backing_read_only": true,
+      "completed_copy_files": 76,
+      "completed_copy_mib": 25,
+      "native_plugin_manifest_opens": 55,
+      "native_plugin_executable_opens": [
+        "00LaunchServicesMigrator",
+        "ContainerMigrator"
+      ],
+      "services_and_directory_notifications": [
+        "datamigrator_exec",
+        "migrationpluginwrapper_exec",
+        "catalog_directory_open",
+        "native_catalog_directory_open"
+      ],
+      "samples": 13,
+      "first_capacity_error_sample": null,
+      "final_sample": {
+        "transfer": 32,
+        "uptime_us": 289379431,
+        "services": 27,
+        "all_info": "01fffdffffffdfff",
+        "all_exec": "0000000000004001",
+        "native_info": "01fffdffffffdfff",
+        "native_exec": "0000000000004001",
+        "private_pages": 45791,
+        "io_errors": 0,
+        "capacity_errors": 0
+      },
+      "apps_manifest_opens": [],
+      "registrar": {
+        "transfers": 13,
+        "finished": false,
+        "outcomes": {
+          "calculator": [],
+          "weather": [],
+          "settings": []
+        }
+      },
+      "twrp_return_seconds": 336.7777913750033,
+      "protected_windows": 7,
+      "peak_deci_c": {
+        "cpu": 613,
+        "gpu": 515
+      }
+    }
+  ],
+  "acceptance": {
+    "stock_app_registration": false,
+    "stock_app_launch": false
+  },
+  "interpretation": [
+    "Each control observed the native migrator and wrapper and 55 of 57 plugin manifests. A plugin executable file open identifies a file operation only. It does not establish plugin completion or blocking.",
+    "All 319 reported I/O failures on the full-copy RAM control came from the 1280 MiB private page cap. The two-app control completed at 45791 resident 4 KiB pages and zero I/O errors with the same two plugin executable opens and no app registration result.",
+    "The existing skipsetup combination and a native target app manifest open have coexisted on K80. An interaction with another first-boot or user session condition remains possible."
+  ],
+  "regressions": [
+    "Full and two-app traversal with missing names, incorrect vnode type and valid directory listings (ASan/UBSan)",
+    "Catalog open masks on simultaneous callers, wrong prefixes and processes, resident-page capacity and independent serial line",
+    "Volatile overlay I/O and writable backend boundary regressions, serial copy reporting, actual 16 KiB arm64e complete link and boot package"
+  ],
+  "volume_source_comparison": {
+    "selected_apfs_source": {
+      "path": "out/zorn/release-23g90-verified/zorn/ios-26.6.2-23G90/zorn_ios26/kernel/native-build/source/bsd/miscfs/apfs/apfs_vfsops.c",
+      "sha256": "f8d3efd49152aea388cbc96ee5fd3876dfe19ab3b6efb329c6df6f1d4c19b61b"
+    },
+    "selected_apfs_object": {
+      "path": "out/zorn/release-23g90-verified/zorn/ios-26.6.2-23G90/zorn_ios26/kernel/native-build/obj26/DEVELOPMENT_ARM64_ZORN/bsd/DEVELOPMENT/apfs_vfsops.o",
+      "sha256": "7a601188d5fb05e7d050bb68f5b757f18d0fbda3adee4fb772db96d47b8dcef0"
+    },
+    "selected_object_command": {
+      "path": "out/zorn/release-23g90-verified/zorn/ios-26.6.2-23G90/zorn_ios26/kernel/native-build/obj26/DEVELOPMENT_ARM64_ZORN/bsd/DEVELOPMENT/apfs_vfsops.o.json",
+      "sha256": "dfb8c73c2c8dfd4e61dbe2d280e7cd07a7b2df9fb102276ac744579804f096c4"
+    },
+    "k80_link_list": {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/native-staging-persistent/kernel/link.filelist",
+      "sha256": "fa24bf15a7b2a1a2c8e3f6a28cf6b76bd515879f89d4f44cc7c248bf488fc93b"
+    },
+    "k80_data_mount": {
+      "path": "UniXNU-zorn/patches/storage/ios26-unixnu-ramblock/ZornPersistentDataInit26.inc",
+      "sha256": "18137e052adab81a71986f2bc578654a3a1206d4489c5bc2575971b88c0a69c6"
+    },
+    "upstream_mount_contract": {
+      "path": "UniXNU/scripts/check-native-data-mount-path.py",
+      "sha256": "435ab34f823ce55630233d780ca237935162ea2dcaa9eda518abf707836dfd88"
+    },
+    "upstream_revision": "627c932a1573483dd44c29b48a113c3761dd8f55",
+    "finding": "The K80 link includes an APFS VFS whose mount sets MNT_RDONLY and reports zero available blocks; the working K80 writable Data mount explicitly selects HFS. The UniXNU owner-Data reference validates a writable APFS mount. A boot argument alone cannot provide that backend. This source difference does not prove which interface the stock 23G90 user manager requires."
+  },
+  "persistent": {
+    "boot_tag": "d123c2b1d528415191d6d2b958241868",
+    "boot_sha256": "fc06fffe85f90abc0d58ca07aa31246780192e8e827754ce068814ec0d5f8dfc",
+    "kernel_sha256": "43d0e2d7ccd9f648579c44bfffb7dd094d78e0db7776130d6644d989c1c8b1b4",
+    "previous_persistent_raw_sha256": "9c5dab0c92a82d12e4bd8af7b24b8b8f65e167a9bc3f81fb7310c09f4f05cd4f",
+    "previous_present_pages": 216620,
+    "raw_sha256": "f9a0b20e7e9ef9ae7b83b408498e8e65b40b62a2de2b53c53e1a3600d30d429f",
+    "captured_nonseed_pages": 492800,
+    "receipt": {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/native-staging-persistent/kernel/snapshot/snapshot.json",
+      "sha256": "af58f213530b7e08ebce228b288b8c281b5e53ceef841f777e4f76f0cfb0f728"
+    },
+    "previous_input_checks": {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/native-staging-persistent/verified-input.json",
+      "sha256": "da7d53795b0f25eee39c48d075de51e0ab7ddf00e28be31f319e0adde5b2fd12"
+    },
+    "scope": {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/native-staging-persistent/kernel/observation-resume/ready.json",
+      "sha256": "b9fc8dc204bbb0e4dee86f1c451b0e4885a84a37b4fb30752680763ba2eca9d7"
+    },
+    "claim": {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/native-staging-persistent/kernel/observation-resume/trial/one-shot.claim.json",
+      "sha256": "663db4ca6dddd02a09bb29c91114df98bf72b1e724d37c86705576b5c16e769e"
+    },
+    "package": {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/native-staging-persistent/kernel/package-review.json",
+      "sha256": "cedeecc08640fa34a041730e5dfbdebf90d1fcb960e38ae65287d1323ccee353"
+    },
+    "recipe": {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/native-staging-persistent/recipe.json",
+      "sha256": "ebb7888a96b3c4350f03ff4d31270e87624055dcc52f87ca9f7503ade0920787"
+    },
+    "recovery": {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/native-staging-persistent/kernel/observation-resume/trial/run.json",
+      "sha256": "4fd18e8fb524df0b4f36a0a116d7bee216ed893d43e8529bece884c3f3a3193e"
+    },
+    "serial": {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/native-staging-persistent/kernel/observation-resume/trial/cdc.raw",
+      "sha256": "4bc057269dda55726bf6fbe8607a76abe543b44ef3ef0877dcae3a120b07c26c"
+    },
+    "marker_and_file_inventory": {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/native-staging-persistent/inbox-readback.json",
+      "sha256": "302ae10965e5384e78fc649fc2b96ae2c294091a59cd6e396822ed85ece1045a"
+    },
+    "data_continuity": {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/native-staging-persistent/kernel/observation-resume/data-continuity.json",
+      "sha256": "1a075c036cbcae12f1a317f3d097ea9daf3e7000784b317327cb4ef24a516641"
+    },
+    "data_template": {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/native-staging-persistent/kernel/snapshot/template-proof.json",
+      "sha256": "0899abdbea046efa0d7ecbde7fec2c2fd36f63c09b2ad9b285ce75fc06a8bbaf"
+    },
+    "native_log": {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/native-staging-persistent/kernel/snapshot/native-apps/native-app-state.json",
+      "sha256": "168db85bb975838c6581704d9e16689fa2c3e4c649067de4b3458f793f292d57"
+    },
+    "current_native_events": {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/native-staging-persistent/kernel/snapshot/native-apps/native-events.json",
+      "sha256": "4821c0f6711a2eb1d3d0ebc36a8690caaf5c1f5c54c459485ef344a95f40f058"
+    },
+    "native_boot_uuid": "7E7DF432-7202-4CE0-B4A1-34614D28BDD7",
+    "native_event_counts": {
+      "lsd": 120,
+      "installer_or_migration": 223,
+      "target_app_events": 0,
+      "migration_rows": 223,
+      "invalid_persona": 17,
+      "persona_list_failures_in_lsd_and_installer_streams": 0
+    },
+    "workspace_scan": {
+      "rebuild_events": [],
+      "directory_scans": [],
+      "bundle_inspections": {
+        "com.apple.Preferences": [],
+        "com.apple.mobileslideshow": [],
+        "com.apple.calculator": [],
+        "com.apple.weather": []
+      }
+    },
+    "installation_tool_output": "No target install event",
+    "camera": {
+      "frame": {
+        "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/native-staging-persistent/after-native-copy.jpg",
+        "sha256": "c886b94e150fd53629ad3ddee5938eed119d15fe75984eccfe9b5b2df2a30347"
+      },
+      "seconds_after_fastboot": 203.72,
+      "observed": "Apple logo; no lock screen or home screen visible in this frame"
+    },
+    "peaks_deci_c": {
+      "cpu": 508,
+      "gpu": 444
+    },
+    "observed_metal_loaded_processes": [],
+    "recovery_seconds": 336.9746413749526,
+    "protected_windows_sha256": {
+      "before": "ad7facb2586fc6e966c004d7d1d16b024f5805ff7cb47c7a85dabd8b48892ca7",
+      "after": "ad7facb2586fc6e966c004d7d1d16b024f5805ff7cb47c7a85dabd8b48892ca7",
+      "Data": "c0e97aa04664934c02336391204760f9e09979a43ce9b86991be2b9b32f2d300",
+      "Data_metadata": "c0e97aa04664934c02336391204760f9e09979a43ce9b86991be2b9b32f2d300",
+      "root_first_page": "dcc151e9be56544723d530dab161c172fc84cc38282756c82c7aa029751c751e",
+      "root_before": "ad7facb2586fc6e966c004d7d1d16b024f5805ff7cb47c7a85dabd8b48892ca7",
+      "root_after": "ad7facb2586fc6e966c004d7d1d16b024f5805ff7cb47c7a85dabd8b48892ca7"
+    },
+    "native_copy_terminal": [
+      [
+        19,
+        2,
+        5961,
+        1122,
+        0,
+        0
+      ]
+    ],
+    "readback": {
+      "expected_entries": 18628,
+      "seen": 18628,
+      "missing_entries": 0,
+      "verified_regular_files": 5961,
+      "verified_dirs": 12667,
+      "mismatches": 0,
+      "mismatch_examples": [],
+      "missing_examples": [],
+      "complete": true,
+      "verified_target_files": {
+        "Calculator.app": 18,
+        "Weather.app": 58
+      },
+      "full_marker": true,
+      "pair_marker": false,
+      "setup_done": true,
+      "finished_all_steps": true,
+      "last_system_version": "23G90",
+      "installed_targets": {
+        "containers/Bundle/Application": {
+          "directory_present": false,
+          "target_bundle_ids": []
+        },
+        "mobile/Containers/Bundle/Application": {
+          "directory_present": false,
+          "target_bundle_ids": []
+        }
+      },
+      "scope": "single-92988a43-ios26-d123c2b1d528-persistent-data-5037",
+      "raw_sha256": "f9a0b20e7e9ef9ae7b83b408498e8e65b40b62a2de2b53c53e1a3600d30d429f",
+      "previous_raw_sha256": "9c5dab0c92a82d12e4bd8af7b24b8b8f65e167a9bc3f81fb7310c09f4f05cd4f",
+      "manifest_sha256": "5d96a668e24e69f26de19ea38a4fd921530ed3137770a8e399b0880a6b58767d",
+      "previous_containers": 6,
+      "retained_containers": 6,
+      "current_containers": 6,
+      "original_stamp_preserved": true
+    },
+    "session_and_container_log": {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/native-staging-persistent/native-session-errors.json",
+      "sha256": "7f5c4aa944fabd569bcf50287cd22f6ba76a6ecdf27aaabee5d24f20661d9ec6"
+    },
+    "session_event_counts": {
+      "invalid_persona": {
+        "lsd": 17
+      },
+      "lsd_requires_user_container": {
+        "lsd": 17
+      },
+      "personal_persona_absent": {
+        "usermanagerd": 1
+      },
+      "statfs_session_501": {
+        "usermanagerd": 1
+      },
+      "could_not_fetch_persona_list": {
+        "containermanagerd": 183
+      },
+      "session_keybag_retrieved": {
+        "usermanagerd": 2
+      },
+      "created_personal_persona": {}
+    }
+  },
+  "comparison_of_native_user_container_queries": [
+    {
+      "boot_tag": "084643f08a2d49fb980265cf704c6193",
+      "native_boot_uuid": "C8317051-F063-4269-BBB8-D8FD910EAE81",
+      "device_result": {
+        "path": "out/zorn/ios26-persistent-data.ezyqnm/stock-app-mobile-handoff-root/native-union-persistent-log-final/device-result.json",
+        "sha256": "ef1f41dd70d205955e45daadffd262c9f581b57ff515a65cfe831f6961849533"
+      },
+      "native_events": {
+        "path": "out/zorn/ios26-persistent-data.ezyqnm/stock-app-mobile-handoff-root/native-union-persistent-log-final/snapshot/native-apps/native-events.json",
+        "sha256": "392dcbad5ecc34cdc477c8e488e7995a770f21d8655989996ec173bc138717e3"
+      },
+      "lsd_uid501_class10_queries": {
+        "NOPERSONA": 1
+      },
+      "lsd_user_container_aborts": 0,
+      "directories_scanned": [
+        {
+          "machTimestamp": 1919419875,
+          "count": 10,
+          "directory": "/Applications"
+        },
+        {
+          "machTimestamp": 1939836187,
+          "count": 16,
+          "directory": "/System/Library/CoreServices"
+        },
+        {
+          "machTimestamp": 1977322864,
+          "count": 50,
+          "directory": "/System/Library/AppPlaceholders"
+        },
+        {
+          "machTimestamp": 2209447392,
+          "count": 0,
+          "directory": "/private/preboot/Cryptexes/App"
+        },
+        {
+          "machTimestamp": 2209458963,
+          "count": 0,
+          "directory": "/private/preboot/Cryptexes/OS/System/Library/PrivateFrameworks"
+        },
+        {
+          "machTimestamp": 2209465008,
+          "count": 0,
+          "directory": "/private/preboot/Cryptexes/OS/System/Library/Frameworks"
+        }
+      ],
+      "rebuild": [
+        {
+          "machTimestamp": 1669889710,
+          "phase": "begin"
+        },
+        {
+          "machTimestamp": 2217156004,
+          "phase": "finish"
+        }
+      ],
+      "personal_persona_absent_message": true
+    },
+    {
+      "boot_tag": "c764984a0fb441a09b417b47a17f9226",
+      "native_boot_uuid": "7F27323E-1BE3-4DE7-9D02-A9313F2B5F2B",
+      "device_result": {
+        "path": "out/zorn/ios26-persistent-data.ezyqnm/stock-app-mobile-handoff-root/native-union-session-final/device-result.json",
+        "sha256": "7a96128de88204bd7622393997baa1d02f93334d06359d789a3b8461e7a8671f"
+      },
+      "native_events": {
+        "path": "out/zorn/ios26-persistent-data.ezyqnm/stock-app-mobile-handoff-root/native-union-session-final/snapshot/native-apps/native-events.json",
+        "sha256": "490d39e8478654f54c909f327011d0555d84f79a7eab76b1952f05d7461ae390"
+      },
+      "lsd_uid501_class10_queries": {
+        "SYSTEM_PROXY": 12
+      },
+      "lsd_user_container_aborts": 12,
+      "directories_scanned": [],
+      "rebuild": [],
+      "personal_persona_absent_message": true
+    },
+    {
+      "boot_tag": "d123c2b1d528415191d6d2b958241868",
+      "native_boot_uuid": "7E7DF432-7202-4CE0-B4A1-34614D28BDD7",
+      "device_result": {
+        "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/native-staging-persistent/persistent-result.json",
+        "sha256": "7961810fabdb518e51dc7414f7b26f1c5d1090627ad628cd6150334dfaa3f675"
+      },
+      "native_events": {
+        "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/native-staging-persistent/kernel/snapshot/native-apps/native-events.json",
+        "sha256": "4821c0f6711a2eb1d3d0ebc36a8690caaf5c1f5c54c459485ef344a95f40f058"
+      },
+      "lsd_uid501_class10_queries": {
+        "SYSTEM_PROXY": 17
+      },
+      "lsd_user_container_aborts": 17,
+      "directories_scanned": [],
+      "rebuild": [],
+      "personal_persona_absent_message": true
+    }
+  ],
+  "inherited_full_stock": {
+    "boot_tag": "f3b0978478e34d4ea4264cc7cfe9d091",
+    "boot_sha256": "a117616c761f0c412bc89a6ea9294a03b9a79c5cfa8987b589ff64c100c8c784",
+    "kernel_sha256": "0354c026a98c3a1312fb962fde27211dc10039f1a7ca3019188872f021bec086",
+    "inputs": {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/native-migration-inherited/verified-input.json",
+      "sha256": "e629a0cd6b582ca5abe11e1c8c921c43d0d435efc6d8a2d2f518ff787ab1c3cb"
+    },
+    "device_result": {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/native-migration-inherited/device-result.json",
+      "sha256": "c8d9b59fef8cc4a2b0b615b80ff97ae19e67d4f66a0603a3c356504e42fefbd5"
+    },
+    "catalog": {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/native-migration-inherited/catalog-result.json",
+      "sha256": "2ef89ea0ff28fba3f8d11127ba3f7aa9da52f63119518d650ca18f11a4db3d2e"
+    },
+    "callback_regression": {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/native-migration-inherited/native-callback-test.json",
+      "sha256": "3887b472d3baede77f6a4eabdaab1f9e348f8440cd9b72c8197da39a06afae24"
+    },
+    "source": {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/native-migration-inherited/recipe.json",
+      "sha256": "cbe2a49a55a61dbdff878021f96c75fd5e2ad5219717243e5a9c7cd21984436b"
+    },
+    "package": {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/native-migration-inherited/kernel/package-review.json",
+      "sha256": "1bdb472bc7e2c5708c43792cd9d73c1530b2a9b84067d3ae3e103b102ad2115d"
+    },
+    "serial": {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/native-migration-inherited/kernel/observation-resume/trial/cdc.raw",
+      "sha256": "ef3b2f2404cc3602934584b2cc23ac9b48df69b7c7f0ad4c6a5cf7ee7bdf0ebb"
+    },
+    "one_shot": {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/native-migration-inherited/kernel/observation-resume/trial/one-shot.claim.json",
+      "sha256": "2c13e02ed5050ebee0f40e2421b4eeec73c0d5f436847cd3b8e02977a3968e3c"
+    },
+    "preflight": {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/native-migration-inherited/kernel/observation-resume/protected-preflight.json",
+      "sha256": "57e6f6f75be30bda845840b580f26da948800e585eb1bdf816027ca13072ce76"
+    },
+    "source_continuity": {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/native-migration-inherited/kernel/observation-resume/data-continuity.json",
+      "sha256": "c41b05a378cdc73b3e3dd97b8eeb1c535855713549126a73416095824e44006b"
+    },
+    "recovery": {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/native-migration-inherited/recovery.json",
+      "sha256": "91ffcfb0175658b6948b7c3789e6b4f83bc4110fe2666e948bd5957fe739f717"
+    },
+    "private_initial_pages": 144,
+    "changed_seed": "12 migration preferences, LastSystemVersion only",
+    "native_copy": [
+      [
+        19,
+        3,
+        0,
+        0,
+        0,
+        0
+      ]
+    ],
+    "native_plugin_manifests": 55,
+    "native_plugin_executables": [
+      "00LaunchServicesMigrator",
+      "ContainerMigrator"
+    ],
+    "app_manifest_opens": [],
+    "registrar": {
+      "transfers": 13,
+      "finished": false,
+      "outcomes": {
+        "calculator": [],
+        "weather": [],
+        "settings": []
+      }
+    },
+    "catalog_samples": 13,
+    "last_sample": {
+      "transfer": 32,
+      "uptime_us": 290117864,
+      "services": 27,
+      "all_info": "01fffdffffffdfff",
+      "all_exec": "0000000000004001",
+      "native_info": "01fffdffffffdfff",
+      "native_exec": "0000000000004001",
+      "private_pages": 41617,
+      "io_errors": 0,
+      "capacity_errors": 0
+    },
+    "session_first_and_last_samples": [
+      {
+        "transfer": 20,
+        "bits": "8000000000000000"
+      },
+      {
+        "transfer": 32,
+        "bits": "8000000000000000"
+      }
+    ],
+    "first_empty_path_observed": true,
+    "mounts_before_first_empty_path": [],
+    "mounts_after_first_empty_path": [],
+    "native_statfs_samples": [
+      "4 statfs64 lookup 2 empty-path none none 00000000"
+    ],
+    "temperature_peak_deci_c": {
+      "cpu": 598,
+      "gpu": 507
+    },
+    "camera": [
+      {
+        "image": {
+          "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/native-migration-inherited/late-screen.jpg",
+          "sha256": "4d0b885dfb3cbf35bceb33801097f3d5c5530ef4902001a768d34861fa06eb02"
+        },
+        "seconds_after_fastboot_command": 171.33
+      }
+    ],
+    "camera_observation": "Apple logo and progress bar in the captured frame",
+    "protected_windows": 7,
+    "twrp_return_seconds": 336.3694327499834
+  },
+  "host_retained_apfs": {
+    "device_booted": false,
+    "device_layout_changed": false,
+    "source_boot_tag": "d123c2b1d528415191d6d2b958241868",
+    "source_physical_sha256": "f9a0b20e7e9ef9ae7b83b408498e8e65b40b62a2de2b53c53e1a3600d30d429f",
+    "physical_store_sha256": "40b24fba3f37df605341cb395f171a17a1263f1c01ad48fa3c3fcb28d8da9658",
+    "physical_store_bytes": 4294967296,
+    "filesystem": "Case-sensitive APFS",
+    "volume_uuid": "862D8079-D6DB-3125-BEDC-448CC49A140A",
+    "volume_uuid_preserved": true,
+    "volume_roles": [],
+    "inbox": {
+      "expected_entries": 18628,
+      "seen": 18628,
+      "missing_entries": 0,
+      "verified_regular_files": 5961,
+      "verified_dirs": 12667,
+      "mismatches": 0,
+      "mismatch_examples": [],
+      "missing_examples": [],
+      "complete": true,
+      "verified_target_files": {
+        "Calculator.app": 18,
+        "Weather.app": 58
+      }
+    },
+    "retained_container_identifiers": 6,
+    "skipsetup": true,
+    "last_system_version": "23G90",
+    "delta_from_clean_replay_pages": 2524,
+    "delta_from_physical_recovery_pages": 2601,
+    "delta_bytes": 10747332,
+    "standalone_mount": {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/retained-apfs-conversion/data/standalone-mount.json",
+      "sha256": "5951e54c05c8aeb02bf98b8edab862c7738957e2581adf3fcd0d5f10a553614f"
+    },
+    "bundle": {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/retained-apfs-conversion/data/export.json",
+      "sha256": "06654645b94cf79eae3ccfdc0fb7362a038e1eca6341ee7bb8e896e068580ab4"
+    },
+    "readback": {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/retained-apfs-conversion/retained/apfs-readback.json",
+      "sha256": "040269e16888c81e58e98d4c7d5c15ebe45df60968dac2a38c3a89f54a322ee8"
+    },
+    "raw_whole_disk_rehearsal": {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/retained-apfs-conversion/preflight.json",
+      "sha256": "7f3d65e4fa6cb1734f7c14f2c6098ffc6d855c293c6b7f9f044fc90ba705032e"
+    },
+    "partitioned_image_rehearsal": {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/retained-apfs-conversion/retained/rehearsal.json",
+      "sha256": "57ee6e213ca87d7dcc186518c58fab78a5eb500cdbf192f40e67653399c198a6"
+    },
+    "local_conversion": {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/retained-apfs-conversion/retained/conversion.json",
+      "sha256": "a69205d2acd79ab6acb53b255be1199af140279b2f946c9e946d42ee6f60acd9"
+    },
+    "delta_replay": {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/retained-apfs-conversion/pages/replay.json",
+      "sha256": "cb91a65a9147f5ddbef70b30af4bc117090d16a70096bb41d372a587855d7d19"
+    },
+    "export_regression": {
+      "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/retained-apfs-conversion/export-regression.json",
+      "sha256": "b8f9f790a853f8b265402a55cfd4a10b9b33a06e1b93f6d0be62630d9c8ed986"
+    },
+    "host_test_sources": [
+      {
+        "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/retained-apfs-conversion/partition-image.py",
+        "sha256": "797e1ec9e710eebccfd66739fe233e0dd01bdb764ede55002429624a2318b475"
+      },
+      {
+        "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/retained-apfs-conversion/host-convert.py",
+        "sha256": "a3a293f5bf167b7da3b2ae681664090e90604676199d5207632b1cb6337741a5"
+      },
+      {
+        "path": "out/zorn/ios26-stock-app-scan-inputs-23g90/retained-apfs-conversion/audit-converted.py",
+        "sha256": "c6db90769175c90c28c65c4f3052988946c0dbdc729dc7a3a8a824a9c03fd6a4"
+      }
+    ],
+    "export_tool": {
+      "path": "UniXNU-zorn/patches/storage/ios26-unixnu-ramblock/export-retained-apfs.py",
+      "sha256": "f1df88ce79ec85324fcf533ce974919e2e4ba22474d89f5b33a9f7d334b3c2fe"
+    },
+    "ipsw_inventory": {
+      "path": "out/zorn/ios26-feasibility-20261107/donor-inventory/inventory.json",
+      "sha256": "f951611b1af6ed48a11e88c6ff9b4ae02837c93eaaa3ffd9305ffe4108a6093a"
+    },
+    "original_bundle_inventory": {
+      "path": "out/zorn/ios26-feasibility-20261107/donor-kernel/fileset.json",
+      "sha256": "40849118f1342870fadcb1e60cba649eac9b419701b9b6320ee6d6f69de1d4b7"
+    },
+    "upstream_arm64e": {
+      "path": "UniXNU/docs/porting/arm64e.md",
+      "sha256": "05c01e7f00fd32611013e7ffb49af3445d19fc0cb73df30a5913ad3e977b4190"
+    },
+    "upstream_prelink_contract": {
+      "path": "UniXNU/docs/drivers/xnu-prelink.md",
+      "sha256": "0ea84aa30668f5aef46c4d379002f13c8015488fc17c87bc892226201a1fe17d"
+    },
+    "selected_k80_os_profile": {
+      "path": "UniXNU-zorn/profiles/os/ios-26.6.2-23G90/profile.toml",
+      "sha256": "b34d9c1739e1ea3b98a50b62651e0a8109b5b1023abf6fb51288a760c823ee75"
+    },
+    "runtime_status": "The 23G90 IPSW inventory lists original APFS and IOStorageFamily. The linked K80 16 KiB kernel selects the read-only filesystem shown in volume_source_comparison. Native writable APFS mounting, a personal session, App registration and launches remain unverified."
+  }
+}

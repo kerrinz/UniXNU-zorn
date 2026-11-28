@@ -1,6 +1,6 @@
 # Redmi K80 iOS 26 · v366 显示与 FT3683 接续验证
 
-设备为 92988a43／zorn／slot A。v366、v363 和 v367 使用各自独立的一次性范围和原 v297 只读根，各启动一次。三次均自动回到 TWRP，七组保护区、GPT、根清单及 BCB 整页和尾部校验通过，根和 Data 写入均为零。更早的行段调度及 v365 部分串口归档仍见[前期交接](handoff-2026-11-19-k80-ios26-v363-v366.md)。
+设备为 92988a43／zorn／slot A。v366、v363、v367 和 v368 使用各自独立的一次性范围和原 v297 只读根，各启动一次。四次均自动回到 TWRP，七组保护区、GPT、根清单及 BCB 整页和尾部校验通过，根和 Data 写入均为零。更早的行段调度及 v365 部分串口归档仍见[前期交接](handoff-2026-11-19-k80-ios26-v363-v366.md)。
 
 ## v366 串口与 GPU 呈现
 
@@ -20,6 +20,12 @@ v367 在 333.576 秒自动回到 TWRP。串口截图和归档逐字节重放通�
 
 ## v368 按 UFS 就绪顺序启动触控
 
-`GenericARMPE` 对原生根配置延后触控启动。UFS 完成 APPs SMMU 发布尝试并确认原根设备注册后，由现有入口创建 FT3683 线程。触控保留实际 aperture、GPII 空闲、UFS 锁、bank 和故障保留检查。补丁重放、43 个 arm64e 对象重编、1,400 个对象完整链接、FAT 内核替换及串口／Recovery 回归通过。启动 ID 为 `0b1d9fe655b34f3cbcf0aa993fe6430b`，启动镜像 SHA-256 为 `50a32030ab3b32ced3a272d360eadefbadefe9a3031c48a8e5dd56a7cf16f6aa`。根注册失败的原生根启动将跳过触控。实际申请和释放需用 v368 的独立实机范围验证。[补丁](../patches/touch/ios26-apps-smmu-after-root368/candidate.patch) · [离线证据](evidence/k80-ft3683-v368-after-root-offline-2026-11-19.json)
+`GenericARMPE` 对原生根配置延后触控启动。UFS 完成 APPs SMMU 发布尝试并确认原根设备注册后，由现有入口创建 FT3683 线程。触控保留实际 aperture、GPII 空闲、UFS 锁、bank 和故障保留检查。补丁重放、43 个 arm64e 对象重编、1,400 个对象完整链接、FAT 内核替换及串口／Recovery 回归通过。启动 ID 为 `0b1d9fe655b34f3cbcf0aa993fe6430b`，启动镜像 SHA-256 为 `50a32030ab3b32ced3a272d360eadefbadefe9a3031c48a8e5dd56a7cf16f6aa`。根注册失败的原生根启动将跳过触控。[补丁](../patches/touch/ios26-apps-smmu-after-root368/candidate.patch) · [离线证据](evidence/k80-ft3683-v368-after-root-offline-2026-11-19.json)
+
+实机 v368 在 333.202 秒自动回到 TWRP。完整串口、截图和 Recovery 归档独立重放一致。触控越过 aperture 检查，因一次非阻塞 UFS 取锁遇忙而拒绝。GPII 0 未分配，两条 SID 仍为未匹配即 fault。GPU 已知图像和 fence 2 通过。500 ms 锁屏窗完成 15 次换帧，2 次拒绝。[实机证据](evidence/k80-ft3683-v368-after-root-device-2026-11-19.json)
+
+## v370 有界 UFS 取锁和现场复查
+
+保留 v368 的启动顺序。在睡眠间隔中保持 UFS 锁可用，取锁上限为 250 ms。持锁后在唯一一次可能的 attach 前复查 SE4、静态 GPII 0、动态 GPI 和停止请求。复查失败会阻止后续 GPIO 操作，并由 `K80FT370` 导出 `quiescence_lost` 与已读取的 IDR1。常规 GPIO 准备也重新采样，故障保留逻辑沿用。v369 的离线初稿保存在独立构建中。v370 的补丁重放、43 个 arm64e 对象、1,400 个输入完整链接、FAT 回读和串口／Recovery 回归均通过。启动 ID 为 `21b3c1e0978942b9bc77479c9f68411a`，启动镜像 SHA-256 为 `75083da17201840d838a3374f3344a2471abf8694ff90c928b39daa0c4567f33`。[补丁](../patches/touch/ios26-apps-smmu-ufs-lock370/candidate.patch) · [离线证据](evidence/k80-ft3683-v370-ufs-lock-offline-2026-11-19.json)
 
 SM8650 GPI SPI 公共控制接续已有 ring 实现，按小米内核固定提交 `d9e81e6bcc4ac43c247dcbd382d1d8ff1e5f22d9` 的事件环、TX／RX、SE4 scratch 和命令 IRQ 顺序建立状态。ASan 和 UBSan 通过控制与 ring 测试，覆盖错误 IRQ、超时、失去时钟和无法确认停机时保留资源。iOS26 仍需接通真实 MMIO、IRQ 和 SMMU 所有者，再开始有界 SPI DMA。完整 Metal 呈现、客户端退出与资源回收，以及 FT3683 受控触点和边缘验收仍待完成。[GPI 控制](../soc/sm8650/GpiSpiControl.h) · [离线证据](evidence/k80-ft3683-gpi-control-offline-2026-11-19.json)

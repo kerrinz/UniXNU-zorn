@@ -149,3 +149,16 @@ patches/gpu/ios26-staged-successor473/candidate.patch -whitespace
 patches/gpu/ios26-touch-geni-inventory360/*.patch -whitespace
 patches/gpu/ios26-touch-geni-kernel-abi361/*.patch -whitespace
 patches/touch/k80-geni-poll-only/*.patch -whitespace
+
+# Unified diff context lines may contain the required leading space.
+patches/storage/ios26-retained-data-ro/candidate.patch whitespace=-blank-at-eol
+patches/storage/ios26-unixnu-ramblock/ramblock.patch whitespace=-blank-at-eol
+patches/storage/ios26-stock-app-view/bindfs-vget.patch -whitespace
+patches/storage/ios26-stock-app-view/bindfs-root-vget.patch -whitespace
+patches/storage/ios26-stock-app-view/native-union-getattrlistbulk.patch -whitespace
+patches/storage/ios26-stock-app-view/native-union-lower-directory.patch -whitespace
+# Preserve the exact upstream bootargs hunk; application and compilation validate it.
+patches/storage/ios26-unixnu-ramblock/native-builtin-bootargs.patch -whitespace
+# Unified-diff tab context; the native builder applies with --whitespace=error.
+patches/storage/ios26-keystore-output/output-completion.patch -whitespace
+patches/storage/ios26-apfs-volume/*.patch whitespace=-space-before-tab

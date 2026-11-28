@@ -1,0 +1,125 @@
+{
+  "date": "2026-11-26",
+  "result": "Native PAS sequence and noncacheable metadata integrated in an isolated 16KiB arm64e full kernel. Host tests pass; no hardware execution or startup caller.",
+  "previous": "docs/evidence/k80-ios26-iris-cpu-window-2026-11-26.json",
+  "sources": {
+    "manifest": {
+      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/native/ios26-video/SCM-SOURCES.json",
+      "sha256": "cc5b94bab50dc4cbc13d0ccd2dcb9c81bfa5ca994726891af8e15985fffd3b1d",
+      "bytes": 3132
+    },
+    "archive": {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/pas-r2/source-inputs/receipt.json",
+      "sha256": "17978fcd3df2376e34dcc679309e64dd90ce978d94dafe5b7c1fbfea0cabcb5c",
+      "bytes": 42298
+    }
+  },
+  "implementation": {
+    "loader": "native/ios26-video/IrisFirmwareLoader26.cpp",
+    "metadata": "native/ios26-video/IrisFirmwareMetadata26.cpp",
+    "board": "native/video/board/ZornIrisResources.h",
+    "sequence": [
+      "Prepare opaque MDT metadata with actual existing 16KiB memory backend and WC conversion",
+      "Acquire isolated firmware CPU window",
+      "Acquire the existing normal SCM gate and resolve ARM64 convention",
+      "PAS_IS_SUPPORTED(9), INIT_IMAGE(9,metadata), MEM_SETUP(9,base,span) when relocatable",
+      "Copy opaque image, DSB, check unmap, seal CPU lease",
+      "AUTH_AND_RESET(9)",
+      "Retire consumed metadata through the existing native backend",
+      "MEM_PROTECT_VIDEO_VAR with pinned SM8650 ranges matching current K80 FDT pools"
+    ],
+    "cache_correction": "MiCode mdt_loader requires continuous aligned noncacheable PAS metadata to avoid XPU violations during INIT_IMAGE. Previous clean-only preparation did not establish this attribute. The new code calls existing makeWriteCombined, propagates failure and retains quarantined pages.",
+    "lifetime": "Before metadata address submission, normal retirement is allowed. After submission and before successful AUTH, no release or error-triggered PAS shutdown/reset. After AUTH success, metadata may retire normally; VPU/queue quiescence is not inferred.",
+    "runtime_caller_connected": false,
+    "default_release_changed": false
+  },
+  "validation": {
+    "result": {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/pas-r2/result.json",
+      "sha256": "f7a9da287dedbc7383112ef061ffd2c40c1c73a3517e817915f291384c6e4aa3",
+      "bytes": 305110
+    },
+    "full_kernel": {
+      "kernel": {
+        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/pas-r2/kernel-link-only.macho",
+        "sha256": "ce3ce1c2ce6d4300025ccaddcee29028b5261a72f73cd34a4287cbc6d4052e17"
+      },
+      "recipe": {
+        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/pas-r2/kernel-link-command.json",
+        "sha256": "38e4a47b7034a8d6c9be8a5fbabe3b7f4e59c262370c1d0c97858674779fef93"
+      },
+      "undefined_symbols": 0,
+      "startup_connected": false,
+      "boot_package_created": false
+    },
+    "host_logs": {
+      "pas-run.log": {
+        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/pas-r2/pas-run.log",
+        "sha256": "a9f248bf9037fba967d67f0be145b567cce332aadbfec556eb431a3539557633",
+        "bytes": 137
+      },
+      "metadata-run.log": {
+        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/pas-r2/metadata-run.log",
+        "sha256": "6004a4504ae007a5a1539920f888d2c88be0d229efc9b1cf76be9b652f4c2f9c",
+        "bytes": 110
+      },
+      "window-lease-run.log": {
+        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/pas-r2/window-lease-run.log",
+        "sha256": "01dc081a795c6320b662f65dbcb7dc3656775f8abd18149a641e75ac29d21f22",
+        "bytes": 119
+      },
+      "host-run.log": {
+        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/pas-r2/host-run.log",
+        "sha256": "17007af603e0f197f4b3c5019f78d7c051eed5579dd7fcf68f52a33ece01751a",
+        "bytes": 108
+      },
+      "gen2-run.log": {
+        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/pas-r2/gen2-run.log",
+        "sha256": "18849fdd24df0b0536bf207ec5af57f5e6a10681f766819e5f3245bc1427c451",
+        "bytes": 106
+      },
+      "firmware-run.log": {
+        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/pas-r2/firmware-run.log",
+        "sha256": "db22301c92e82bbc1a22556ae6c02bb507ce6a0b96926ed3912d924cb12c20e0",
+        "bytes": 198
+      }
+    },
+    "coverage": [
+      "ASan/UBSan executes the actual PAS loader, shared SCM register encoder and interrupted continuation; raw SMC/memory/window/gate boundaries are explicitly host fixtures.",
+      "Tests success, context/gate/prepare/window/support refusal, BUSY and service error, successful interrupted continuation and exhausted budget, copy/seal refusal, AUTH failure, metadata-release failure and protection-call failure.",
+      "Metadata tests cover WC conversion before publication/hold, quarantined conversion failure and retention, native page ABI, allocation and publication failures.",
+      "Existing queue/Gen2/opaque K80 firmware and CPU-window regressions rerun for the changed shared board header and link composition.",
+      "Actual arm64e recipes compiled new/affected objects, rebuilt three kernel mapping units and linked the full kernel with zero undefined symbols. Existing SCM objects are required once each in the link."
+    ],
+    "link_warning_comparison": {
+      "kernel_log": {
+        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/pas-r2/kernel-link.log",
+        "sha256": "74fb40e052dd7e4b349b43f1e0d9b0560244edfa4848d2a6812e0b2053b6442c",
+        "bytes": 803
+      },
+      "baseline_log": {
+        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/window-r1/kernel-link.log",
+        "sha256": "74fb40e052dd7e4b349b43f1e0d9b0560244edfa4848d2a6812e0b2053b6442c",
+        "bytes": 803
+      },
+      "identical": true,
+      "note": "Retained baseline segment_order/sectalign warnings. This link check does not qualify startup or kernel layout on hardware."
+    },
+    "earlier_attempt": {
+      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/pas-r1/pas-build.log",
+      "result": "Host fixture compile initially stopped on unused private member warnings. Fixture now checks its native class initial state. Original log retained."
+    }
+  },
+  "risks_and_remaining": [
+    "No source-backed VPU power/clock/reset startup owner is connected; invoking this loader before those real prerequisites is invalid.",
+    "The shared SCM gate serializes participating callers only, and cannot prove conduit/security epoch or physical ownership.",
+    "Interrupted-entry budget is not a wall-clock timeout. A nonreturning SMC still requires an independent Recovery watchdog.",
+    "One-shot fixed reservation ownership remains retained. Normal shutdown/reload and post-runtime DMA retirement remain to be implemented.",
+    "No VPU/PAS/SMMU/IRQ/HFI/HEVC/HEIC or wallpaper hardware acceptance. Native system-App personal-session issue remains unresolved.",
+    "The link-only kernel inherits the baseline identity and is not a fresh boot trial. No boot package was made."
+  ],
+  "next_action": "Integrate the real video power/clock/reset owner from pinned source and K80 resources, then connect the loader and bounded HFI bring-up with a fresh exact boot identity and automatic Recovery.",
+  "phone_access": false,
+  "disassembly_or_reverse_engineering": false,
+  "commit_created": false
+}

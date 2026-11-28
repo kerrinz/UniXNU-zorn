@@ -1,0 +1,95 @@
+{
+  "scope": "Existing K80 source-authored SCM objects already linked in the iOS26 kernel; not new raw assembly or a 4KiB object import",
+  "components": [
+    {
+      "recipe": "1264-1264-ZornGen7ScmRegisters.cpo.command.json",
+      "files": [
+        {
+          "name": "ZornGen7ScmRegisters.cpp",
+          "sha256": "53275c1c429b5da0edd1b6a4dd31549b773943ed87f168d0973ef19dc3a794a0"
+        },
+        {
+          "name": "ZornGen7ScmRegisters.h",
+          "sha256": "3f1d6fd75a55fbe3d516867f33d75d7b2561e21ad47caf9e272dd22326fee209"
+        }
+      ]
+    },
+    {
+      "recipe": "1266-1266-ZornGen7Smccc.cpo.command.json",
+      "files": [
+        {
+          "name": "ZornGen7SmcccBuild26.S",
+          "sha256": "bbc4726936badc0e1c1d309ea953d4bbde7638281c4b8bd48e1195fcccd5a010"
+        },
+        {
+          "name": "ZornGen7Smccc.S",
+          "sha256": "97bb7d7081024b846137629842ff1600a59da60559e6a3866ace2658a20abad1"
+        },
+        {
+          "name": "ZornGen7Smccc.h",
+          "sha256": "d307f1f156ebdafb89b1353a6bc0645a3be553f4638e316fe347a56814831290"
+        }
+      ]
+    },
+    {
+      "recipe": "1267-1267-ZornGen7ScmConvention.cpo.command.json",
+      "files": [
+        {
+          "name": "ZornGen7ScmConvention.cpp",
+          "sha256": "f0647d5f60936d76548e964f13aad423a8033d350102165f7187076eadc49b79"
+        },
+        {
+          "name": "ZornGen7ScmConvention.h",
+          "sha256": "d6e837dd63d0b980117995443117fc535cde8e87c10a2f02faa5afcbe5cb7f4e"
+        }
+      ]
+    },
+    {
+      "recipe": "1313-1313-ZornGen7ScmNormalGate26.cpo.command.json",
+      "files": [
+        {
+          "name": "ZornGen7ScmNormalGate26.cpp",
+          "sha256": "2147c9538850479f035eb5bbc1b76bfdb6f6527ab7a905c64ff67ff9a8c62154"
+        },
+        {
+          "name": "ZornGen7ScmNormalGate26.h",
+          "sha256": "5337483f7b13aec9d3d692c6229c0dce1628f607b49df3eadf57250faa762f9e"
+        }
+      ]
+    }
+  ],
+  "public_sources": [
+    {
+      "repository": "https://github.com/MiCode/Xiaomi_Kernel_OpenSource",
+      "revision": "d9e81e6bcc4ac43c247dcbd382d1d8ff1e5f22d9",
+      "files": [
+        {
+          "path": "drivers/firmware/qcom_scm.c",
+          "sha256": "b80d2022bf05689801815c5e13d94041be1b9683eae00c6f5691dfe806e68080"
+        },
+        {
+          "path": "drivers/firmware/qcom_scm.h",
+          "sha256": "777ebd4d0389453868372f9e41610cfb461de66a11a202dc2123ef6b3aea836a"
+        },
+        {
+          "path": "drivers/soc/qcom/mdt_loader.c",
+          "sha256": "20831e97abfa74effe2cdb1d160dba767a8769421f3366ae460d9a40728b5c2f"
+        }
+      ]
+    },
+    {
+      "repository": "https://github.com/torvalds/linux",
+      "revision": "4dce97c6c265544342e716e62fd24bbb232590c5",
+      "files": [
+        {
+          "path": "drivers/media/platform/qcom/iris/iris_firmware.c",
+          "sha256": "0468882edc7f00e728050194205ccc3c7be1bd0f9302bd36947f8b3b40d8efe0"
+        },
+        {
+          "path": "drivers/media/platform/qcom/iris/iris_platform_vpu3x.c",
+          "sha256": "c1c51aa3027764549e8184cfc3bf33c988613eb9db4b898bcf4586344000e529"
+        }
+      ]
+    }
+  ]
+}

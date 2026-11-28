@@ -1,0 +1,65 @@
+{
+  "scope": "K80 direct-toggle retain-regs CFG_GDSCR video power-domain backend; independent from GPU CX hardware-status branch",
+  "repository": "https://github.com/MiCode/Xiaomi_Kernel_OpenSource",
+  "revision": "d9e81e6bcc4ac43c247dcbd382d1d8ff1e5f22d9",
+  "upstream_path": "drivers/clk/qcom/gdsc-regulator.c",
+  "retained_path": "upstream/gdsc-regulator.c",
+  "sha256": "2a4dada01ec305bb68f6a7ef9bd9bb25f9ebef43c2239fd25e65d23c56d233aa",
+  "board_evidence": {
+    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/live-tree/recovery.dtb",
+    "sha256": "98a54d307507fa9e18705946238b129c31b81b8bee4344c60a310c58a192a77a"
+  },
+  "selected_properties": {
+    "controller": {
+      "path": "/soc/qcom,gdsc@aaf804c",
+      "reg": [
+        179273804,
+        4
+      ],
+      "cfg_gdscr": true,
+      "retain_regs": true,
+      "parent_phandle": 235,
+      "clock_specifier": [
+        44,
+        187
+      ],
+      "supports_hw_trigger": false
+    },
+    "hardware": {
+      "path": "/soc/qcom,gdsc@aaf80a4",
+      "reg": [
+        179273892,
+        4
+      ],
+      "cfg_gdscr": true,
+      "retain_regs": true,
+      "parent_phandle": 248,
+      "clock_specifier": [
+        44,
+        187
+      ],
+      "supports_hw_trigger": true
+    }
+  },
+  "absent_properties": [
+    "hw-ctrl-addr",
+    "domain-addr",
+    "qcom,collapse-vote",
+    "mboxes",
+    "qcom,enable-root-clk",
+    "qcom,force-enable-root-clk",
+    "qcom,skip-logic-collapse",
+    "qcom,no-status-check-on-disable",
+    "qcom,skip-disable-before-sw-enable",
+    "qcom,skip-disable",
+    "qcom,gds-timeout",
+    "qcom,clk-dis-wait-val",
+    "clock-names",
+    "interconnect-names",
+    "sw-reset",
+    "acd-reset",
+    "acd-misc-reset",
+    "qcom,no-config-gdscr"
+  ],
+  "limits": "Only register transitions. Real parent regulator references, clock access, exclusion, mapping lifetime and firmware/DMA quiescence remain board-owner requirements; no hardware invocation."
+}
