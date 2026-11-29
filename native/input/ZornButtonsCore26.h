@@ -8,7 +8,7 @@
 #define ZORN_BUTTONS_CORE26_H
 
 #include <stdint.h>
-#include "../../../UniXNU-sheng/package/BootResetCore.h"
+#include "BootResetCore.h"
 
 enum {
     ZBTN_CORE_BASE = 0xc400000u, ZBTN_CORE_SIZE = 0x3000u,
