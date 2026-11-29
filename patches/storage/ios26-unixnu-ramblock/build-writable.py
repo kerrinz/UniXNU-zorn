@@ -552,6 +552,8 @@ def main():
                         help='hide /System/Library/AppPlaceholders on HFSX Data so lsd/installd register full /Applications stock apps')
     parser.add_argument('--ui-swipe', action='store_true',
                         help='schedule a one-shot synthetic swipe-up via ZornTouchEventService26 after boot')
+    parser.add_argument('--zorn-buttons', action='store_true',
+                        help='enable K80 physical Power/Vol+/Vol- buttons driver via SPMI PMIC arbiter + IOHIDEventService')
     args = parser.parse_args()
     for name, value in vars(args).items():
         if isinstance(value, Path):
@@ -604,7 +606,7 @@ def main():
         parser.error('The two observers share reserved CDC slots; select exactly one')
     if native_observation and not (args.trace_stock_persona_bootstrap and args.signed_native_root):
         parser.error('Native boot output requires the signed root and bootstrap trace')
-    if args.startup_dim10 and not (args.isolated_migration or (native_observation and args.prepare_session_directories)):
+    if args.startup_dim10 and not (args.isolated_migration or args.prepare_session_directories):
         parser.error('Startup dim10 requires the original output receipt and the recovery-ready startup gate')
     start_wait = args.persistent_start_delay_ms or args.persistent_start_gpu_ready_ms
     if (not 0 <= args.persistent_start_delay_ms <= 10000
@@ -1117,6 +1119,47 @@ static unsigned zorn_gpu_serial_next265''')
         hook = '    const auto root = owner->bindRoot(index, start, bytes);'
         owner_source = checked_replace(owner_source, hook,
             '    zorn26_ui_swipe_schedule();\n' + hook)
+    if args.zorn_buttons:
+        inp = BUILD['REPO'] / 'native/input'
+        for name in ('BootResetCore.h', 'ZornButtonsCore26.h', 'ZornButtons26.inc'):
+            shutil.copyfile(inp / name, source / name)
+        owner_source = checked_replace(owner_source,
+            'extern "C" void zorn26_boot_stage328(unsigned stage);',
+            f'#include "{source / "ZornButtons26.inc"}"\n'
+            'extern "C" void zorn26_boot_stage328(unsigned stage);')
+        hook = '    const auto root = owner->bindRoot(index, start, bytes);'
+        owner_source = checked_replace(owner_source, hook,
+            '    zorn26_buttons_schedule();\n' + hook)
+        owner_source = checked_replace(owner_source, '    char thermal[26];', '''    {
+        char btn[96];
+        const int bytes = snprintf(btn, sizeof(btn), ",btn26=%d/%d/%d/%x/%d/%d/%d/%x/%d/%d",
+            (int)zorn_buttons_stats[0], (int)zorn_buttons_stats[1], (int)zorn_buttons_stats[2],
+            (unsigned)zorn_buttons_stats[3], (int)zorn_buttons_stats[4], (int)zorn_buttons_stats[5],
+            (int)zorn_buttons_stats[6], (unsigned)zorn_buttons_stats[7], (int)zorn_buttons_stats[8],
+            (int)zorn_buttons_stats[9]);
+        if (bytes > 0 && unsigned(bytes) < sizeof(btn))
+            size = ZornQueueAdmission397::append(line, cap, size, btn, unsigned(bytes));
+    }
+    char thermal[26];''')
+        btn_cad_hook = '    if (idle && completed >= 16) return cadencePacket571(line, cap, completed);'
+        owner_source = checked_replace(owner_source, btn_cad_hook, '''    if (idle && completed >= 16) {
+        static int32_t lastBtnIrq = -1, lastBtnRep = -1, lastHal = -9999;
+        static uint32_t lastBtnRaw = 0xffffffffu, lastLmask = 0xffffffffu;
+        const int32_t curIrq = zorn_buttons_stats[1];
+        const int32_t curRep = zorn_buttons_stats[2];
+        const uint32_t curRaw = __atomic_load_n(&zorn_buttons_raw_rt, __ATOMIC_RELAXED);
+        const uint32_t curLmask = __atomic_load_n(&zorn_buttons_last_mask, __ATOMIC_RELAXED);
+        const int32_t curHal = __atomic_load_n(&zorn_null_audio_hal_status, __ATOMIC_RELAXED);
+        if (curIrq != lastBtnIrq || curRep != lastBtnRep || curRaw != lastBtnRaw || curLmask != lastLmask || curHal != lastHal) {
+            lastBtnIrq = curIrq; lastBtnRep = curRep; lastBtnRaw = curRaw; lastLmask = curLmask; lastHal = curHal;
+            const int n = snprintf(line, cap, "K80 BTN26 st=%d irq=%d rep=%d mask=%x lmask=%x pon=%02x gpio=%02x spur=%d hal=%d\\r\\n",
+                (int)zorn_buttons_stats[0], (int)curIrq, (int)curRep, (unsigned)zorn_buttons_stats[3],
+                (unsigned)curLmask, (unsigned)((curRaw >> 8) & 0xffu), (unsigned)(curRaw & 0xffu),
+                (int)zorn_buttons_stats[9], (int)curHal);
+            if (n > 0 && unsigned(n) < cap) return unsigned(n);
+        }
+        return cadencePacket571(line, cap, completed);
+    }''')
     if args.startup_dim10:
         display = BUILD['REPO'] / 'native/display'
         for name in ('ZornDsiBrightness.h', 'ZornStartupBrightness26.inc'):
@@ -1292,9 +1335,9 @@ extern "C" bool zorn26_wait_persistent_start_gpu(unsigned timeoutMs)
         shutil.copyfile(HERE / root_selector.name, root_selector)
     if args.signed_native_root or args.startup_dim10:
         names['1302-ZornPlatformTrial26.o'] = source / 'ZornPlatformTrial26.c'
-    if args.trace_migration_vfs or args.trace_stock_session_statfs:
+    if args.trace_migration_vfs or args.trace_stock_session_statfs or args.hfs_hide_app_placeholders:
         names['0468-vfs_syscalls.o'] = source / 'vfs_syscalls.c'
-    if args.trace_stock_app_opens:
+    if args.trace_stock_app_opens or args.hfs_hide_app_placeholders:
         names['vfs_vnops.o'] = source / 'vfs_vnops.c'
     sdk_recipe_pins = {'vfs_vnops.o': STOCK_OPEN_PINS, 'sys_persona.o': STOCK_PERSONA_PINS,
                        'MiniAppleKeyStore.cpo': STOCK_KEYSTORE_PINS,
@@ -1397,11 +1440,40 @@ extern "C" bool zorn26_wait_persistent_start_gpu(unsigned timeoutMs)
                 calls += ('\t\terror = zorn26_prepare_session_directories(p);\n'
                           '\t\t__atomic_store_n(&zorn26_session_dir_errno, error, __ATOMIC_RELEASE);\n'
                           '\t\tif (error) goto bad_notrans;\n')
+            if args.zorn_buttons:
+                hal_bundle_src = BUILD['REPO'].parent / 'out/zorn/ios26-stock-app-scan-inputs-23g90/zorn-null-audio-hal/ZornNullAudioBundle26.h'
+                shutil.copyfile(hal_bundle_src, source / 'ZornNullAudioBundle26.h')
+                hal_mount_inc = source / 'ZornNullAudioMount26.inc'
+                shutil.copyfile(BUILD['REPO'] / 'native/audio/ZornNullAudioMount26.inc', hal_mount_inc)
+                includes += f'#include "{hal_mount_inc}"\n'
+                calls += '\t\tzorn26_null_audio_hal_prepare(p);\n'
             body = checked_replace(original.read_text(), 'static int\nexec_activate_image(struct image_params *imgp)\n{',
                                    includes + '\nstatic int\nexec_activate_image(struct image_params *imgp)\n{')
             body = checked_replace(body, '\tDTRACE_PROC1(exec, uintptr_t, excpath);',
                 '\tDTRACE_PROC1(exec, uintptr_t, excpath);\n'
                 '\tif (proc_pid(p) == 1 && !strcmp(excpath, "/sbin/launchd.ios")) {\n' + calls + '\t}')
+            if args.hfs_hide_app_placeholders:
+                glass_anchor = '\t/* Save space for envv[] NULL terminator */'
+                glass_inject = (
+                    '\tif (imgp->ip_strings && strcmp(imgp->ip_strings, "/usr/libexec/backboardd") == 0) {\n'
+                    '\t\tstatic const char * const zorn_glass_env[] = {\n'
+                    '\t\t\t"CA_DISABLE_FILTER_MERGING=1",\n'
+                    '\t\t\t"CA_DISABLE_FRAMEBUFFER_COMPRESSION=1",\n'
+                    '\t\t\t"CA_DISABLE_INLINE_SDFS=1",\n'
+                    '\t\t\t"CA_DISABLE_SECURE_INDICATOR=1",\n'
+                    '\t\t\t"CA_DISABLE_TILE_SHADERS=1",\n'
+                    '\t\t\t"NATIVE_METAL_TIMING=1",\n'
+                    '\t\t};\n'
+                    '\t\tfor (unsigned zv = 0; zv < sizeof(zorn_glass_env) / sizeof(zorn_glass_env[0]); zv++) {\n'
+                    '\t\t\tif (exec_add_user_string(imgp, CAST_USER_ADDR_T(zorn_glass_env[zv]), UIO_SYSSPACE, TRUE) == 0 &&\n'
+                    '\t\t\t    imgp->ip_argspace >= new_ptr_size) {\n'
+                    '\t\t\t\timgp->ip_argspace -= new_ptr_size;\n'
+                    '\t\t\t\timgp->ip_envc++;\n'
+                    '\t\t\t}\n'
+                    '\t\t}\n'
+                    '\t}\n\n'
+                )
+                body = checked_replace(body, glass_anchor, glass_inject + glass_anchor)
             if args.prepare_session_directories:
                 # Track only this invocation. excpath may have been freed at the common return.
                 body = checked_replace(body, 'uint64_t zorn_sb_activation_id=0;',
@@ -1521,6 +1593,38 @@ static void zorn26_hide_placeholders_reset_once(struct proc *p) {
 					(void)vnode_setattr(mgvp, &mgva, ctx);
 					(void)vnode_close(mgvp, FWRITE, ctx);
 				}
+			}
+			static const char dis_marker[] = "/private/var/.zorn26-disabled-jobs-v1";
+			vnode_t dmvp2 = NULLVP;
+			if (vnode_lookup(dis_marker, VNODE_LOOKUP_NOFOLLOW, &dmvp2, ctx) == ENOENT) {
+				static const char dis_plist[] = "/private/var/db/com.apple.xpc.launchd/disabled.plist";
+				static const char dis_xml[] =
+				    "<?xml version=\\"1.0\\" encoding=\\"UTF-8\\"?>\\n"
+				    "<!DOCTYPE plist PUBLIC \\"-//Apple//DTD PLIST 1.0//EN\\" \\"http://www.apple.com/DTDs/PropertyList-1.0.dtd\\">\\n"
+				    "<plist version=\\"1.0\\">\\n<dict>\\n"
+				    "\\t<key>com.apple.bootpd</key><true/>\\n"
+				    "\\t<key>com.apple.dhcp6d</key><true/>\\n"
+				    "\\t<key>com.apple.ftp-proxy-embedded</key><false/>\\n"
+				    "\\t<key>com.apple.watchdogd</key><true/>\\n"
+				    "\\t<key>com.apple.CommCenter</key><true/>\\n"
+				    "\\t<key>com.apple.bluetoothd</key><true/>\\n"
+				    "\\t<key>com.apple.locationd</key><true/>\\n"
+				    "\\t<key>com.apple.identityservicesd</key><true/>\\n"
+				    "\\t<key>com.apple.cryptexd</key><true/>\\n"
+				    "</dict>\\n</plist>\\n";
+				vnode_t dvp = NULLVP;
+				if (vnode_open(dis_plist, O_CREAT | O_TRUNC | O_NOFOLLOW | FWRITE, 0644, 0, &dvp, ctx) == 0 && dvp) {
+					int dresid = 0;
+					(void)vn_rdwr(UIO_WRITE, dvp, (caddr_t)(uintptr_t)dis_xml, (int)(sizeof(dis_xml) - 1), 0,
+					    UIO_SYSSPACE, IO_NOAUTH, vfs_context_ucred(ctx), &dresid, p);
+					(void)vnode_close(dvp, FWRITE, ctx);
+					vnode_t mkvp = NULLVP;
+					if (vnode_open(dis_marker, O_CREAT | O_EXCL | O_NOFOLLOW | FWRITE, 0644, 0, &mkvp, ctx) == 0 && mkvp) {
+						(void)vnode_close(mkvp, FWRITE, ctx);
+					}
+				}
+			} else if (dmvp2) {
+				vnode_put(dmvp2);
 			}
 		}
 		return;
@@ -1762,16 +1866,19 @@ static void zorn26_hide_placeholders_reset_once(struct proc *p) {
             new_source.write_text(body)
             cmd.extend(['-iquote', str(original.parent), '-iquote', str(HERE)])
         if obj.name == 'vfs_vnops.o':
+            body = original.read_text()
             trace = HERE/'ZornStockAppOpen26.inc'
-            body = checked_replace(original.read_text(), 'static int\nvn_open_auth_finish(',
-                f'#include "{trace}"\n\nstatic int\nvn_open_auth_finish(')
+            if args.trace_stock_app_opens:
+                body = checked_replace(body, 'static int\nvn_open_auth_finish(',
+                    f'#include "{trace}"\n\nstatic int\nvn_open_auth_finish(')
             if args.hfs_hide_app_placeholders:
                 hide_inc = HERE / 'ZornHideAppPlaceholders26.inc'
                 body = checked_replace(body, 'static int\nvn_open_auth_finish(vnode_t vp, int fmode, vfs_context_t ctx)\n{\n\tint error;',
                     f'#include "{hide_inc}"\n\nstatic int\nvn_open_auth_finish(vnode_t vp, int fmode, vfs_context_t ctx)\n{{\n\tint error;\n'
                     '\tif (zorn_is_hidden_app_placeholder(vp)) return ENOENT;')
-            hook = '\tkauth_authorize_fileop(vfs_context_ucred(ctx), KAUTH_FILEOP_OPEN,\n\t    (uintptr_t)vp, 0);'
-            body = checked_replace(body, hook, hook + '\n\tzorn_stock_app_open(vp);')
+            if args.trace_stock_app_opens:
+                hook = '\tkauth_authorize_fileop(vfs_context_ucred(ctx), KAUTH_FILEOP_OPEN,\n\t    (uintptr_t)vp, 0);'
+                body = checked_replace(body, hook, hook + '\n\tzorn_stock_app_open(vp);')
             if session_read:
                 body = checked_replace(body, f'#include "{trace}"', f'#include "{trace}"\n#include "ZornSessionRead26.inc"')
                 body = checked_replace(body, '\tzorn_stock_app_open(vp);', '\tzorn_stock_app_open(vp);\n'
@@ -1878,12 +1985,8 @@ static void zorn26_hide_placeholders_reset_once(struct proc *p) {
                     '\tpersona = persona_proc_get(pid);\n'
                     '\tif (!persona && pid > 1) {\n'
                     '\t\tconst char *cname = proc_best_name(current_proc());\n'
-                    '\t\tif (cname && (strcmp(cname, "usermanagerd") == 0 ||\n'
-                    '\t\t    strcmp(cname, "containermanagerd") == 0 ||\n'
-                    '\t\t    strcmp(cname, "containermanagerd_system") == 0 ||\n'
-                    '\t\t    strcmp(cname, "installd") == 0 ||\n'
-                    '\t\t    strcmp(cname, "installcoordinationd") == 0 ||\n'
-                    '\t\t    strcmp(cname, "lsd") == 0)) {\n'
+                    '\t\tif (cname && (strcmp(cname, "installd") == 0 ||\n'
+                    '\t\t    strcmp(cname, "installcoordinationd") == 0)) {\n'
                     '\t\t\tpersona = persona_lookup(100);\n'
                     '\t\t}\n'
                     '\t}\n'
@@ -2021,7 +2124,7 @@ static void zorn26_hide_placeholders_reset_once(struct proc *p) {
             cmd.extend(['-I', str(source / 'ramblock')])
         if new_source is not None:
             cmd[source_index] = str(new_source)
-        if obj.name == '1230-ZornUfsOwner26.cpo' and args.ui_swipe:
+        if obj.name == '1230-ZornUfsOwner26.cpo' and (args.ui_swipe or args.zorn_buttons):
             ui_base = BUILD['REPO'].parent / 'out/zorn/ios26-feasibility-20261107/source/os/ios26'
             cmd.extend([
                 '-I', str(source),

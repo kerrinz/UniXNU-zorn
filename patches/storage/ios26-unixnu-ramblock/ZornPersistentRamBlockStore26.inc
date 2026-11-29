@@ -18,8 +18,8 @@ bool writableCommandAllowed(const uint8_t *packet, uint32_t direction, uint32_t 
 #ifdef ZORN_POPULATED_MIGRATION_CONTROL
     return false;
 #else
-    // Permit only FUA writes after the immutable SHNGDATA header.
-    return direction == 1 && zornDataCommandAllowedForWindow(packet, 32, direction, bytes,
+    // Permit bounded WRITE(10) and SYNCHRONIZE CACHE(10) after the immutable SHNGDATA header.
+    return direction <= 1 && zornDataCommandAllowedForWindow(packet, 32, direction, bytes,
         2, writableAdmitted && writableIssued && !writableClosed, writableFirst + 1, writableBlocks - 1);
 #endif
 }
@@ -69,7 +69,7 @@ static bool transferWritableStore(uint64_t offset, uint32_t blocks, void *buffer
         if (write) {
             const uint32_t bytes = blocks * 4096;
             memcpy(gHost.virt + kDataOffset, buffer, bytes);
-            const uint8_t cdb[] = {0x2a, 8, uint8_t(lba >> 24), uint8_t(lba >> 16),
+            const uint8_t cdb[] = {0x2a, 0, uint8_t(lba >> 24), uint8_t(lba >> 16),
                                   uint8_t(lba >> 8), uint8_t(lba), 0,
                                   uint8_t(blocks >> 8), uint8_t(blocks), 0};
             uint32_t scsi;
@@ -139,6 +139,18 @@ extern "C" int native_ufs_store_write(uint64_t offset, uint32_t blocks, const vo
 
 extern "C" int native_ufs_store_sync()
 {
-    // All acknowledged writes have already reached the medium through FUA.
-    return native_ufs_store_mode() == 2 && writableReady();
+    if (native_ufs_store_mode() != 2 || !gHost.ready || !gHost.lock)
+        return 0;
+    IOLockLock(gHost.lock);
+    IOReturn result = kIOReturnNotPermitted;
+    if (writableReadyLocked()) {
+        const uint8_t cdb[10] = {0x35};
+        uint32_t scsi = 0;
+        writableIssued = true;
+        result = hostScsiDir(0, cdb, sizeof(cdb), 0, 0, 2000000, &scsi);
+        writableIssued = false;
+    }
+    if (result != kIOReturnSuccess) writableClosed = true;
+    IOLockUnlock(gHost.lock);
+    return result == kIOReturnSuccess;
 }

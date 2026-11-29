@@ -5,7 +5,7 @@
 static bool
 zorn_is_hidden_app_placeholder(vnode_t vp)
 {
-	if (!vp)
+	if (!vp || !vnode_isdir(vp))
 		return false;
 	proc_t cp = current_proc();
 	if (!cp || proc_pid(cp) <= 1)

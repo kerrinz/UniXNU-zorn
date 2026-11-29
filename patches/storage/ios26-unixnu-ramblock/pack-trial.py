@@ -13,6 +13,7 @@ import subprocess
 import sys
 import tempfile
 import tomllib
+import uuid
 
 HERE = Path(__file__).resolve().parent
 BUILD = runpy.run_path(str(HERE / 'link-startup.py'))
@@ -199,6 +200,8 @@ def main():
                         help='verify a second container with the same boot bytes compressed by libdeflate-gzip')
     parser.add_argument('--stock-trust-cache', type=Path,
                         help='include the pinned original 23G90 static trust cache')
+    parser.add_argument('--extra-cdhash', action='append', default=[],
+                        help='append a 40-hex-char SHA256 CDHash as an additional v2 trust module')
     parser.add_argument('--request-default-wallpaper', action='store_true',
                         help='allow the existing skipsetup helper to request default wallpaper')
     parser.add_argument('--stock-cache-hfs-init', type=Path,
@@ -221,13 +224,36 @@ def main():
     if args.omit_keepsyms and not args.stock_launchd_cache_development:
         parser.error('--omit-keepsyms requires --stock-launchd-cache-development')
     stock_trust = None
+    trial = args.trial.resolve(strict=True)
     if args.stock_trust_cache:
         require(args.persistent_mount, 'The 23G90 stock trust control requires persistent Data')
         prep = PROJECT / 'UniXNU-zorn/scripts/prepare-zorn-trustcache.py'
         stock_trust = args.stock_trust_cache.resolve(strict=True)
         require(BUILD['file_pin'](stock_trust)['sha256'] == runpy.run_path(str(prep))['IOS26_BUNDLE'],
                 'Expected the unchanged original 23G90 static trust cache bundle')
-    trial = args.trial.resolve(strict=True)
+        if args.extra_cdhash:
+            orig = stock_trust.read_bytes()
+            orig_count = struct.unpack_from('<I', orig, 0)[0]
+            orig_offsets = list(struct.unpack_from('<' + 'I' * orig_count, orig, 4))
+            modules = []
+            for idx, off in enumerate(orig_offsets):
+                end = orig_offsets[idx + 1] if idx + 1 < orig_count else len(orig)
+                modules.append(orig[off:end])
+            extra_hashes = sorted(h.lower() for h in args.extra_cdhash)
+            for h in extra_hashes:
+                require(len(h) == 40, f'Invalid CDHash length: {h}')
+            extra_mod = (struct.pack('<I16sI', 2,
+                uuid.uuid5(uuid.NAMESPACE_URL, 'zorn-extra-trust:' + ':'.join(extra_hashes)).bytes,
+                len(extra_hashes)) + b''.join(bytes.fromhex(h) + bytes([2, 0, 0, 0]) for h in extra_hashes))
+            modules.append(extra_mod)
+            offset = 4 * (1 + len(modules))
+            new_offsets = []
+            for mod in modules:
+                new_offsets.append(offset)
+                offset += len(mod)
+            ext_path = trial / 'extended-trustcache.bundle'
+            ext_path.write_bytes(struct.pack('<' + 'I' * (1 + len(new_offsets)), len(new_offsets), *new_offsets) + b''.join(modules))
+            stock_trust = ext_path
     early_media = args.persistent_mount or args.isolated_migration or args.ramfs_control
     link = BUILD['read_json'](trial / ('offline.json' if early_media else 'link-receipt.json'))
     verify_keystore_output(link.get('keystore_output'))

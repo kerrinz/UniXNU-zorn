@@ -58,7 +58,7 @@ static inline bool zornDataCommandAllowedForWindow(const uint8_t *u, unsigned n,
         for (unsigned i = 1; i < 10; ++i) if (c[i]) return false;
         return true;
     }
-    if (direction != 1 || u[1] != 0x20 || c[0] != 0x2a || c[1] != 8 || c[6] || c[9]) return false;
+    if (direction != 1 || u[1] != 0x20 || c[0] != 0x2a || (c[1] != 0 && c[1] != 8) || c[6] || c[9]) return false;
     uint64_t lba = (uint32_t(c[2]) << 24) | (uint32_t(c[3]) << 16) | (uint32_t(c[4]) << 8) | c[5];
     uint32_t blocks = (uint32_t(c[7]) << 8) | c[8];
     return lba >= first && zornDataRangeWithin(lba - first, blocks, windowBlocks) && bytes == blocks * 4096U;
