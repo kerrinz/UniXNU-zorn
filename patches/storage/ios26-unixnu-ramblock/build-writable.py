@@ -554,6 +554,8 @@ def main():
                         help='schedule a one-shot synthetic swipe-up via ZornTouchEventService26 after boot')
     parser.add_argument('--zorn-buttons', action='store_true',
                         help='enable K80 physical Power/Vol+/Vol- buttons driver via SPMI PMIC arbiter + IOHIDEventService')
+    parser.add_argument('--zorn-wifi', action='store_true',
+                        help='enable K80 SM8650 WCN7850 (Kiwi) PCIe0 Wi-Fi bring-up')
     args = parser.parse_args()
     for name, value in vars(args).items():
         if isinstance(value, Path):
@@ -1160,6 +1162,55 @@ static unsigned zorn_gpu_serial_next265''')
         }
         return cadencePacket571(line, cap, completed);
     }''')
+    if args.zorn_wifi:
+        tsens_hdr = (BUILD['REPO'] / 'patches/gpu/ios26-tsens441/ZornTsens441.h').read_text()
+        tsens_hdr = checked_replace(tsens_hdr, 'constexpr int StopDeciC = 800;', 'constexpr int StopDeciC = 900;')
+        (source / 'ZornTsens441.h').write_text(tsens_hdr)
+        shutil.copyfile(BUILD['REPO'] / 'patches/gpu/ios26-tsens-guard442/ZornTsensGuard442.h',
+                        source / 'ZornTsensGuard442.h')
+        wdir = BUILD['REPO'] / 'native/wifi'
+        for name in ('QcomRpmh.h', 'QcomRpmh.c', 'ZornWifiPciePhy26.h', 'ZornWifi26.inc', 'ZornWifiControl26.inc', 'ZornWifiNet26.inc'):
+            shutil.copyfile(wdir / name, source / name)
+        shutil.copyfile(BUILD['REPO'] / 'native/ufs-read/SmmuTakeover.h', source / 'SmmuTakeover.h')
+        for h in ('nw_abi.h', 'nw_control.h', 'nw_control_endpoint.h'):
+            shutil.copyfile(Path('/Volumes/macData/projects/ios-zorn/out/zorn/Ath12kWifi/include') / h, source / h)
+        if not (source / 'BootResetCore.h').exists():
+            shutil.copyfile(BUILD['REPO'] / 'native/input/BootResetCore.h', source / 'BootResetCore.h')
+        owner_source = checked_replace(owner_source,
+            'extern "C" void zorn26_boot_stage328(unsigned stage);',
+            f'#include "{source / "ZornWifi26.inc"}"\n'
+            'extern "C" void zorn26_boot_stage328(unsigned stage);')
+        hook = '    const auto root = owner->bindRoot(index, start, bytes);'
+        owner_source = checked_replace(owner_source, hook,
+            '    zorn26_wifi_schedule();\n' + hook)
+        owner_source = checked_replace(owner_source,
+            '        return cadencePacket571(line, cap, completed);',
+            '''        {
+            char wlog[160];
+            unsigned used = 0;
+            for (unsigned wi = 0; wi < 12u && used + 180u < cap; ++wi) {
+                if (!zorn_wifi_log_pop(wlog, sizeof wlog)) break;
+                const int n = snprintf(line + used, cap - used, "K80 WIFILOG %s\\r\\n", wlog);
+                if (n <= 0 || used + unsigned(n) >= cap) break;
+                used += unsigned(n);
+            }
+            if (used > 0) return used;
+        }
+        static uint32_t lastWifiSt = 0xdeadbeefu;
+        static uint32_t lastWifiSub = 0xdeadbeefu;
+        const uint32_t curWifiSt = __atomic_load_n(&zorn_wifi_stats[0], __ATOMIC_RELAXED);
+        const uint32_t curWifiSub = (zorn_wifi_stats[8] << 16) ^ zorn_wifi_stats[9] ^ zorn_wifi_stats[10];
+        if (curWifiSt != lastWifiSt || curWifiSub != lastWifiSub) {
+            lastWifiSt = curWifiSt;
+            lastWifiSub = curWifiSub;
+            const int n = snprintf(line, cap, "K80 WIFI26 st=%d rails=%x off=%x phy=%x ltssm=%x/%x ep=%08x bar=%08x mhi=%08x/%08x/%x ms=%u\\r\\n",
+                (int)curWifiSt, (unsigned)zorn_wifi_stats[1], (unsigned)zorn_wifi_stats[2],
+                (unsigned)zorn_wifi_stats[3], (unsigned)zorn_wifi_stats[4], (unsigned)zorn_wifi_stats[5],
+                (unsigned)zorn_wifi_stats[6], (unsigned)zorn_wifi_stats[7], (unsigned)zorn_wifi_stats[8],
+                (unsigned)zorn_wifi_stats[9], (unsigned)zorn_wifi_stats[10], (unsigned)zorn_wifi_stats[11]);
+            if (n > 0 && unsigned(n) < cap) return unsigned(n);
+        }
+        return cadencePacket571(line, cap, completed);''')
     if args.startup_dim10:
         display = BUILD['REPO'] / 'native/display'
         for name in ('ZornDsiBrightness.h', 'ZornStartupBrightness26.inc'):
@@ -1326,6 +1377,8 @@ extern "C" bool zorn26_wait_persistent_start_gpu(unsigned timeoutMs)
     if (args.native_stock_staging or args.stock_watchdog_policy or args.retire_empty_persona_template
             or args.prepare_session_directories):
         names['0703-kern_exec.o'] = source / 'kern_exec.c'
+    if args.zorn_wifi:
+        names['kern_event.o'] = source / 'kern_event.c'
     if args.root_overlay:
         names['1231-ZornHfsRoot26.cpo'] = source / 'ZornHfsRoot26.cpp'
     if args.signed_native_root:
@@ -1375,11 +1428,11 @@ extern "C" bool zorn26_wait_persistent_start_gpu(unsigned timeoutMs)
     for obj in all_objects:
         if obj.name not in names:
             continue
-        if (obj.name not in ('0703-kern_exec.o', '0704-kern_exit.o', '0682-0682-bsd_init.o', '0468-vfs_syscalls.o', '1306-ZornRootPlatform26.cpo',
+        if (obj.name not in ('kern_event.o', '0703-kern_exec.o', '0704-kern_exit.o', '0682-0682-bsd_init.o', '0468-vfs_syscalls.o', '1306-ZornRootPlatform26.cpo',
                              '1137-1137-IOKitBSDInit-K80.cpo', '1302-ZornPlatformTrial26.o', '0748-sys_generic.o')
                 and obj.name not in sdk_recipe_pins and BUILD['file_pin'](obj) != ledger[str(obj)]):
             raise ValueError(f'Reviewed object changed: {obj}')
-        if obj.name in sdk_recipe_pins:
+        if obj.name in sdk_recipe_pins or obj.name == 'kern_event.o':
             recipe_file = obj.with_name(obj.name + '.json')
             recipe, _ = json.JSONDecoder().raw_decode(recipe_file.read_text().lstrip())
             recipe['cwd'] = recipe['directory']
@@ -1409,6 +1462,40 @@ extern "C" bool zorn26_wait_persistent_start_gpu(unsigned timeoutMs)
             if tuple(BUILD['file_pin'](p)['sha256'] for p in inputs) != NATIVE_OUTPUT_PINS:
                 raise ValueError('The archived native output source, recipe, or object changed')
             new_source.write_text(modify_native_output(original.read_text(), source / 'ZornNativeBootOutput26.inc'))
+            cmd.extend(['-iquote', str(original.parent)])
+        if obj.name == 'kern_event.o':
+            ke_body = checked_replace(
+                original.read_text(),
+                '\t/* Verify the message is small enough to fit in one mbuf w/o cluster */\n'
+                '\ttotal_size = KEV_MSG_HEADER_SIZE;\n\n'
+                '\tfor (i = 0; i < 5; i++) {\n'
+                '\t\tif (event_msg->dv[i].data_length == 0) {\n'
+                '\t\t\tbreak;\n'
+                '\t\t}\n'
+                '\t\ttotal_size += event_msg->dv[i].data_length;\n'
+                '\t}\n\n'
+                '\tif (total_size > MLEN) {\n'
+                '\t\tos_atomic_inc(&kevtstat.kes_toobig, relaxed);\n'
+                '\t\treturn EMSGSIZE;\n'
+                '\t}\n\n'
+                '\tm = m_get(wait, MT_DATA);',
+                '\t/* Allow 540-byte iOS 26/27 IEEE 802.11 association events via mbuf cluster. */\n'
+                '\tu_int32_t maximum = event_msg->vendor_code == KEV_VENDOR_APPLE &&\n'
+                '\t    event_msg->kev_class == KEV_IEEE80211_CLASS ? MCLBYTES : MLEN;\n'
+                '\ttotal_size = KEV_MSG_HEADER_SIZE;\n'
+                '\tfor (i = 0; i < 5; i++) {\n'
+                '\t\tif (event_msg->dv[i].data_length == 0) {\n'
+                '\t\t\tbreak;\n'
+                '\t\t}\n'
+                '\t\tif (event_msg->dv[i].data_length > maximum - total_size) {\n'
+                '\t\t\tos_atomic_inc(&kevtstat.kes_toobig, relaxed);\n'
+                '\t\t\treturn EMSGSIZE;\n'
+                '\t\t}\n'
+                '\t\ttotal_size += event_msg->dv[i].data_length;\n'
+                '\t}\n'
+                '\tm = total_size > MLEN ? m_getcl(wait, MT_DATA, 0) : m_get(wait, MT_DATA);',
+            )
+            new_source.write_text(ke_body)
             cmd.extend(['-iquote', str(original.parent)])
         if obj.name == '0703-kern_exec.o':
             inputs = (obj, Path(str(obj) + '.command.json'), original)
@@ -1447,11 +1534,19 @@ extern "C" bool zorn26_wait_persistent_start_gpu(unsigned timeoutMs)
                 shutil.copyfile(BUILD['REPO'] / 'native/audio/ZornNullAudioMount26.inc', hal_mount_inc)
                 includes += f'#include "{hal_mount_inc}"\n'
                 calls += '\t\tzorn26_null_audio_hal_prepare(p);\n'
+            if args.zorn_wifi:
+                wpa_mount_inc = source / 'ZornWpaSupplicantMount26.inc'
+                shutil.copyfile(BUILD['REPO'] / 'native/wifi/ZornWpaSupplicantMount26.inc', wpa_mount_inc)
+                includes += f'#include "{wpa_mount_inc}"\n'
+                calls += '\t\tzorn26_wpa_supplicant_prepare(p);\n'
             body = checked_replace(original.read_text(), 'static int\nexec_activate_image(struct image_params *imgp)\n{',
                                    includes + '\nstatic int\nexec_activate_image(struct image_params *imgp)\n{')
+            extra_exec = ''
+            if args.zorn_wifi:
+                extra_exec = '\tif (!strcmp(excpath, "/System/Library/CoreServices/SpringBoard.app/SpringBoard")) zorn26_wifi_diag_spawn_once(p);\n'
             body = checked_replace(body, '\tDTRACE_PROC1(exec, uintptr_t, excpath);',
                 '\tDTRACE_PROC1(exec, uintptr_t, excpath);\n'
-                '\tif (proc_pid(p) == 1 && !strcmp(excpath, "/sbin/launchd.ios")) {\n' + calls + '\t}')
+                '\tif (proc_pid(p) == 1 && !strcmp(excpath, "/sbin/launchd.ios")) {\n' + calls + '\t}\n' + extra_exec)
             if args.hfs_hide_app_placeholders:
                 glass_anchor = '\t/* Save space for envv[] NULL terminator */'
                 glass_inject = (
@@ -2138,8 +2233,31 @@ static void zorn26_hide_placeholders_reset_once(struct proc *p) {
             if obj.name.endswith('-ZornUsbCdc26.o'):
                 idx, = (i for i, arg in enumerate(cmd) if arg.endswith('/ZornUsbCdc26.c'))
                 cdc = source / 'ZornUsbCdc26.c'
-                cdc.write_text(checked_replace(Path(cmd[idx]).read_text(), old_tag[:12].upper(),
-                                                args.boot_tag[:12].upper()))
+                cdc_text = checked_replace(Path(cmd[idx]).read_text(), old_tag[:12].upper(),
+                                           args.boot_tag[:12].upper())
+                if args.zorn_wifi:
+                    cdc_text = checked_replace(cdc_text,
+                                               'if(next && stream.frames<38',
+                                               'if(next && stream.frames<240')
+                    stream_hdr = (BUILD['REPO'] / 'native/ios26/ZornCdcStream201.h').read_text()
+                    stream_hdr = checked_replace(stream_hdr, 'ZornCdcFrames201 = 39', 'ZornCdcFrames201 = 240')
+                    stream_hdr = checked_replace(stream_hdr, '119808u', '737280u')
+                    (source / 'ZornCdcStream201.h').write_text(stream_hdr)
+                    term_hdr = (BUILD['REPO'] / 'native/ios26/ZornCdcTerminal230.h').read_text()
+                    term_hdr = checked_replace(term_hdr,
+                                               's->frames>0 && s->frames<39 && s->total>=s->length && s->total<=119808;',
+                                               's->frames>0 && s->frames<241 && s->total>=s->length && s->total<=737280;')
+                    term_hdr = checked_replace(term_hdr,
+                                               'return frames>0 && frames<39 && bytes>0 && bytes<=63 &&\n        total<=119808 && bytes<=119808-total;',
+                                               'return frames>0 && frames<241 && bytes>0 && bytes<=63 &&\n        total<=737280 && bytes<=737280-total;')
+                    (source / 'ZornCdcTerminal230.h').write_text(term_hdr)
+                    panic_hdr = (BUILD['REPO'] / 'native/ios26/ZornPanicPacket236.h').read_text()
+                    panic_hdr = checked_replace(panic_hdr, 'ZornPanicWireLimit236=529408', 'ZornPanicWireLimit236=1200000')
+                    panic_hdr = checked_replace(panic_hdr, 'return frames>0 && frames<39 && total<=119808', 'return frames>0 && frames<241 && total<=737280')
+                    (source / 'ZornPanicPacket236.h').write_text(panic_hdr)
+                    shutil.copyfile(BUILD['REPO'] / 'native/ios26-serial270/ZornCdcLate270.h',
+                                    source / 'ZornCdcLate270.h')
+                cdc.write_text(cdc_text)
                 cmd[idx] = str(cdc)
             aliases = set()
             deps = obj.with_suffix('.d').read_text().split()
@@ -2183,10 +2301,21 @@ static void zorn26_hide_placeholders_reset_once(struct proc *p) {
         apfs_binding['reader_release'] = BUILD['file_pin'](release)
         apfs_binding['startup'] = BUILD['file_pin'](source / 'ZornApfsDataStart26.inc')
     new_list = output / 'link.filelist'
-    new_list.write_text(''.join(replacements.get(path, path) + '\n' for path in listed))
+    new_list.write_text(''.join(
+        replacements.get(path, path) + '\n'
+        for path in listed
+        if not (args.zorn_wifi and Path(path).name == 'houji_no_ath12k.o')
+    ))
     if root_table_object:
         with new_list.open('a') as stream:
             for obj in [root_table_object, *root_policy_objects]:
+                stream.write(str(obj) + '\n')
+    if args.zorn_wifi:
+        wifi_objs = sorted(Path('/Volumes/macData/projects/ios-zorn/out/zorn/ath12k-wifi-objs').glob('*.o'))
+        if not wifi_objs:
+            raise ValueError('Missing Ath12kWifi objects in /Volumes/macData/projects/ios-zorn/out/zorn/ath12k-wifi-objs')
+        with new_list.open('a') as stream:
+            for obj in wifi_objs:
                 stream.write(str(obj) + '\n')
     link = [replacements.get(arg, arg) for arg in link]
     link[list_index] = str(new_list)
