@@ -216,6 +216,8 @@ def main():
                         help='package the volatile overlay on read-only populated Data')
     parser.add_argument('--iris-board-probe', type=Path,
                         help='package the pre-firmware Iris kernel and video ADT linked from this trial')
+    parser.add_argument('--zorn-wifi-adt', action='store_true',
+                        help='export /arm-io/wlan and /chosen/mac-address-wifi0 in the static ADT before launchd starts')
     args = parser.parse_args()
     if args.retain_boot_arg_control and not args.baseline_control:
         parser.error('--retain-boot-arg-control requires --baseline-control')
@@ -454,11 +456,14 @@ def main():
     base_adt = extract(original, ADT)
     update_adt = runpy.run_path(str(payload_tool))['trustcache_adt']
     new_adt = (update_adt(base_adt, omit_ramdisk=not loader_seed, with_trust_cache=bool(stock_trust),
-                         packed_data=bool(loader_seed), persistent_data=True)
-               if loader_seed or stock_trust else base_adt)
-    expected_adt = (update_adt(base_adt, omit_ramdisk=True, with_trust_cache=True)
-                    if stock_trust else base_adt)
-    require(update_adt(new_adt, omit_ramdisk=True, with_trust_cache=bool(stock_trust)) == expected_adt,
+                         packed_data=bool(loader_seed), persistent_data=True,
+                         with_wlan=bool(args.zorn_wifi_adt))
+               if loader_seed or stock_trust or args.zorn_wifi_adt else base_adt)
+    expected_adt = (update_adt(base_adt, omit_ramdisk=True, with_trust_cache=True,
+                               with_wlan=bool(args.zorn_wifi_adt))
+                    if stock_trust or args.zorn_wifi_adt else base_adt)
+    require(update_adt(new_adt, omit_ramdisk=True, with_trust_cache=bool(stock_trust),
+                       with_wlan=bool(args.zorn_wifi_adt)) == expected_adt,
             'ADT changed beyond the packed Data and stock TrustCache handoffs')
     uuid_receipt = link.get('k80_platform_uuid')
     if uuid_receipt:

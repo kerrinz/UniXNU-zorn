@@ -129,8 +129,8 @@ configuration = ["OS/SystemOS read-only. After owner stock reflash:slotA/OrangeF
 procedure = ["Verify window/seed/marker and reject out-of-range access; preserve existing initialization and observe APFS mount and cross-boot retention."]
 findings = ["23G90 HFSX persistent Data (r20..r42): APFS fstypename spoof, clonefile fallback with VNOP_LINK fast path, persona fallback (restricted to installd/installcoordinationd), placeholder hiding, cached WRITE(10)+SYNCHRONIZE CACHE(10), disabled-jobs plist, and kern_exec backboardd CA_DISABLE_* env injection restored GPU Liquid Glass and responsive Home Screen with all 47 full stock apps and skipsetup (operator-verified on r42)."]
 completion = ["Read-only system identity, bounded Data reads/writes, retained metadata and refusal/recovery errors remain traceable."]
-limits = ["Android boot/switching, power-loss and storage stress unqualified. Dedicated 64GiB unixnu retains 17 Data 8GiB and 26 Data 4GiB. Writable 23G90 APFS remains pending."]
-next_action = ["Retain r42 HFSX persistent Data baseline; resume wallpaper/Iris33 or Wi-Fi bring-up as scheduled."]
+limits = ["Android boot/switching, power-loss and storage stress unqualified. Dedicated 64GiB unixnu retains 17 Data 8GiB and 26 Data 4GiB. Writable 23G90 APFS remains pending; HFS+ journal hit NULL blhdrim->buffers under 3 MiB MAX_TRANSACTION_BUFFER_SIZE (r157 mediaplaybackd F_FULLFSYNC)."]
+next_action = ["Cap HFS+ journal_tbuffer_size (<=512 KiB) with NULL-alloc guard; retain r42 baseline and resume Wi-Fi/Safari retest."]
 
 [[area.evidence]]
 kind = "source"
@@ -330,17 +330,21 @@ result = "Exact previous public record preserved,including281 original host fail
 
 [[area]]
 id = "network"
-status = "planned"
+status = "implemented"
 components = []
-paths = ["native/startup-policy/**","scripts/*gui*","docs/evidence/gui-service*","docs/evidence/gui-os-services*"]
+paths = ["native/startup-policy/**","scripts/*gui*","docs/evidence/gui-service*","docs/evidence/gui-os-services*","native/wifi/**","scripts/build-ath12k-wifi.py"]
 inputs = ["Board WLAN/Bluetooth hardware, firmware, power/bus/IRQ/DMA and OS interface inputs still need independent qualification."]
 configuration = ["Development Wi-Fi identity only supplies system metadata; existing explicit service policy is retained."]
 procedure = ["Identify actual hardware and firmware before adding interfaces; qualify packet traffic and recovery independently."]
-findings = ["Desktop boot does not depend on a working radio. A MAC identity property is not a network driver."]
+findings = ["23G90 WCN7850 (17cb:1107, r151..r157): PCIe0/RPMh/SMMU SID 0x1401 + Ath12kWifi + wpa_supplicant + ZornWifiNet26.inc brought up en0, IO80211Interface and IOPlatformUUID; Settings/Control Center scan (70-92 APs), 908B assoc_request26/540B assoc_event27 WPA2-PSK join without popup, DHCP IPv4 and IPv6 TCP ESTABLISHED over en0 passed with Metal Liquid Glass (rgate=1) and 60Hz CADS571. Safari apple.com hit an unrelated HFS+ journal NULL blhdrim->buffers panic in mediaplaybackd (K80PAN26 CDC)."]
 completion = ["Real interface publication, association, transmit/receive and recovery have matching device evidence."]
-limits = ["Wi-Fi and Bluetooth are unimplemented or unqualified; Apple service exclusions are explicit."]
-next_action = ["Keep this area planned until hardware-specific inputs and an appropriate driver are established."]
-evidence = []
+limits = ["Wi-Fi sustained throughput, sleep/wake recovery, Safari browsing (blocked by HFS+ journal allocation panic) and Bluetooth remain unqualified."]
+next_action = ["Fix HFS+ journal 3 MiB tbuffer_size allocation panic and re-verify Safari over Wi-Fi; keep Bluetooth planned."]
+
+[[area.evidence]]
+kind = "source"
+reference = "native/wifi/ZornWifi26.inc"
+result = "23G90 WCN7850 PCIe0/SMMU/ath12k/wpa_supplicant/en0 bring-up; r157 scan, WPA2-PSK join and IPv6 TCP ESTABLISHED verified, Safari blocked by HFS+ journal panic."
 
 [[area]]
 id = "cellular"
