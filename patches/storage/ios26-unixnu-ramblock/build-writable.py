@@ -9,6 +9,7 @@ import runpy
 import shutil
 import subprocess
 import sys
+import time
 from uuid import UUID
 
 HERE = Path(__file__).resolve().parent
@@ -1171,6 +1172,12 @@ static unsigned zorn_gpu_serial_next265''')
         wdir = BUILD['REPO'] / 'native/wifi'
         for name in ('QcomRpmh.h', 'QcomRpmh.c', 'ZornWifiPciePhy26.h', 'ZornWifi26.inc', 'ZornWifiControl26.inc', 'ZornWifiNet26.inc'):
             shutil.copyfile(wdir / name, source / name)
+        build_epoch = int(time.time())
+        (source / 'ZornBuildEpoch26.h').write_text(
+            f'#pragma once\n'
+            f'#define ZORN_BUILD_EPOCH_STR "{build_epoch}"\n'
+            f'#define ZORN_BUILD_EPOCH_ULL {build_epoch}ULL\n'
+        )
         shutil.copyfile(BUILD['REPO'] / 'native/ufs-read/SmmuTakeover.h', source / 'SmmuTakeover.h')
         for h in ('nw_abi.h', 'nw_control.h', 'nw_control_endpoint.h'):
             shutil.copyfile(Path('/Volumes/macData/projects/ios-zorn/out/zorn/Ath12kWifi/include') / h, source / h)
@@ -1379,6 +1386,9 @@ extern "C" bool zorn26_wait_persistent_start_gpu(unsigned timeoutMs)
         names['0703-kern_exec.o'] = source / 'kern_exec.c'
     if args.zorn_wifi:
         names['kern_event.o'] = source / 'kern_event.c'
+        names['hfs_journal.o'] = source / 'hfs_journal.c'
+        names['OSKext.cpo'] = source / 'OSKext.cpp'
+        names['NativeAdrenoMemory.cpo'] = source / 'NativeAdrenoMemory.cpp'
     if args.root_overlay:
         names['1231-ZornHfsRoot26.cpo'] = source / 'ZornHfsRoot26.cpp'
     if args.signed_native_root:
@@ -1428,11 +1438,11 @@ extern "C" bool zorn26_wait_persistent_start_gpu(unsigned timeoutMs)
     for obj in all_objects:
         if obj.name not in names:
             continue
-        if (obj.name not in ('kern_event.o', '0703-kern_exec.o', '0704-kern_exit.o', '0682-0682-bsd_init.o', '0468-vfs_syscalls.o', '1306-ZornRootPlatform26.cpo',
+        if (obj.name not in ('kern_event.o', 'hfs_journal.o', 'OSKext.cpo', 'NativeAdrenoMemory.cpo', '0703-kern_exec.o', '0704-kern_exit.o', '0682-0682-bsd_init.o', '0468-vfs_syscalls.o', '1306-ZornRootPlatform26.cpo',
                              '1137-1137-IOKitBSDInit-K80.cpo', '1302-ZornPlatformTrial26.o', '0748-sys_generic.o')
                 and obj.name not in sdk_recipe_pins and BUILD['file_pin'](obj) != ledger[str(obj)]):
             raise ValueError(f'Reviewed object changed: {obj}')
-        if obj.name in sdk_recipe_pins or obj.name == 'kern_event.o':
+        if obj.name in sdk_recipe_pins or obj.name in ('kern_event.o', 'hfs_journal.o', 'OSKext.cpo', 'NativeAdrenoMemory.cpo'):
             recipe_file = obj.with_name(obj.name + '.json')
             recipe, _ = json.JSONDecoder().raw_decode(recipe_file.read_text().lstrip())
             recipe['cwd'] = recipe['directory']
@@ -1497,6 +1507,201 @@ extern "C" bool zorn26_wait_persistent_start_gpu(unsigned timeoutMs)
             )
             new_source.write_text(ke_body)
             cmd.extend(['-iquote', str(original.parent)])
+        if obj.name == 'hfs_journal.o':
+            hj_body = checked_replace(
+                original.read_text(),
+                '#define MAX_TRANSACTION_BUFFER_SIZE      (3072*1024)',
+                '#define MAX_TRANSACTION_BUFFER_SIZE      (128*1024)',
+            )
+            hj_body = checked_replace(
+                hj_body,
+                'static errno_t\njournal_allocate_transaction(journal *jnl)',
+                'static void *\n'
+                'zorn_hfs_alloc_tbuffer(journal *jnl, size_t sz)\n'
+                '{\n'
+                '\tvoid *buf = hfs_malloc_data_shareable(sz);\n'
+                '\tfor (int tries = 0; buf == NULL && tries < 500; tries++) {\n'
+                '\t\tfree_old_stuff(jnl);\n'
+                '\t\ttsleep((caddr_t)jnl, PRIBIO, "jnl_tbuf", 1);\n'
+                '\t\tbuf = hfs_malloc_data_shareable(sz);\n'
+                '\t}\n'
+                '\tif (buf == NULL) {\n'
+                '\t\tpanic("jnl: failed to allocate tbuffer (%zu bytes, jnl=%p)", sz, jnl);\n'
+                '\t}\n'
+                '\treturn buf;\n'
+                '}\n\n'
+                'static errno_t\n'
+                'journal_allocate_transaction(journal *jnl)',
+            )
+            hj_body = checked_replace(
+                hj_body,
+                '\tblock_list_header_in_memory* blhdrim = hfs_new_with_hdr(block_list_header_in_memory, block_info, journal_max_blocks(jnl));\n'
+                '\tblhdrim->buffers = hfs_malloc_data_shareable(tr->tbuffer_size - jnl->jhdr->blhdr_size);\n'
+                '\ttr->tbuffer = (char*)&blhdrim->blhdr;',
+                '\tblock_list_header_in_memory* blhdrim = hfs_new_with_hdr(block_list_header_in_memory, block_info, journal_max_blocks(jnl));\n'
+                '\tblhdrim->buffers = zorn_hfs_alloc_tbuffer(jnl, tr->tbuffer_size - jnl->jhdr->blhdr_size);\n'
+                '\ttr->tbuffer = (char*)&blhdrim->blhdr;',
+            )
+            hj_body = checked_replace(
+                hj_body,
+                '\t\tblock_list_header_in_memory* blhdrim = hfs_new_with_hdr(block_list_header_in_memory, block_info, journal_max_blocks(jnl));\n'
+                '\t\tblhdrim->buffers = hfs_malloc_data_shareable(tr->tbuffer_size - jnl->jhdr->blhdr_size);\n'
+                '\t\tnblhdr = &blhdrim->blhdr;',
+                '\t\tblock_list_header_in_memory* blhdrim = hfs_new_with_hdr(block_list_header_in_memory, block_info, journal_max_blocks(jnl));\n'
+                '\t\tblhdrim->buffers = zorn_hfs_alloc_tbuffer(jnl, tr->tbuffer_size - jnl->jhdr->blhdr_size);\n'
+                '\t\tnblhdr = &blhdrim->blhdr;',
+            )
+            new_source.write_text(hj_body)
+            cmd.extend(['-iquote', str(original.parent)])
+        if obj.name == 'OSKext.cpo':
+            ok_body = checked_replace(
+                original.read_text(),
+                '\tif (kPrintKextsLock & flags) {\n'
+                '\t\tif (!sKextSummariesLock) {\n'
+                '\t\t\treturn;\n'
+                '\t\t}\n'
+                '\t\tIOLockLock(sKextSummariesLock);\n'
+                '\t}\n\n'
+                '\tfor (uint32_t i = 0; i < gLoadedKextSummaries->numSummaries; ++i) {',
+                '\tif (kPrintKextsLock & flags) {\n'
+                '\t\tif (!sKextSummariesLock) {\n'
+                '\t\t\treturn;\n'
+                '\t\t}\n'
+                '\t\tIOLockLock(sKextSummariesLock);\n'
+                '\t}\n\n'
+                '\tif (!gLoadedKextSummaries) {\n'
+                '\t\tif (kPrintKextsLock & flags) {\n'
+                '\t\t\tIOLockUnlock(sKextSummariesLock);\n'
+                '\t\t}\n'
+                '\t\treturn;\n'
+                '\t}\n\n'
+                '\tfor (uint32_t i = 0; i < gLoadedKextSummaries->numSummaries; ++i) {',
+            )
+            ok_body = checked_replace(
+                ok_body,
+                '\tfor (unsigned i = 0; i < gLoadedKextSummaries->numSummaries; ++i) {',
+                '\tif (!gLoadedKextSummaries) {\n'
+                '\t\treturn NULL;\n'
+                '\t}\n'
+                '\tfor (unsigned i = 0; i < gLoadedKextSummaries->numSummaries; ++i) {',
+            )
+            ok_body = checked_replace(
+                ok_body,
+                '\tOSKextLoadedKextSummary * summary;\n'
+                '\tfor (size_t i = 0; i < gLoadedKextSummaries->numSummaries; ++i) {',
+                '\tOSKextLoadedKextSummary * summary;\n'
+                '\tif (!gLoadedKextSummaries) {\n'
+                '\t\treturn NULL;\n'
+                '\t}\n'
+                '\tfor (size_t i = 0; i < gLoadedKextSummaries->numSummaries; ++i) {',
+            )
+            new_source.write_text(ok_body)
+            cmd.extend(['-iquote', str(original.parent)])
+        if obj.name == 'NativeAdrenoMemory.cpo':
+            pool_hdr = checked_replace(
+                (original.parent / 'NativeAdrenoPool.h').read_text(),
+                '    static constexpr unsigned Capacity=512;',
+                '    static constexpr unsigned Capacity=4096;',
+            )
+            (source / 'NativeAdrenoPool.h').write_text(pool_hdr)
+            am_body = original.read_text()
+            am_body = checked_replace(
+                am_body,
+                '#include <IOKit/IOLib.h>',
+                '#include <IOKit/IOLib.h>\n#include <IOKit/IOLocks.h>',
+            )
+            am_body = checked_replace(
+                am_body,
+                '    bool ready=false,write_combined=false,quarantined=false;',
+                '    IOLock *lock=nullptr;\n    bool ready=false,write_combined=false,quarantined=false;',
+            )
+            am_body = checked_replace(
+                am_body,
+                '    if(!pool.extents.initialize(bytes,page))goto failed;\n'
+                '    pool.ready=true;native_adreno_pool_stats[0]=(uint32_t)(bytes>>20);return kIOReturnSuccess;\n'
+                'failed:\n'
+                '    if(descriptor->complete()!=kIOReturnSuccess)pool.quarantined=true;\n'
+                '    else {descriptor->release();bzero(&pool,sizeof(pool));}',
+                '    if(!pool.extents.initialize(bytes,page))goto failed;\n'
+                '    pool.lock=IOLockAlloc();\n'
+                '    if(!pool.lock)goto failed;\n'
+                '    pool.ready=true;native_adreno_pool_stats[0]=(uint32_t)(bytes>>20);return kIOReturnSuccess;\n'
+                'failed:\n'
+                '    if(pool.lock){IOLockFree(pool.lock);pool.lock=nullptr;}\n'
+                '    if(descriptor->complete()!=kIOReturnSuccess)pool.quarantined=true;\n'
+                '    else {descriptor->release();bzero(&pool,sizeof(pool));}',
+            )
+            am_body = checked_replace(
+                am_body,
+                '        if(pool.physical<limit && pool.extents.bytes<=limit-pool.physical && pool.extents.take(owned,&offset)) {\n'
+                '            timing.route=NativeAdrenoAllocationTrace::Pool;\n'
+                '            pooled_=true;pool_offset_=offset;prepared_=true;write_combined_=true;\n'
+                '            bytes_=bytes;owned_bytes_=owned;cpu_page_bytes_=cpu_bytes;mapping_=pool.mapping+offset;\n'
+                '            span_capacity_=owned_span_capacity_=1;\n'
+                '            spans_=IONewData(NativeAdrenoPhysicalSpan,1);owned_spans_=IONewData(NativeAdrenoPhysicalSpan,1);\n'
+                '            poolUsage();',
+                '        bool took=false;\n'
+                '        if(pool.physical<limit && pool.extents.bytes<=limit-pool.physical) {\n'
+                '            if(pool.lock)IOLockLock(pool.lock);\n'
+                '            took=pool.extents.take(owned,&offset);\n'
+                '            if(took)poolUsage();\n'
+                '            if(pool.lock)IOLockUnlock(pool.lock);\n'
+                '        }\n'
+                '        if(took) {\n'
+                '            timing.route=NativeAdrenoAllocationTrace::Pool;\n'
+                '            pooled_=true;pool_offset_=offset;prepared_=true;write_combined_=true;\n'
+                '            bytes_=bytes;owned_bytes_=owned;cpu_page_bytes_=cpu_bytes;mapping_=pool.mapping+offset;\n'
+                '            span_capacity_=owned_span_capacity_=1;\n'
+                '            spans_=IONewData(NativeAdrenoPhysicalSpan,1);owned_spans_=IONewData(NativeAdrenoPhysicalSpan,1);',
+            )
+            am_body = checked_replace(
+                am_body,
+                '    if(contiguous)options|=kIOMemoryPhysicallyContiguous;\n'
+                '    descriptor_=IOBufferMemoryDescriptor::inTaskWithPhysicalMask(kernel_task,options,owned,(limit-1)&~uint64_t(cpu_bytes-1));',
+                '    if(pooled)contiguous=false;\n'
+                '    if(contiguous)options|=kIOMemoryPhysicallyContiguous;\n'
+                '    descriptor_=contiguous\n'
+                '        ? IOBufferMemoryDescriptor::inTaskWithPhysicalMask(kernel_task,options,owned,(limit-1)&~uint64_t(cpu_bytes-1))\n'
+                '        : IOBufferMemoryDescriptor::withOptions(options,owned,cpu_bytes);',
+            )
+            am_body = checked_replace(
+                am_body,
+                '    if(pooled_) {\n'
+                '        if(!pool.extents.give(pool_offset_,owned_bytes_)) {quarantined_=true;return kIOReturnNoResources;}\n'
+                '        poolUsage();pooled_=false;pool_offset_=0;prepared_=false;write_combined_=false;\n'
+                '    }',
+                '    if(pooled_) {\n'
+                '        if(pool.lock)IOLockLock(pool.lock);\n'
+                '        const bool gave=pool.extents.give(pool_offset_,owned_bytes_);\n'
+                '        if(gave)poolUsage();\n'
+                '        if(pool.lock)IOLockUnlock(pool.lock);\n'
+                '        if(!gave) {quarantined_=true;return kIOReturnNoResources;}\n'
+                '        pooled_=false;pool_offset_=0;prepared_=false;write_combined_=false;\n'
+                '    }',
+            )
+            am_body += """
+extern "C" IOReturn zorn_adreno_init_pool(size_t bytes)
+{
+    if (NativeAdrenoMemory::poolBytes()) return kIOReturnSuccess;
+    IOReturn st = NativeAdrenoMemory::reservePool(36, bytes);
+    if (st != kIOReturnSuccess && bytes > 256u * 1024u * 1024u) {
+        bytes = 256u * 1024u * 1024u;
+        st = NativeAdrenoMemory::reservePool(36, bytes);
+    }
+    if (st != kIOReturnSuccess && bytes > 128u * 1024u * 1024u) {
+        bytes = 128u * 1024u * 1024u;
+        st = NativeAdrenoMemory::reservePool(36, bytes);
+    }
+    native_adreno_pool_status = (uint32_t)st;
+    if (st != kIOReturnSuccess) return st;
+    native_adreno_pool_mib = (uint32_t)(bytes >> 20);
+    IOReturn wc = NativeAdrenoMemory::writeCombinePool();
+    native_adreno_pool_wc = 0x80000000u | ((uint32_t)wc & 0x7fffffffu);
+    return wc;
+}
+"""
+            new_source.write_text(am_body)
+            cmd.extend(['-iquote', str(source), '-iquote', str(original.parent)])
         if obj.name == '0703-kern_exec.o':
             inputs = (obj, Path(str(obj) + '.command.json'), original)
             expected = ('e5352a63cdf58e48886c0f931a24531e5a93a1804135d32bf36573ef8686ac9d',

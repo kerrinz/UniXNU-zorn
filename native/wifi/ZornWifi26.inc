@@ -22,13 +22,16 @@
 #include <kern/clock.h>
 #include <kern/thread.h>
 #include <string.h>
+#include "ZornBuildEpoch26.h"
 
 extern "C" {
 char PE_builtin_boot_args[] =
     "sched_preemption_disable_debug_mode=1 interrupt-masked-debug-mode=1 "
+    "epoch=" ZORN_BUILD_EPOCH_STR " "
     "houji_native_root=1 zorn26_root=1 zorn26_installed_root_trial=1";
 void _disable_preemption(void);
 void _enable_preemption(void);
+IOReturn zorn_adreno_init_pool(size_t bytes);
 extern const uint8_t zorn_wifi_fw_amss_start[];
 extern const uint8_t zorn_wifi_fw_amss_end[];
 extern const uint8_t zorn_wifi_fw_m3_start[];
@@ -1220,6 +1223,13 @@ static void zorn26_wifi_schedule() {
     uint32_t zero = 0;
     if (!__atomic_compare_exchange_n(&zorn_wifi26::gScheduled, &zero, 1u, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE))
         return;
+    (void)zorn_adreno_init_pool(512u * 1024u * 1024u);
+    clock_sec_t bootCalSec = 0;
+    clock_usec_t bootCalUsec = 0;
+    clock_get_calendar_microtime(&bootCalSec, &bootCalUsec);
+    if ((uint64_t)bootCalSec < 1700000000ull) {
+        clock_set_calendar_microtime((clock_sec_t)ZORN_BUILD_EPOCH_ULL, 0);
+    }
     zorn_wifi_net::ensureNetworkStack();
     thread_t thread = THREAD_NULL;
     if (kernel_thread_start(zorn_wifi26::wifiThread, nullptr, &thread) == KERN_SUCCESS && thread != THREAD_NULL)

@@ -721,12 +721,29 @@ static int apple80211(bool set, apple80211req &rq) {
             for (unsigned i = 0; i < a.key_length; ++i) {
                 if (a.key[i] < 0x20 || a.key[i] > 0x7e) { keyAscii = false; break; }
             }
-            const int r = nw_wifi_connect(a.ssid, a.ssid_length, hasBssid ? a.bssid : nullptr, hasKey ? pass : nullptr, hasKey ? keyLength : 0);
+            uint8_t prefBssid[6]{};
+            bool usePrefBssid = false;
+            int prefSignal = -999;
+            if (!hasBssid) {
+                const int cnt = nw_wifi_bss_count();
+                for (int i = 0; i < cnt; ++i) {
+                    struct nw_bss_info b{};
+                    if (nw_wifi_bss_get(i, &b) != 0) continue;
+                    if (b.ssid_len == a.ssid_length && memcmp(b.ssid, a.ssid, a.ssid_length) == 0 &&
+                        b.freq_mhz >= 5000u && (int)b.signal_dbm >= -78 && (int)b.signal_dbm > prefSignal) {
+                        memcpy(prefBssid, b.bssid, 6);
+                        prefSignal = (int)b.signal_dbm;
+                        usePrefBssid = true;
+                    }
+                }
+            }
+            const uint8_t *targetBssid = hasBssid ? a.bssid : (usePrefBssid ? prefBssid : nullptr);
+            const int r = nw_wifi_connect(a.ssid, a.ssid_length, targetBssid, hasKey ? pass : nullptr, hasKey ? keyLength : 0);
             memset(pass, 0, sizeof pass);
-            logf("wifi-net: join len=%u ver=%u auth=%x/%x ssid=%.*s bssid=%d kv=%u kl=%u c=%u kf=%x ki=%u asc=%d rc=%d",
+            logf("wifi-net: join len=%u ver=%u auth=%x/%x ssid=%.*s bssid=%d pref5g=%d kv=%u kl=%u c=%u kf=%x ki=%u asc=%d rc=%d",
                 rq.req_len, ver, authLo, authHi,
                 static_cast<int>(a.ssid_length), reinterpret_cast<const char *>(a.ssid),
-                hasBssid ? 1 : 0, a.key_version, a.key_length, a.key_cipher, a.key_flags, a.key_index,
+                hasBssid ? 1 : 0, usePrefBssid ? 1 : 0, a.key_version, a.key_length, a.key_cipher, a.key_flags, a.key_index,
                 hasKey ? (keyAscii ? 1 : 0) : -1, r);
             return r ? EINVAL : 0;
         }
