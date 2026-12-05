@@ -6,8 +6,8 @@ All264 native inputs and current lifecycle tests are bound before one boot.
 import argparse,json,struct,tomllib,plistlib
 from pathlib import Path
 from zorn_ios26_logdirs_boot_trial import CURRENT,STAGE,load,sha,probe_existing_adb_listener,run
-BASE = Path('/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v264-system-trial-a1d69e45450e4415aa5b23c975a011bc')
-TRIAL = Path('/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v264-system-trial-a1d69e45450e4415aa5b23c975a011bc/root-trial')
+BASE = (Path(__file__).resolve().parents[2] / 'out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v264-system-trial-a1d69e45450e4415aa5b23c975a011bc')
+TRIAL = (Path(__file__).resolve().parents[2] / 'out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v264-system-trial-a1d69e45450e4415aa5b23c975a011bc/root-trial')
 SCOPE = 'single-K80-ios26-gpu-v264-pool-capacity-300s-a1d69e45'
 TAG = 'a1d69e45450e4415aa5b23c975a011bc'
 PROBE_TAG = 'f80eb1403d7e4f958b5eddacb49d98d0'
@@ -17,62 +17,62 @@ ROOT_SHA = '859c7ebae6355ef7e089896680b0b8ffd9a03af8a1f078918feec740b7a06b02'
 ADT_SHA = '98f04ff54b9573ddaa2c4716da0e954fae8192d15b1f105426eba7f216805936'
 FD_SHA = '1bf94507996700b508474956f5d7f96fa7df764201951b0ce8e5ce8b592a11ab'
 ARGS = 'rd=md0 -v keepsyms=1 houji_native_root=1 zorn26_root=1 zorn26_installed_root_trial=1 zorn_wdt=1 zorn26_prearmed_recovery=1 zorn26_trial_seconds=300 zorn26_cpu_presenter=1 zorn26_software_accelerator=2 sample=0 sb_wallpaper=0 zorn26_touch=1 zorn26_touch_pacing=1 zorn26_touch_continuous=1 zorn26_touch_record=1 zorn26_gpu_board_stage=1 zorn26_owned_clocks=1 zorn26_gpu_provider_claim=1 zorn26_commanddb_resources=1 zorn26_commanddb_resources_only=1 zorn26_rsc_managed=1 zorn26_clock_prefix=1 zorn26_domain_prefix=1 zorn26_register_maps=1 zorn26_gpu_guarded_maps=1 zorn26_gpu_guarded_smmu_id=1 zorn26_gpu_guarded_smmu_reserve=1 zorn26_gpu_smmu_context_read=1 zorn26_gpu_guarded_gmu_clocks=1 zorn26_gpu_guarded_cx_timer=1 zorn26_gpu_cdc=1 zorn26_gpu_cpu_memory_prep=1 zorn26_gpu_gmu_context_image=1 zorn26_gpu_gmu_direct_seed=1 zorn26_gpu_masked_global_irq=1 zorn26_smmu_active_faults=1 zorn26_gmu_context_irq=1 zorn26_gmu_blocked_stream=1 zorn26_gmu_program_bank=1 zorn26_gmu_observe_reset=1 zorn26_gmu_deferred_valid=21 -g0'
-PACKAGE = Path('/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v264-pool-capacity-a1d69e45450e4415aa5b23c975a011bc/boot-package/verified.json')
+PACKAGE = (Path(__file__).resolve().parents[2] / 'out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v264-pool-capacity-a1d69e45450e4415aa5b23c975a011bc/boot-package/verified.json')
 SOURCES = {
-    'early_host':Path('/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v264-pool-capacity-a1d69e45450e4415aa5b23c975a011bc/early-host-wire/result.json'),
-    'early_tsan':Path('/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v264-pool-capacity-a1d69e45450e4415aa5b23c975a011bc/early-tsan-wire/result.json'),
-    'callback_host':Path('/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v264-pool-capacity-a1d69e45450e4415aa5b23c975a011bc/progress-success-frame-host/result.json'),
-    'terminal_host':Path('/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v264-pool-capacity-a1d69e45450e4415aa5b23c975a011bc/terminal-host/result.json'),
-    'late_gate':Path('/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v264-pool-capacity-a1d69e45450e4415aa5b23c975a011bc/late-gate-host/result.json'),
-    'close_reset':Path('/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v264-pool-capacity-a1d69e45450e4415aa5b23c975a011bc/close-reset-host/result.json'),
-    'transport_closure':Path('/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v264-pool-capacity-a1d69e45450e4415aa5b23c975a011bc/transport-source-closure264.json'),
-    'operation_closure':Path('/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v264-pool-capacity-a1d69e45450e4415aa5b23c975a011bc/close-source-closure264.json'),
-    'current_validation':Path('/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v264-pool-capacity-a1d69e45450e4415aa5b23c975a011bc/final-offline-check264.json'),
-    'full_build':Path('/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v264-pool-capacity-a1d69e45450e4415aa5b23c975a011bc/full-build-review.json'),
-    'native_config':Path('/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v264-pool-capacity-a1d69e45450e4415aa5b23c975a011bc/native-platform-config.json'),
-    'segment_layout':Path('/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v264-pool-capacity-a1d69e45450e4415aa5b23c975a011bc/segment-layout-check.json'),
-    'patch_replay':Path('/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v264-pool-capacity-a1d69e45450e4415aa5b23c975a011bc/patch-replay/result.json'),
-    'root_reuse':Path('/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v264-pool-capacity-a1d69e45450e4415aa5b23c975a011bc/root-reuse264.json'),
-    'firmware_closure':Path('/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v264-pool-capacity-a1d69e45450e4415aa5b23c975a011bc/firmware-input-closure264.json'),
-    'retirement_closure':Path('/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v264-pool-capacity-a1d69e45450e4415aa5b23c975a011bc/additional-retirement-final264.json'),
-    'root_layout':Path('/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v252-early-system-f5bb017ece0045d3a06ec1711a1c8b88/root-candidate/layout-and-replay-result.json'),
-    'root_composition':Path('/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v252-early-system-f5bb017ece0045d3a06ec1711a1c8b88/root-candidate/root-result.json'),
-    'root_delta':Path('/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v252-early-system-f5bb017ece0045d3a06ec1711a1c8b88/root-candidate/delta.json'),
-    'policy_clients':Path('/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v252-early-system-f5bb017ece0045d3a06ec1711a1c8b88/root-policy/NativeAdrenoMetal.clients'),
-    'policy_job':Path('/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v252-early-system-f5bb017ece0045d3a06ec1711a1c8b88/root-policy/org.unixnu.zorn.metal-probe193.plist'),
-    'record_decoder':Path('/Volumes/macData/projects/ios-zorn/UniXNU-zorn/scripts/inspect_ios26_gpu_early252_record.py'),
-    'record_envelope':Path('/Volumes/macData/projects/ios-zorn/UniXNU-zorn/scripts/inspect_ios26_lockscreen_touch_cpu_record.py'),
-    'progress_decoder':Path('/Volumes/macData/projects/ios-zorn/UniXNU-zorn/scripts/inspect_ios26_gpu_pool264.py'),
-    'early_base_decoder':Path('/Volumes/macData/projects/ios-zorn/UniXNU-zorn/scripts/inspect_ios26_gpu_early252.py'),
-    'early_test_tool':Path('/Volumes/macData/projects/ios-zorn/UniXNU-zorn/scripts/check-ios26-early-system.py'),
-    'transport_core':Path('/Volumes/macData/projects/ios-zorn/UniXNU-zorn/scripts/zorn_ios26_logdirs_boot_trial.py'),
-    'record_helpers':Path('/Volumes/macData/projects/ios-zorn/UniXNU-zorn/scripts/zorn_gpu_ios26_platform_record.py'),
-    'device_helpers':Path('/Volumes/macData/projects/ios-zorn/UniXNU-zorn/scripts/zorn_gpu_resource_trial.py'),
-    'recovery_identity':Path('/Volumes/macData/projects/ios-zorn/UniXNU-zorn/scripts/zorn_recovery_identity.py'),
-    'fixed_builder':Path('/Volumes/macData/projects/ios-zorn/UniXNU-zorn/scripts/build-zorn-debug.py'),
-    'fixed_runner':Path('/Volumes/macData/projects/ios-zorn/UniXNU-zorn/scripts/run-zorn-debug.py'),
+    'early_host':(Path(__file__).resolve().parents[2] / 'out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v264-pool-capacity-a1d69e45450e4415aa5b23c975a011bc/early-host-wire/result.json'),
+    'early_tsan':(Path(__file__).resolve().parents[2] / 'out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v264-pool-capacity-a1d69e45450e4415aa5b23c975a011bc/early-tsan-wire/result.json'),
+    'callback_host':(Path(__file__).resolve().parents[2] / 'out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v264-pool-capacity-a1d69e45450e4415aa5b23c975a011bc/progress-success-frame-host/result.json'),
+    'terminal_host':(Path(__file__).resolve().parents[2] / 'out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v264-pool-capacity-a1d69e45450e4415aa5b23c975a011bc/terminal-host/result.json'),
+    'late_gate':(Path(__file__).resolve().parents[2] / 'out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v264-pool-capacity-a1d69e45450e4415aa5b23c975a011bc/late-gate-host/result.json'),
+    'close_reset':(Path(__file__).resolve().parents[2] / 'out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v264-pool-capacity-a1d69e45450e4415aa5b23c975a011bc/close-reset-host/result.json'),
+    'transport_closure':(Path(__file__).resolve().parents[2] / 'out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v264-pool-capacity-a1d69e45450e4415aa5b23c975a011bc/transport-source-closure264.json'),
+    'operation_closure':(Path(__file__).resolve().parents[2] / 'out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v264-pool-capacity-a1d69e45450e4415aa5b23c975a011bc/close-source-closure264.json'),
+    'current_validation':(Path(__file__).resolve().parents[2] / 'out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v264-pool-capacity-a1d69e45450e4415aa5b23c975a011bc/final-offline-check264.json'),
+    'full_build':(Path(__file__).resolve().parents[2] / 'out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v264-pool-capacity-a1d69e45450e4415aa5b23c975a011bc/full-build-review.json'),
+    'native_config':(Path(__file__).resolve().parents[2] / 'out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v264-pool-capacity-a1d69e45450e4415aa5b23c975a011bc/native-platform-config.json'),
+    'segment_layout':(Path(__file__).resolve().parents[2] / 'out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v264-pool-capacity-a1d69e45450e4415aa5b23c975a011bc/segment-layout-check.json'),
+    'patch_replay':(Path(__file__).resolve().parents[2] / 'out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v264-pool-capacity-a1d69e45450e4415aa5b23c975a011bc/patch-replay/result.json'),
+    'root_reuse':(Path(__file__).resolve().parents[2] / 'out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v264-pool-capacity-a1d69e45450e4415aa5b23c975a011bc/root-reuse264.json'),
+    'firmware_closure':(Path(__file__).resolve().parents[2] / 'out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v264-pool-capacity-a1d69e45450e4415aa5b23c975a011bc/firmware-input-closure264.json'),
+    'retirement_closure':(Path(__file__).resolve().parents[2] / 'out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v264-pool-capacity-a1d69e45450e4415aa5b23c975a011bc/additional-retirement-final264.json'),
+    'root_layout':(Path(__file__).resolve().parents[2] / 'out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v252-early-system-f5bb017ece0045d3a06ec1711a1c8b88/root-candidate/layout-and-replay-result.json'),
+    'root_composition':(Path(__file__).resolve().parents[2] / 'out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v252-early-system-f5bb017ece0045d3a06ec1711a1c8b88/root-candidate/root-result.json'),
+    'root_delta':(Path(__file__).resolve().parents[2] / 'out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v252-early-system-f5bb017ece0045d3a06ec1711a1c8b88/root-candidate/delta.json'),
+    'policy_clients':(Path(__file__).resolve().parents[2] / 'out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v252-early-system-f5bb017ece0045d3a06ec1711a1c8b88/root-policy/NativeAdrenoMetal.clients'),
+    'policy_job':(Path(__file__).resolve().parents[2] / 'out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v252-early-system-f5bb017ece0045d3a06ec1711a1c8b88/root-policy/org.unixnu.zorn.metal-probe193.plist'),
+    'record_decoder':(Path(__file__).resolve().parents[2] / 'UniXNU-zorn/scripts/inspect_ios26_gpu_early252_record.py'),
+    'record_envelope':(Path(__file__).resolve().parents[2] / 'UniXNU-zorn/scripts/inspect_ios26_lockscreen_touch_cpu_record.py'),
+    'progress_decoder':(Path(__file__).resolve().parents[2] / 'UniXNU-zorn/scripts/inspect_ios26_gpu_pool264.py'),
+    'early_base_decoder':(Path(__file__).resolve().parents[2] / 'UniXNU-zorn/scripts/inspect_ios26_gpu_early252.py'),
+    'early_test_tool':(Path(__file__).resolve().parents[2] / 'UniXNU-zorn/scripts/check-ios26-early-system.py'),
+    'transport_core':(Path(__file__).resolve().parents[2] / 'UniXNU-zorn/scripts/zorn_ios26_logdirs_boot_trial.py'),
+    'record_helpers':(Path(__file__).resolve().parents[2] / 'UniXNU-zorn/scripts/zorn_gpu_ios26_platform_record.py'),
+    'device_helpers':(Path(__file__).resolve().parents[2] / 'UniXNU-zorn/scripts/zorn_gpu_resource_trial.py'),
+    'recovery_identity':(Path(__file__).resolve().parents[2] / 'UniXNU-zorn/scripts/zorn_recovery_identity.py'),
+    'fixed_builder':(Path(__file__).resolve().parents[2] / 'UniXNU-zorn/scripts/build-zorn-debug.py'),
+    'fixed_runner':(Path(__file__).resolve().parents[2] / 'UniXNU-zorn/scripts/run-zorn-debug.py'),
     'camera_binary':Path('/opt/homebrew/bin/ffmpeg'),
-    'journal_host':Path('/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v252-early-system-f5bb017ece0045d3a06ec1711a1c8b88/journal-compositor-host/result.json'),
-    'early_parser_host':Path('/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v252-early-system-f5bb017ece0045d3a06ec1711a1c8b88/early-parser-host/result.json'),
-    'early_record_host':Path('/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v252-early-system-f5bb017ece0045d3a06ec1711a1c8b88/early-record-host/result.json'),
-    'observer_host':Path('/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v252-early-system-f5bb017ece0045d3a06ec1711a1c8b88/observer-program-host/result.json'),
-    'link_inputs':Path('/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v264-pool-capacity-a1d69e45450e4415aa5b23c975a011bc/full-link/exact-inputs.json'),
-    'source_manifest':Path('/Volumes/macData/projects/ios-zorn/UniXNU-zorn/patches/gpu/ios26-pool-capacity264/source-manifest.json'),
-    'entry':Path('/Volumes/macData/projects/ios-zorn/UniXNU-zorn/scripts/zorn_ios26_gpu_v264_system_trial.py'),
-    'cdc_capture':Path('/Volumes/macData/projects/ios-zorn/UniXNU-zorn/scripts/read-zorn-gpu-system264-cdc.py'),
-    'camera_entry':Path('/Volumes/macData/projects/ios-zorn/UniXNU-zorn/scripts/capture-zorn-video264.py'),
-    'root_window':Path('/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v264-pool-capacity-a1d69e45450e4415aa5b23c975a011bc/ZornRootWindow26.h'),
-    'ufs_source':Path('/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v264-pool-capacity-a1d69e45450e4415aa5b23c975a011bc/ZornUfsOwner26.cpp'),
-    'cdc_source':Path('/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v264-pool-capacity-a1d69e45450e4415aa5b23c975a011bc/ZornUsbCdc26.c'),
-    'framebuffer_source':Path('/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v264-pool-capacity-a1d69e45450e4415aa5b23c975a011bc/MiniIOMobileFramebuffer.cpp'),
-    'native_io':Path('/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v264-pool-capacity-a1d69e45450e4415aa5b23c975a011bc/direct-runtime/ZornGen7AppIo26.cpp'),
-    'native_io_header':Path('/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v264-pool-capacity-a1d69e45450e4415aa5b23c975a011bc/direct-runtime/ZornGen7AppIo26.h'),
+    'journal_host':(Path(__file__).resolve().parents[2] / 'out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v252-early-system-f5bb017ece0045d3a06ec1711a1c8b88/journal-compositor-host/result.json'),
+    'early_parser_host':(Path(__file__).resolve().parents[2] / 'out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v252-early-system-f5bb017ece0045d3a06ec1711a1c8b88/early-parser-host/result.json'),
+    'early_record_host':(Path(__file__).resolve().parents[2] / 'out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v252-early-system-f5bb017ece0045d3a06ec1711a1c8b88/early-record-host/result.json'),
+    'observer_host':(Path(__file__).resolve().parents[2] / 'out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v252-early-system-f5bb017ece0045d3a06ec1711a1c8b88/observer-program-host/result.json'),
+    'link_inputs':(Path(__file__).resolve().parents[2] / 'out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v264-pool-capacity-a1d69e45450e4415aa5b23c975a011bc/full-link/exact-inputs.json'),
+    'source_manifest':(Path(__file__).resolve().parents[2] / 'UniXNU-zorn/patches/gpu/ios26-pool-capacity264/source-manifest.json'),
+    'entry':(Path(__file__).resolve().parents[2] / 'UniXNU-zorn/scripts/zorn_ios26_gpu_v264_system_trial.py'),
+    'cdc_capture':(Path(__file__).resolve().parents[2] / 'UniXNU-zorn/scripts/read-zorn-gpu-system264-cdc.py'),
+    'camera_entry':(Path(__file__).resolve().parents[2] / 'UniXNU-zorn/scripts/capture-zorn-video264.py'),
+    'root_window':(Path(__file__).resolve().parents[2] / 'out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v264-pool-capacity-a1d69e45450e4415aa5b23c975a011bc/ZornRootWindow26.h'),
+    'ufs_source':(Path(__file__).resolve().parents[2] / 'out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v264-pool-capacity-a1d69e45450e4415aa5b23c975a011bc/ZornUfsOwner26.cpp'),
+    'cdc_source':(Path(__file__).resolve().parents[2] / 'out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v264-pool-capacity-a1d69e45450e4415aa5b23c975a011bc/ZornUsbCdc26.c'),
+    'framebuffer_source':(Path(__file__).resolve().parents[2] / 'out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v264-pool-capacity-a1d69e45450e4415aa5b23c975a011bc/MiniIOMobileFramebuffer.cpp'),
+    'native_io':(Path(__file__).resolve().parents[2] / 'out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v264-pool-capacity-a1d69e45450e4415aa5b23c975a011bc/direct-runtime/ZornGen7AppIo26.cpp'),
+    'native_io_header':(Path(__file__).resolve().parents[2] / 'out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v264-pool-capacity-a1d69e45450e4415aa5b23c975a011bc/direct-runtime/ZornGen7AppIo26.h'),
 }
 SOURCES['identity_host'] = PACKAGE.parent.parent/'native-identity-host/result.json'
 SOURCES['native_source_projection'] = PACKAGE.parent.parent/'unchanged-backend-tests264.json'
 SOURCES['failure_parser'] = PACKAGE.parent.parent/'pool264-parser-host/result.json'
-SOURCES['failure_store_host'] = Path('/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v262-mapping-capacity-3df21cbd4e974475befb85cebe382928/failure-store-host/result.json')
-SOURCES['failure_store_tsan'] = Path('/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v262-mapping-capacity-3df21cbd4e974475befb85cebe382928/failure-store-tsan/result.json')
+SOURCES['failure_store_host'] = (Path(__file__).resolve().parents[2] / 'out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v262-mapping-capacity-3df21cbd4e974475befb85cebe382928/failure-store-host/result.json')
+SOURCES['failure_store_tsan'] = (Path(__file__).resolve().parents[2] / 'out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v262-mapping-capacity-3df21cbd4e974475befb85cebe382928/failure-store-tsan/result.json')
 CHECKS = ['identity_host','native_source_projection','early_host', 'early_tsan', 'callback_host', 'terminal_host', 'late_gate', 'close_reset', 'transport_closure', 'operation_closure', 'current_validation', 'full_build', 'native_config', 'segment_layout', 'patch_replay', 'root_reuse', 'firmware_closure', 'retirement_closure']
 CHECKS += ['failure_parser','failure_store_host','failure_store_tsan']
 SOURCES['mapping_capacity_host'] = PACKAGE.parent.parent/'pool-capacity-host/result.json'

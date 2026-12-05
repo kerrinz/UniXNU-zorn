@@ -32,7 +32,7 @@ AppAuthority增加真实物理回调，嵌入它的AppExecution／服务／客�
 
 完整FAT成员读回、payload重组和源码构建的文件／section元数据consumer通过，相对254只有kernel成员改变，root／FD／ADT／menu／插件／Turnip／Rust／政策不变。没有新根或增量、安装、USB、摄像头或手机操作；不是loader／PAC／物理授权／GPU硬件资格，也不是手机整32GiB根读回。
 
-源码：/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v255-physical-authority-1cb835aa6d994f3e82707a63221b483e。构建：/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v255-physical-authority-1cb835aa6d994f3e82707a63221b483e。[十份精确补丁及来源](../patches/gpu/ios26-physical-authority255/source-manifest.json)零fuzz重放等于当前源；[当前离线证据](evidence/k80-gpu-v255-physical-authority-offline-2026-11-16.json)绑定实际输入、测试和包。
+源码：out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v255-physical-authority-1cb835aa6d994f3e82707a63221b483e。构建：out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v255-physical-authority-1cb835aa6d994f3e82707a63221b483e。[十份精确补丁及来源](../patches/gpu/ios26-physical-authority255/source-manifest.json)零fuzz重放等于当前源；[当前离线证据](evidence/k80-gpu-v255-physical-authority-offline-2026-11-16.json)绑定实际输入、测试和包。
 
 ## 下一步
 

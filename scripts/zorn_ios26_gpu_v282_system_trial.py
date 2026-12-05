@@ -53,7 +53,7 @@ SOURCES.update(root_install_review=REVIEW,
                root_install_receipt=REVIEW.parent / 'admission/run/result.json',
                root_install_admission=REVIEW.parent / 'admission/admission.json',
                root_install_claim=REVIEW.parent / 'admission/run/one-shot.claim.json')
-SOURCES.update(root_install_entry=Path('/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v281-upstream-known-image-36e4614944b04a64bee5499cb2e8338f/root-trial/archive/zorn_ios26_metal_root_delta.py'),root_install_runner=Path('/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v281-upstream-known-image-36e4614944b04a64bee5499cb2e8338f/root-trial/archive/run-zorn-debug.py'))
+SOURCES.update(root_install_entry=(Path(__file__).resolve().parents[2] / 'out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v281-upstream-known-image-36e4614944b04a64bee5499cb2e8338f/root-trial/archive/zorn_ios26_metal_root_delta.py'),root_install_runner=(Path(__file__).resolve().parents[2] / 'out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v281-upstream-known-image-36e4614944b04a64bee5499cb2e8338f/root-trial/archive/run-zorn-debug.py'))
 SOURCES['camera_binary'] = Path('/opt/homebrew/bin/ffmpeg').resolve()
 # The shared runner consumes semantic role names, not decoder filenames.
 SOURCES.update({role:Path(__file__).with_name(name) for role,name in {

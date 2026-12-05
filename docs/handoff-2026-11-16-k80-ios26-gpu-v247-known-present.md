@@ -24,9 +24,9 @@
 
 ## 精确构建与存储
 
-/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v247-known-present-c0bed9d9c79d4aeca33d0ad509f2984d
+out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v247-known-present-c0bed9d9c79d4aeca33d0ad509f2984d
 
-/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v247-known-present-c0bed9d9c79d4aeca33d0ad509f2984d
+out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v247-known-present-c0bed9d9c79d4aeca33d0ad509f2984d
 
 kernel：`bbe690d0446df7046feda16f604578a5638efaa95a180c3880c6e71169811653`，1398输入、29项重编、0undefined；最终70项相关头依赖与全输入SHA通过，仅核对源码、元数据、完整文件哈希和链接输入，不反汇编/逆向或解释panic地址/寄存器。
 

@@ -2,11 +2,11 @@
 
 目标active。手机已确认回TWRP，保护区/BCB检查通过。241及此前已consumed的候选不重试。严格禁止任何反汇编/逆向、地址符号化、寄存器或回溯解释。继承[v240交接](handoff-2026-11-16-k80-ios26-gpu-v240-active.md)的存储窗口、基线和工具约束。
 
-B241：`/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v241-terminal-session-8eae8662b4894169b58c2c2d773cd498`
+B241：`out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v241-terminal-session-8eae8662b4894169b58c2c2d773cd498`
 
-S241：`/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v241-terminal-session-8eae8662b4894169b58c2c2d773cd498`
+S241：`out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v241-terminal-session-8eae8662b4894169b58c2c2d773cd498`
 
-T241：`/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v241-metal-trial-8eae8662b4894169b58c2c2d773cd498/root-trial`
+T241：`out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v241-metal-trial-8eae8662b4894169b58c2c2d773cd498/root-trial`
 
 kernel SHA：f86ec1c0b0518371f8c565f364d70b552735e50a806256c8cb54041640a9b013
 
@@ -38,7 +38,7 @@ APP241实际终止快照与reporter均unique10/pid10，sessions2，rejected0/dro
 
 ## v242 当前已完成的离线工作（未启动）
 
-B242：`/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v242-close-source-ba560d3ea4d34be8964dd3463fcd7062`；S242：`/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v242-close-source-ba560d3ea4d34be8964dd3463fcd7062`；kernel SHA：`b46bad0585fa1373ac535da2c89009df3e427800ebbd38eb313ac7c18d527690`。实际1398输入/24重编/0undefined及58相关头依赖通过。新增HostRing对已存在ZornClientTrace240.h的引用；头、AppIo事件实现和241终止快照源逐字节不变。仅HostRing真实close源码插入20..23四次原子标记，另UFS/USB retag。删除新include和四行后HostRing逐字节还原241，未改quiesce、返回值、失败保留、正常释放或表退役顺序。
+B242：`out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v242-close-source-ba560d3ea4d34be8964dd3463fcd7062`；S242：`out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v242-close-source-ba560d3ea4d34be8964dd3463fcd7062`；kernel SHA：`b46bad0585fa1373ac535da2c89009df3e427800ebbd38eb313ac7c18d527690`。实际1398输入/24重编/0undefined及58相关头依赖通过。新增HostRing对已存在ZornClientTrace240.h的引用；头、AppIo事件实现和241终止快照源逐字节不变。仅HostRing真实close源码插入20..23四次原子标记，另UFS/USB retag。删除新include和四行后HostRing逐字节还原241，未改quiesce、返回值、失败保留、正常释放或表退役顺序。
 
 独立`UniXNU-zorn/scripts/inspect_ios26_gpu_source242.py`支持24位，240/241已绑定旧decoder未改。新parser覆盖四位单独/全位、未知bit24拒绝并成功重解当前241真实包；不解码原生非文本数据。source位置/原字节恢复检查在B242/close-source-check；其结果明确只属source/compile/parser范围，不冒充运行真实关闭代码。无新增存储或根镜像变动。
 

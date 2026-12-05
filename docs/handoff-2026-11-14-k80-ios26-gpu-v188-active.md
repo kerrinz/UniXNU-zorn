@@ -12,9 +12,9 @@ User Query phase1/method1/rawNotReady/flags0/fence0/closed0 remains. Task-death 
 
 ## Exact artifacts
 
-- Build `/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v188-application-prepare-trace-864d745159824ae5a059e99c246302c1`
-- Source `/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v188-application-prepare-trace-864d745159824ae5a059e99c246302c1`
-- Trial `/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v188-application-trial-864d745159824ae5a059e99c246302c1/root-trial`
+- Build `out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v188-application-prepare-trace-864d745159824ae5a059e99c246302c1`
+- Source `out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v188-application-prepare-trace-864d745159824ae5a059e99c246302c1`
+- Trial `out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v188-application-trial-864d745159824ae5a059e99c246302c1/root-trial`
 - Kernel751651bae3caf0319af0b4af8b8506f72c1f07391dee1d0621701f971c2748c6
 - Bootf693862ebfb5c7f8f10cb8a760708f90fdee61df3a0542c13e5902e62c3660ab
 - Root4d636e89dd1f4b22539e682e00b3d304f9612f71d4d17bfe26b5482e33f04167, exact installed v186R2 reused; no full-device-root hash claim.

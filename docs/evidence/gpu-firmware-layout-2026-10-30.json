@@ -443,12 +443,12 @@
       [
         "clang++",
         "-std=c++17",
-        "/Volumes/macData/projects/ios-zorn/out/zorn/gpu-discovery-20261030/layout/wire-abi.cpp",
+        "out/zorn/gpu-discovery-20261030/layout/wire-abi.cpp",
         "-o",
-        "/Volumes/macData/projects/ios-zorn/out/zorn/gpu-discovery-20261030/layout/wire-abi"
+        "out/zorn/gpu-discovery-20261030/layout/wire-abi"
       ],
       [
-        "/Volumes/macData/projects/ios-zorn/out/zorn/gpu-discovery-20261030/layout/wire-abi"
+        "out/zorn/gpu-discovery-20261030/layout/wire-abi"
       ],
       [
         "clang",
@@ -457,11 +457,11 @@
         "-g",
         "-fsanitize=address,undefined",
         "-fno-omit-frame-pointer",
-        "-I/Volumes/macData/projects/ios-zorn/UniXNU/kits/AdrenoFirmware",
+        "-IUniXNU/kits/AdrenoFirmware",
         "-c",
-        "/Volumes/macData/projects/ios-zorn/UniXNU/kits/AdrenoFirmware/AdrenoFirmware.c",
+        "UniXNU/kits/AdrenoFirmware/AdrenoFirmware.c",
         "-o",
-        "/Volumes/macData/projects/ios-zorn/out/zorn/gpu-discovery-20261030/layout/common-firmware-host.o"
+        "out/zorn/gpu-discovery-20261030/layout/common-firmware-host.o"
       ],
       [
         "clang++",
@@ -471,39 +471,17 @@
         "-fsanitize=address,undefined",
         "-fno-omit-frame-pointer",
         "-pthread",
-        "-I/Volumes/macData/projects/ios-zorn/UniXNU/kits/AdrenoFirmware",
-        "-I/Volumes/macData/projects/ios-zorn/UniXNU/drivers/Adreno740",
-        "/Volumes/macData/projects/ios-zorn/out/zorn/gpu-discovery-20261030/layout/check-plan.cpp",
-        "/Volumes/macData/projects/ios-zorn/UniXNU/drivers/Adreno740/NativeAdrenoSha256.cpp",
-        "/Volumes/macData/projects/ios-zorn/out/zorn/gpu-discovery-20261030/layout/common-firmware-host.o",
+        "-IUniXNU/kits/AdrenoFirmware",
+        "-IUniXNU/drivers/Adreno740",
+        "out/zorn/gpu-discovery-20261030/layout/check-plan.cpp",
+        "UniXNU/drivers/Adreno740/NativeAdrenoSha256.cpp",
+        "out/zorn/gpu-discovery-20261030/layout/common-firmware-host.o",
         "-o",
-        "/Volumes/macData/projects/ios-zorn/out/zorn/gpu-discovery-20261030/layout/check-plan"
+        "out/zorn/gpu-discovery-20261030/layout/check-plan"
       ],
       [
-        "/Volumes/macData/projects/ios-zorn/out/zorn/gpu-discovery-20261030/layout/check-plan",
-        "/Volumes/macData/projects/ios-zorn/out/zorn/gpu-discovery-20261030/stock/selected"
-      ],
-      [
-        "xcrun",
-        "--sdk",
-        "iphoneos",
-        "clang++",
-        "-target",
-        "arm64-apple-ios17.0",
-        "-isysroot",
-        "/Applications/Xcode.app/Contents/Developer/Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS27.0.sdk",
-        "-std=c++17",
-        "-O2",
-        "-ffreestanding",
-        "-mgeneral-regs-only",
-        "-I/Volumes/macData/projects/ios-zorn/UniXNU/kits/AdrenoFirmware",
-        "-I/Volumes/macData/projects/ios-zorn/UniXNU/drivers/Adreno740",
-        "-fno-exceptions",
-        "-fno-rtti",
-        "-c",
-        "/Volumes/macData/projects/ios-zorn/out/zorn/gpu-discovery-20261030/layout/ZornGpuFirmwarePlan.cpp",
-        "-o",
-        "/Volumes/macData/projects/ios-zorn/out/zorn/gpu-discovery-20261030/layout/ZornGpuFirmwarePlan-arm64.o"
+        "out/zorn/gpu-discovery-20261030/layout/check-plan",
+        "out/zorn/gpu-discovery-20261030/stock/selected"
       ],
       [
         "xcrun",
@@ -518,14 +496,36 @@
         "-O2",
         "-ffreestanding",
         "-mgeneral-regs-only",
-        "-I/Volumes/macData/projects/ios-zorn/UniXNU/kits/AdrenoFirmware",
-        "-I/Volumes/macData/projects/ios-zorn/UniXNU/drivers/Adreno740",
+        "-IUniXNU/kits/AdrenoFirmware",
+        "-IUniXNU/drivers/Adreno740",
         "-fno-exceptions",
         "-fno-rtti",
         "-c",
-        "/Volumes/macData/projects/ios-zorn/UniXNU/drivers/Adreno740/NativeAdrenoSha256.cpp",
+        "out/zorn/gpu-discovery-20261030/layout/ZornGpuFirmwarePlan.cpp",
         "-o",
-        "/Volumes/macData/projects/ios-zorn/out/zorn/gpu-discovery-20261030/layout/NativeAdrenoSha256-arm64.o"
+        "out/zorn/gpu-discovery-20261030/layout/ZornGpuFirmwarePlan-arm64.o"
+      ],
+      [
+        "xcrun",
+        "--sdk",
+        "iphoneos",
+        "clang++",
+        "-target",
+        "arm64-apple-ios17.0",
+        "-isysroot",
+        "/Applications/Xcode.app/Contents/Developer/Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS27.0.sdk",
+        "-std=c++17",
+        "-O2",
+        "-ffreestanding",
+        "-mgeneral-regs-only",
+        "-IUniXNU/kits/AdrenoFirmware",
+        "-IUniXNU/drivers/Adreno740",
+        "-fno-exceptions",
+        "-fno-rtti",
+        "-c",
+        "UniXNU/drivers/Adreno740/NativeAdrenoSha256.cpp",
+        "-o",
+        "out/zorn/gpu-discovery-20261030/layout/NativeAdrenoSha256-arm64.o"
       ],
       [
         "xcrun",
@@ -540,12 +540,12 @@
         "-O2",
         "-ffreestanding",
         "-mgeneral-regs-only",
-        "-I/Volumes/macData/projects/ios-zorn/UniXNU/kits/AdrenoFirmware",
-        "-I/Volumes/macData/projects/ios-zorn/UniXNU/drivers/Adreno740",
+        "-IUniXNU/kits/AdrenoFirmware",
+        "-IUniXNU/drivers/Adreno740",
         "-c",
-        "/Volumes/macData/projects/ios-zorn/UniXNU/kits/AdrenoFirmware/AdrenoFirmware.c",
+        "UniXNU/kits/AdrenoFirmware/AdrenoFirmware.c",
         "-o",
-        "/Volumes/macData/projects/ios-zorn/out/zorn/gpu-discovery-20261030/layout/AdrenoFirmware-arm64.o"
+        "out/zorn/gpu-discovery-20261030/layout/AdrenoFirmware-arm64.o"
       ],
       [
         "xcrun",
@@ -560,9 +560,9 @@
         "-ffreestanding",
         "-mgeneral-regs-only",
         "-c",
-        "/Volumes/macData/projects/ios-zorn/out/zorn/gpu-discovery-20261030/layout/wire-abi.cpp",
+        "out/zorn/gpu-discovery-20261030/layout/wire-abi.cpp",
         "-o",
-        "/Volumes/macData/projects/ios-zorn/out/zorn/gpu-discovery-20261030/layout/wire-abi-arm64.o"
+        "out/zorn/gpu-discovery-20261030/layout/wire-abi-arm64.o"
       ],
       [
         "xcrun",
@@ -570,20 +570,20 @@
         "-r",
         "-arch",
         "arm64",
-        "/Volumes/macData/projects/ios-zorn/out/zorn/gpu-discovery-20261030/layout/ZornGpuFirmwarePlan-arm64.o",
-        "/Volumes/macData/projects/ios-zorn/out/zorn/gpu-discovery-20261030/layout/NativeAdrenoSha256-arm64.o",
-        "/Volumes/macData/projects/ios-zorn/out/zorn/gpu-discovery-20261030/layout/AdrenoFirmware-arm64.o",
+        "out/zorn/gpu-discovery-20261030/layout/ZornGpuFirmwarePlan-arm64.o",
+        "out/zorn/gpu-discovery-20261030/layout/NativeAdrenoSha256-arm64.o",
+        "out/zorn/gpu-discovery-20261030/layout/AdrenoFirmware-arm64.o",
         "-o",
-        "/Volumes/macData/projects/ios-zorn/out/zorn/gpu-discovery-20261030/layout/layout-combined-arm64.o"
+        "out/zorn/gpu-discovery-20261030/layout/layout-combined-arm64.o"
       ],
       [
         "nm",
         "-u",
-        "/Volumes/macData/projects/ios-zorn/out/zorn/gpu-discovery-20261030/layout/layout-combined-arm64.o"
+        "out/zorn/gpu-discovery-20261030/layout/layout-combined-arm64.o"
       ],
       [
         "nm",
-        "/Volumes/macData/projects/ios-zorn/out/zorn/gpu-discovery-20261030/layout/layout-combined-arm64.o"
+        "out/zorn/gpu-discovery-20261030/layout/layout-combined-arm64.o"
       ]
     ],
     "additional_refusals": [

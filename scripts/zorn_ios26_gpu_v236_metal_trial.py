@@ -18,7 +18,7 @@ ADT_SHA = '9bc3124329f66ba4a21fc8dd2e5941a18dab90813ed9ec9672341c0e91c15494'
 TAG = 'd4cbf359f38e462ca61f526d01b34edc'
 ROOT_SHA = '193e5f01df3b0481412a980f4e7c562401762af53ffe2ea051fee11b66f5fc0e'
 SOURCES = {
-    'panic_wire_header': Path('/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v236-raw-panic-cdc-d4cbf359f38e462ca61f526d01b34edc/ZornPanicPacket236.h'),
+    'panic_wire_header': (Path(__file__).resolve().parents[2] / 'out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v236-raw-panic-cdc-d4cbf359f38e462ca61f526d01b34edc/ZornPanicPacket236.h'),
     'panic_format_catalog': HERE / 'data' / 'k80-panic-formats232-f9fd63efaf9448ad923c58b1cfb477f5.json',
     'progress_format_decoder': HERE / 'inspect_ios26_gpu_progress232.py',
     'progress_decoder': HERE / 'inspect_ios26_gpu_progress236.py',

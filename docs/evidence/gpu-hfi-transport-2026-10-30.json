@@ -304,17 +304,17 @@
         "patch",
         "-p1",
         "-i",
-        "/Volumes/macData/projects/ios-zorn/out/zorn/gpu-discovery-20261030/hfi-transport/AdrenoHfi.c.patch",
+        "out/zorn/gpu-discovery-20261030/hfi-transport/AdrenoHfi.c.patch",
         "-d",
-        "/Volumes/macData/projects/ios-zorn/out/zorn/gpu-discovery-20261030/hfi-transport/patch-replay"
+        "out/zorn/gpu-discovery-20261030/hfi-transport/patch-replay"
       ],
       [
         "patch",
         "-p1",
         "-i",
-        "/Volumes/macData/projects/ios-zorn/out/zorn/gpu-discovery-20261030/hfi-transport/AdrenoHfi.h.patch",
+        "out/zorn/gpu-discovery-20261030/hfi-transport/AdrenoHfi.h.patch",
         "-d",
-        "/Volumes/macData/projects/ios-zorn/out/zorn/gpu-discovery-20261030/hfi-transport/patch-replay"
+        "out/zorn/gpu-discovery-20261030/hfi-transport/patch-replay"
       ],
       [
         "clang",
@@ -326,11 +326,11 @@
         "-Wall",
         "-Wextra",
         "-Werror",
-        "-I/Volumes/macData/projects/ios-zorn/out/zorn/gpu-discovery-20261030/hfi-transport/candidate",
+        "-Iout/zorn/gpu-discovery-20261030/hfi-transport/candidate",
         "-c",
-        "/Volumes/macData/projects/ios-zorn/out/zorn/gpu-discovery-20261030/hfi-transport/candidate/AdrenoHfi.c",
+        "out/zorn/gpu-discovery-20261030/hfi-transport/candidate/AdrenoHfi.c",
         "-o",
-        "/Volumes/macData/projects/ios-zorn/out/zorn/gpu-discovery-20261030/hfi-transport/host.o"
+        "out/zorn/gpu-discovery-20261030/hfi-transport/host.o"
       ],
       [
         "clang++",
@@ -343,14 +343,14 @@
         "-Wall",
         "-Wextra",
         "-Werror",
-        "-I/Volumes/macData/projects/ios-zorn/out/zorn/gpu-discovery-20261030/hfi-transport/candidate",
-        "/Volumes/macData/projects/ios-zorn/out/zorn/gpu-discovery-20261030/hfi-transport/test-gen7.cpp",
-        "/Volumes/macData/projects/ios-zorn/out/zorn/gpu-discovery-20261030/hfi-transport/host.o",
+        "-Iout/zorn/gpu-discovery-20261030/hfi-transport/candidate",
+        "out/zorn/gpu-discovery-20261030/hfi-transport/test-gen7.cpp",
+        "out/zorn/gpu-discovery-20261030/hfi-transport/host.o",
         "-o",
-        "/Volumes/macData/projects/ios-zorn/out/zorn/gpu-discovery-20261030/hfi-transport/test-gen7"
+        "out/zorn/gpu-discovery-20261030/hfi-transport/test-gen7"
       ],
       [
-        "/Volumes/macData/projects/ios-zorn/out/zorn/gpu-discovery-20261030/hfi-transport/test-gen7"
+        "out/zorn/gpu-discovery-20261030/hfi-transport/test-gen7"
       ],
       [
         "clang",
@@ -359,11 +359,11 @@
         "-g",
         "-fsanitize=address,undefined",
         "-fno-omit-frame-pointer",
-        "-I/Volumes/macData/projects/ios-zorn/out/zorn/gpu-discovery-20261030/hfi-transport/candidate",
+        "-Iout/zorn/gpu-discovery-20261030/hfi-transport/candidate",
         "-c",
-        "/Volumes/macData/projects/ios-zorn/out/zorn/gpu-discovery-20261030/hfi-transport/wrong-record-bit.c",
+        "out/zorn/gpu-discovery-20261030/hfi-transport/wrong-record-bit.c",
         "-o",
-        "/Volumes/macData/projects/ios-zorn/out/zorn/gpu-discovery-20261030/hfi-transport/wrong-record-bit.o"
+        "out/zorn/gpu-discovery-20261030/hfi-transport/wrong-record-bit.o"
       ],
       [
         "clang++",
@@ -373,11 +373,11 @@
         "-fsanitize=address,undefined",
         "-fno-omit-frame-pointer",
         "-pthread",
-        "-I/Volumes/macData/projects/ios-zorn/out/zorn/gpu-discovery-20261030/hfi-transport/candidate",
-        "/Volumes/macData/projects/ios-zorn/out/zorn/gpu-discovery-20261030/hfi-transport/test-gen7.cpp",
-        "/Volumes/macData/projects/ios-zorn/out/zorn/gpu-discovery-20261030/hfi-transport/wrong-record-bit.o",
+        "-Iout/zorn/gpu-discovery-20261030/hfi-transport/candidate",
+        "out/zorn/gpu-discovery-20261030/hfi-transport/test-gen7.cpp",
+        "out/zorn/gpu-discovery-20261030/hfi-transport/wrong-record-bit.o",
         "-o",
-        "/Volumes/macData/projects/ios-zorn/out/zorn/gpu-discovery-20261030/hfi-transport/wrong-record-bit"
+        "out/zorn/gpu-discovery-20261030/hfi-transport/wrong-record-bit"
       ],
       [
         "clang",
@@ -386,11 +386,11 @@
         "-g",
         "-fsanitize=address,undefined",
         "-fno-omit-frame-pointer",
-        "-I/Volumes/macData/projects/ios-zorn/out/zorn/gpu-discovery-20261030/hfi-transport/candidate",
+        "-Iout/zorn/gpu-discovery-20261030/hfi-transport/candidate",
         "-c",
-        "/Volumes/macData/projects/ios-zorn/out/zorn/gpu-discovery-20261030/hfi-transport/sequence-only-echo.c",
+        "out/zorn/gpu-discovery-20261030/hfi-transport/sequence-only-echo.c",
         "-o",
-        "/Volumes/macData/projects/ios-zorn/out/zorn/gpu-discovery-20261030/hfi-transport/sequence-only-echo.o"
+        "out/zorn/gpu-discovery-20261030/hfi-transport/sequence-only-echo.o"
       ],
       [
         "clang++",
@@ -400,11 +400,11 @@
         "-fsanitize=address,undefined",
         "-fno-omit-frame-pointer",
         "-pthread",
-        "-I/Volumes/macData/projects/ios-zorn/out/zorn/gpu-discovery-20261030/hfi-transport/candidate",
-        "/Volumes/macData/projects/ios-zorn/out/zorn/gpu-discovery-20261030/hfi-transport/test-gen7.cpp",
-        "/Volumes/macData/projects/ios-zorn/out/zorn/gpu-discovery-20261030/hfi-transport/sequence-only-echo.o",
+        "-Iout/zorn/gpu-discovery-20261030/hfi-transport/candidate",
+        "out/zorn/gpu-discovery-20261030/hfi-transport/test-gen7.cpp",
+        "out/zorn/gpu-discovery-20261030/hfi-transport/sequence-only-echo.o",
         "-o",
-        "/Volumes/macData/projects/ios-zorn/out/zorn/gpu-discovery-20261030/hfi-transport/sequence-only-echo"
+        "out/zorn/gpu-discovery-20261030/hfi-transport/sequence-only-echo"
       ],
       [
         "clang",
@@ -413,14 +413,14 @@
         "-g",
         "-fsanitize=address,undefined",
         "-fno-omit-frame-pointer",
-        "-I/Volumes/macData/projects/ios-zorn/out/zorn/gpu-discovery-20261030/hfi-profile/preimage",
-        "/Volumes/macData/projects/ios-zorn/out/zorn/gpu-discovery-20261030/hfi-profile/preimage/AdrenoHfi.c",
-        "/Volumes/macData/projects/ios-zorn/out/zorn/gpu-discovery-20261030/hfi-profile/preimage/test_hfi.c",
+        "-Iout/zorn/gpu-discovery-20261030/hfi-profile/preimage",
+        "out/zorn/gpu-discovery-20261030/hfi-profile/preimage/AdrenoHfi.c",
+        "out/zorn/gpu-discovery-20261030/hfi-profile/preimage/test_hfi.c",
         "-o",
-        "/Volumes/macData/projects/ios-zorn/out/zorn/gpu-discovery-20261030/hfi-transport/legacy-baseline"
+        "out/zorn/gpu-discovery-20261030/hfi-transport/legacy-baseline"
       ],
       [
-        "/Volumes/macData/projects/ios-zorn/out/zorn/gpu-discovery-20261030/hfi-transport/legacy-baseline"
+        "out/zorn/gpu-discovery-20261030/hfi-transport/legacy-baseline"
       ],
       [
         "clang",
@@ -429,14 +429,14 @@
         "-g",
         "-fsanitize=address,undefined",
         "-fno-omit-frame-pointer",
-        "-I/Volumes/macData/projects/ios-zorn/out/zorn/gpu-discovery-20261030/hfi-transport/candidate",
-        "/Volumes/macData/projects/ios-zorn/out/zorn/gpu-discovery-20261030/hfi-transport/candidate/AdrenoHfi.c",
-        "/Volumes/macData/projects/ios-zorn/out/zorn/gpu-discovery-20261030/hfi-profile/preimage/test_hfi.c",
+        "-Iout/zorn/gpu-discovery-20261030/hfi-transport/candidate",
+        "out/zorn/gpu-discovery-20261030/hfi-transport/candidate/AdrenoHfi.c",
+        "out/zorn/gpu-discovery-20261030/hfi-profile/preimage/test_hfi.c",
         "-o",
-        "/Volumes/macData/projects/ios-zorn/out/zorn/gpu-discovery-20261030/hfi-transport/legacy-candidate"
+        "out/zorn/gpu-discovery-20261030/hfi-transport/legacy-candidate"
       ],
       [
-        "/Volumes/macData/projects/ios-zorn/out/zorn/gpu-discovery-20261030/hfi-transport/legacy-candidate"
+        "out/zorn/gpu-discovery-20261030/hfi-transport/legacy-candidate"
       ],
       [
         "xcrun",
@@ -450,12 +450,12 @@
         "-O2",
         "-ffreestanding",
         "-mgeneral-regs-only",
-        "-I/Volumes/macData/projects/ios-zorn/out/zorn/gpu-discovery-20261030/hfi-transport/candidate",
+        "-Iout/zorn/gpu-discovery-20261030/hfi-transport/candidate",
         "-std=c11",
         "-c",
-        "/Volumes/macData/projects/ios-zorn/out/zorn/gpu-discovery-20261030/hfi-transport/candidate/AdrenoHfi.c",
+        "out/zorn/gpu-discovery-20261030/hfi-transport/candidate/AdrenoHfi.c",
         "-o",
-        "/Volumes/macData/projects/ios-zorn/out/zorn/gpu-discovery-20261030/hfi-transport/target.o"
+        "out/zorn/gpu-discovery-20261030/hfi-transport/target.o"
       ],
       [
         "xcrun",
@@ -469,19 +469,19 @@
         "-O2",
         "-ffreestanding",
         "-mgeneral-regs-only",
-        "-I/Volumes/macData/projects/ios-zorn/out/zorn/gpu-discovery-20261030/hfi-transport/candidate",
+        "-Iout/zorn/gpu-discovery-20261030/hfi-transport/candidate",
         "-std=c++17",
         "-fno-exceptions",
         "-fno-rtti",
         "-c",
-        "/Volumes/macData/projects/ios-zorn/out/zorn/gpu-discovery-20261030/hfi-transport/boundary.cpp",
+        "out/zorn/gpu-discovery-20261030/hfi-transport/boundary.cpp",
         "-o",
-        "/Volumes/macData/projects/ios-zorn/out/zorn/gpu-discovery-20261030/hfi-transport/boundary.o"
+        "out/zorn/gpu-discovery-20261030/hfi-transport/boundary.o"
       ],
       [
         "nm",
         "-u",
-        "/Volumes/macData/projects/ios-zorn/out/zorn/gpu-discovery-20261030/hfi-transport/boundary.o"
+        "out/zorn/gpu-discovery-20261030/hfi-transport/boundary.o"
       ],
       [
         "xcrun",
@@ -493,20 +493,20 @@
         "ios",
         "17.0",
         "27.0",
-        "/Volumes/macData/projects/ios-zorn/out/zorn/gpu-discovery-20261030/hfi-transport/target.o",
-        "/Volumes/macData/projects/ios-zorn/out/zorn/gpu-discovery-20261030/hfi-transport/boundary.o",
+        "out/zorn/gpu-discovery-20261030/hfi-transport/target.o",
+        "out/zorn/gpu-discovery-20261030/hfi-transport/boundary.o",
         "-o",
-        "/Volumes/macData/projects/ios-zorn/out/zorn/gpu-discovery-20261030/hfi-transport/linked.o"
+        "out/zorn/gpu-discovery-20261030/hfi-transport/linked.o"
       ],
       [
         "nm",
         "-u",
-        "/Volumes/macData/projects/ios-zorn/out/zorn/gpu-discovery-20261030/hfi-transport/linked.o"
+        "out/zorn/gpu-discovery-20261030/hfi-transport/linked.o"
       ],
       [
         "otool",
         "-tvV",
-        "/Volumes/macData/projects/ios-zorn/out/zorn/gpu-discovery-20261030/hfi-transport/target.o"
+        "out/zorn/gpu-discovery-20261030/hfi-transport/target.o"
       ]
     ],
     "production_changed": false,

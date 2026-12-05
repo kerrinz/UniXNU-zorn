@@ -29,7 +29,7 @@
 
 完整启动包保持FD及1023字节原配置，FAT仅替换kernel与root-hash ADT，全部成员读回／payload重组及原loader文件元数据消费检查通过。创建记录显式绑定当前程序身份、独立ABI／source闭包和未安装状态。没有反汇编、符号化或逆向。旧244归档源码保持原样；本次7份最小真实源码改动在[来源与补丁清单](../patches/gpu/ios26-lazy-session251/source-manifest.json)，零fuzz重放等于冻结候选源码。
 
-[完整离线证据](evidence/k80-gpu-v251-lazy-session-offline-2026-11-16.json)。构建目录：/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v251-lazy-session-f80eb1403d7e4f958b5eddacb49d98d0。源码目录：/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v251-lazy-session-f80eb1403d7e4f958b5eddacb49d98d0。
+[完整离线证据](evidence/k80-gpu-v251-lazy-session-offline-2026-11-16.json)。构建目录：out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v251-lazy-session-f80eb1403d7e4f958b5eddacb49d98d0。源码目录：out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v251-lazy-session-f80eb1403d7e4f958b5eddacb49d98d0。
 
 ## 下一步与未验收条件
 

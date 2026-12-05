@@ -22,9 +22,9 @@ framebuffer仍沿用原lease/acquire/show顺序，输出schema2，把原保留�
 
 ## 精确路径与状态
 
-B246：`/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v246-surface-backing-ff97459cd92747f1bb1f1cd163e2a6b0`
+B246：`out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v246-surface-backing-ff97459cd92747f1bb1f1cd163e2a6b0`
 
-S246：`/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v246-surface-backing-ff97459cd92747f1bb1f1cd163e2a6b0`
+S246：`out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v246-surface-backing-ff97459cd92747f1bb1f1cd163e2a6b0`
 
 最终kernel SHA：`13af1f1287b389133d9905379c6ffa99e2de59bbe997fc1be00c42993cad382e`，1398输入，29重编/1369保留，0undefined。root仍193e5f01。此为最初离线检查点：当时没有246完整启动包、新receiver/runner或准入。现已由下方单次实机结果替代，不再是待启动状态。最初stage246.py使用较早Mini源，最终必须结合rebase246-surface.py、source-manifest最终SHA及实际build配方；脚本不是可覆盖历史目录的幂等重建入口。
 

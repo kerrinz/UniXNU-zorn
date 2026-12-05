@@ -11,7 +11,10 @@ HERE = Path(__file__).resolve().parent
 MBEDTLS_RELEASE = 'mbedtls-3.6.7'
 MBEDTLS_REVISION = '068ff080b369adfac81509f9b57b2afabaf82dc5'
 MBEDTLS_SHA256 = 'a7e8bcbec0e6f761b4af24f25677626b35f762f68eef79c08677a363212d11f6'
-VERIFIED_ROOT_REVISION = 'def026642c6c6e71be0dea267d989df1d29ddc64'
+VERIFIED_ROOT_REVISIONS = (
+    'def026642c6c6e71be0dea267d989df1d29ddc64',
+    '974f043d0c71ba2e60331483a41c6c6d35274ee3',
+)
 MBEDTLS_SOURCES = ('rsa', 'rsa_alt_helpers', 'bignum', 'bignum_core', 'bignum_mod',
                    'bignum_mod_raw', 'constant_time', 'platform_util', 'md', 'oid',
                    'sha256', 'asn1parse', 'asn1write')
@@ -36,7 +39,7 @@ def sources(archive, kit, output):
         subprocess.check_output(['git', '-C', kit, *args], text=True).strip()
         for args in (('rev-parse', 'HEAD'), ('status', '--porcelain', '--untracked-files=no'))
     )
-    if revision != VERIFIED_ROOT_REVISION or diff:
+    if revision not in VERIFIED_ROOT_REVISIONS or diff:
         raise ValueError('Expected the clean pinned VerifiedRoot component')
     with tarfile.open(archive) as release:
         release.extractall(output, filter='data')
@@ -103,9 +106,10 @@ def compile_policy(receipt_path, root_table, output, source, kernel_recipe, chec
         f'constexpr size_t ZornRootReadManifestBytes26 = {manifest.stat().st_size};\n'
         f'constexpr uint64_t ZornRootReadMinimumGeneration26 = {generation}ULL;\n'
         f'constexpr uint8_t ZornRootReadUuid26[16] = {{{uuid_bytes}}};\n')
+    verified_root_revision = subprocess.check_output(['git', '-C', kit, 'rev-parse', 'HEAD'], text=True).strip()
     record = dict(source_receipt=pin(receipt_path), manifest=pin(manifest), anchor=pin(key),
                   mbedtls_archive=pin(archive), mbedtls_revision=MBEDTLS_REVISION,
-                  verified_root_revision=VERIFIED_ROOT_REVISION,
+                  verified_root_revision=verified_root_revision,
                   volume_uuid=str(volume), minimum_generation=generation,
                   commands=commands, objects=[pin(obj) for obj in objects])
     evidence = policy_dir / 'build.json'

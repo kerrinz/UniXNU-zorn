@@ -1,25 +1,25 @@
 {
   "K80_row_fixture": {
-    "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/patches/gpu/ios26-atomic-row-claims382/check.cpp.in",
+    "path": "UniXNU-zorn/patches/gpu/ios26-atomic-row-claims382/check.cpp.in",
     "sha256": "9cedec3580cb6d5ad7f8c2e562cf0b5c02685df8d6523a75a4d1a82dd2b3baf5"
   },
   "baseline": {
-    "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/docs/evidence/k80-gpu-v382-atomic-rows-offline-2026-11-20.json",
+    "path": "UniXNU-zorn/docs/evidence/k80-gpu-v382-atomic-rows-offline-2026-11-20.json",
     "sha256": "aef319d59beb819a175cbed9bd31880a9d6bdd861b9d6994f9e7406f4b1fe03d"
   },
   "check": {
-    "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/patches/gpu/ios26-panel-sampling-cache383/check.py",
+    "path": "UniXNU-zorn/patches/gpu/ios26-panel-sampling-cache383/check.py",
     "sha256": "66e668ec6ec773ba459334c031e75b6ec08b846fa57426cebd23c045f0a50944"
   },
   "houji_scaling_reference": {
     "manifest": {
-      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-houji/archive/native/display/scale-fast-runtime/manifest.json",
+      "path": "UniXNU-houji/archive/native/display/scale-fast-runtime/manifest.json",
       "sha256": "7454a32bbc660b9921ea13ace585c6a17356f07ad8866348f6596fd1072ddc5d"
     },
     "repo_commit": "98bc0960f96076de8e8d16efcfb0c0603b166b85",
     "scope": "A fixed 15:16 nearest-neighbour shortcut. K80 default 1125x2436 to 1440x3200 retains its 8-bit bilinear filter and clipped geometry.",
     "source": {
-      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-houji/archive/native/display/scale-fast-runtime/after/iokit/Kernel/arm/HoujiScaleRows.h",
+      "path": "UniXNU-houji/archive/native/display/scale-fast-runtime/after/iokit/Kernel/arm/HoujiScaleRows.h",
       "sha256": "7a3e696ae7a0f14aa8d932e73b1e5b2f27cec1a58e5a8fafe17e48b1a711ec32"
     }
   },
@@ -27,37 +27,37 @@
   "native_delta": {
     "MiniIOMobileFramebuffer.cpp": {
       "v382": {
-        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v382-atomic-rows-one-te-fe2d8ab1760f437bb734e754914fb203/source/MiniIOMobileFramebuffer.cpp",
+        "path": "out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v382-atomic-rows-one-te-fe2d8ab1760f437bb734e754914fb203/source/MiniIOMobileFramebuffer.cpp",
         "sha256": "c70b3809b75d3db55db97f5a46f2ccbe0e3632d752019c1a14e7cf6a8e3137ed"
       },
       "v383": {
-        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v383-panel-sampling-one-te-ae922b2ef31b43b19de30ea39e35ce9c/source/MiniIOMobileFramebuffer.cpp",
+        "path": "out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v383-panel-sampling-one-te-ae922b2ef31b43b19de30ea39e35ce9c/source/MiniIOMobileFramebuffer.cpp",
         "sha256": "7894d7bc7c3df3a653f621d45f3aef9ebaedcbab3302fd02d9c73f64e4d3ef5d"
       }
     },
     "ZornPanelSampling383.h": {
       "v382": null,
       "v383": {
-        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v383-panel-sampling-one-te-ae922b2ef31b43b19de30ea39e35ce9c/source/ZornPanelSampling383.h",
+        "path": "out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v383-panel-sampling-one-te-ae922b2ef31b43b19de30ea39e35ce9c/source/ZornPanelSampling383.h",
         "sha256": "1e9e7631c901a68141f18dc017f2133901fc811a000bf715d060677cc3db15e4"
       }
     }
   },
   "patch": {
-    "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/patches/gpu/ios26-panel-sampling-cache383/candidate.patch",
+    "path": "UniXNU-zorn/patches/gpu/ios26-panel-sampling-cache383/candidate.patch",
     "sha256": "aaec10662ee0dde9e809d44d81afc9a96c1b50cb19ffef33ad87bc351c23121d"
   },
   "profile": {
-    "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/profiles/os/ios-26.6.2-23G90/profile.toml",
+    "path": "UniXNU-zorn/profiles/os/ios-26.6.2-23G90/profile.toml",
     "sha256": "b34d9c1739e1ea3b98a50b62651e0a8109b5b1023abf6fb51288a760c823ee75"
   },
   "replay": {
-    "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/patches/gpu/ios26-panel-sampling-cache383/replay.py",
+    "path": "UniXNU-zorn/patches/gpu/ios26-panel-sampling-cache383/replay.py",
     "sha256": "69b427eacedf2962a0b2c5b12532d1d5e60bb8531118718762f1123fff775ade"
   },
   "repo_head": "115929041f4f3cd9a4418d15fdf41bc64f96b6e9",
   "sampling_fixture": {
-    "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/patches/gpu/ios26-panel-sampling-cache383/sampling.cpp",
+    "path": "UniXNU-zorn/patches/gpu/ios26-panel-sampling-cache383/sampling.cpp",
     "sha256": "79ffde7172b93c4715a09e4f2f705359d9e2dac0c31f0dded3fc69d535e4fdc4"
   },
   "scope": [
@@ -66,7 +66,7 @@
     "Keep the original per-row calculation when optional row memory is unavailable."
   ],
   "sole_new_header_consumer": {
-    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v383-panel-sampling-one-te-ae922b2ef31b43b19de30ea39e35ce9c/objects/1096-MiniIOMobileFramebuffer.cpo.command.json",
+    "path": "out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v383-panel-sampling-one-te-ae922b2ef31b43b19de30ea39e35ce9c/objects/1096-MiniIOMobileFramebuffer.cpo.command.json",
     "sha256": "1f0b24f1fbbba789ec643d335eb57498f3e9b9c387c2cdb639f41396a542d425"
   },
   "version": 383

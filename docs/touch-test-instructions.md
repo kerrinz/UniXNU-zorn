@@ -21,7 +21,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\test-k80.ps1
 手机连接这台电脑，保持 recovery 或 fastboot，**不要启动 Android**。在终端执行：
 
 ```sh
-python3 /Volumes/macData/projects/ios-zorn/UniXNU-zorn/scripts/test-zorn-touch.py
+python3 UniXNU-zorn/scripts/test-zorn-touch.py
 ```
 
 脚本锁定 `92988a43 / zorn / slot b`。它检查固定归档及内核 SHA，准备并读回 recovery BCB，然后只执行 `fastboot boot`。若起始状态是 fastboot，会先通过固定的已知 recovery bootstrap 回到 recovery；之后才启动新测试镜像。不会操作 CC9，不执行 flash/erase/set_active。
@@ -30,14 +30,14 @@ python3 /Volumes/macData/projects/ios-zorn/UniXNU-zorn/scripts/test-zorn-touch.p
 
 结束时会打印 `Return this log bundle: ...zip`，日志包位于：
 
-`/Volumes/macData/projects/ios-zorn/out/zorn/touch-return/`
+`out/zorn/touch-return/`
 
 **回传本轮新生成的 ZIP 即可**。其中包含固定候选身份、本轮 `run.json`、新旧日志块和解码文本。完整运行目录仍在 `out/zorn/debug/时间-bce3bdbe/`。日志必须是这轮的新记录，不能拿上轮 `TOUCHRO` 结果代替。
 
 ## 仅离线核对
 
 ```sh
-python3 /Volumes/macData/projects/ios-zorn/UniXNU-zorn/scripts/test-zorn-touch.py --check-only
+python3 UniXNU-zorn/scripts/test-zorn-touch.py --check-only
 ```
 
 此命令不访问 USB。
@@ -47,7 +47,7 @@ python3 /Volumes/macData/projects/ios-zorn/UniXNU-zorn/scripts/test-zorn-touch.p
 若脚本超时或失败，先回传它已保存的 ZIP，不要反复启动。如果必须手动复位，长按电源＋音量下回 fastboot，再用已有 recovery 入口回 recovery；不要进 Android、改槽或刷分区。回到 recovery 后还可以单独保存现场日志：
 
 ```sh
-python3 /Volumes/macData/projects/ios-zorn/UniXNU-zorn/scripts/read-zorn-log.py --save /Volumes/macData/projects/ios-zorn/out/zorn/touch-after-reset.bin --tail 100 > /Volumes/macData/projects/ios-zorn/out/zorn/touch-after-reset.txt
+python3 UniXNU-zorn/scripts/read-zorn-log.py --save out/zorn/touch-after-reset.bin --tail 100 > out/zorn/touch-after-reset.txt
 ```
 
 此时将 `.bin`、`.txt` 和之前 ZIP 一并回传，并说明手动复位过。单独读回的日志要比对运行前 SHA，不能仅凭文件存在判为新结果。

@@ -24,9 +24,9 @@ root：`1a8ea4a1f7f6a91a40e5865af837c109dcb19b62f4f3dd42123bab2c837d3e93`，32Gi
 
 新root相对dde变化63个4KiB页、10组；本地完整重放后全镜像SHA一致。放置从受保护Data末端重新按1MiB对齐计算，再校验现有窗口兼容性：Data间隔782336字节、root后保留8588886016字节，未新增布局或覆盖Android/17/Data/单日志块。末组预映像拒绝与首组读回失败停止控制通过。它没有写入手机；新根仍需独立固定installer、全部当前retained页/预映像/保护检查和读回收据。
 
-构建目录：/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v249-present-burst-fe1bff87a3d943c1aa877cac8e5ddadb
+构建目录：out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v249-present-burst-fe1bff87a3d943c1aa877cac8e5ddadb
 
-源码目录：/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v249-present-burst-fe1bff87a3d943c1aa877cac8e5ddadb
+源码目录：out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v249-present-burst-fe1bff87a3d943c1aa877cac8e5ddadb
 
 [精确离线证据](evidence/k80-gpu-v249-present-burst-offline-2026-11-16.json)、[五份最小补丁及来源](../patches/diagnostics/ios26-present-burst249/source-manifest.json)、[可重跑函数控制](../scripts/check-ios26-present-burst.py)、[typed249接收判定](../scripts/inspect_ios26_gpu_burst249.py)。补丁零fuzz重放与实际五个源文件逐字节一致。旧248源码/全部产物、实际日志和已消费claim保留；没有新增commit。
 

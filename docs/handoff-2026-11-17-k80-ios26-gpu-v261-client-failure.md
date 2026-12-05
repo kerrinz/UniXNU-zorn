@@ -24,7 +24,7 @@ Root清理旧物理上下文时，日志按已核实且保留的实际客户端�
 - FD：`1bf94507996700b508474956f5d7f96fa7df764201951b0ce8e5ce8b592a11ab`；ADT：`98f04ff54b9573ddaa2c4716da0e954fae8192d15b1f105426eba7f216805936`。
 - 启动ID：`186b81acea5f4a5b8424a1d8fded3eae`；禁用探针ID：`f80eb1403d7e4f958b5eddacb49d98d0`。
 
-[源码来源与精确补丁](../patches/gpu/ios26-client-failure261/source-manifest.json)、[离线证据](evidence/k80-gpu-v261-client-failure-offline-2026-11-17.json)。源码为/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v261-client-failure-186b81acea5f4a5b8424a1d8fded3eae；构建为/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v261-client-failure-186b81acea5f4a5b8424a1d8fded3eae。沿用[官方适配记录](https://unixnu.com/zh/porting/records)区分源码／主机／设备证据。保持本地已核验houji26输入与K80资源，不将网站新增OS profile当成本次26输入。
+[源码来源与精确补丁](../patches/gpu/ios26-client-failure261/source-manifest.json)、[离线证据](evidence/k80-gpu-v261-client-failure-offline-2026-11-17.json)。源码为out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v261-client-failure-186b81acea5f4a5b8424a1d8fded3eae；构建为out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v261-client-failure-186b81acea5f4a5b8424a1d8fded3eae。沿用[官方适配记录](https://unixnu.com/zh/porting/records)区分源码／主机／设备证据。保持本地已核验houji26输入与K80资源，不将网站新增OS profile当成本次26输入。
 
 ## 下一步与保护
 

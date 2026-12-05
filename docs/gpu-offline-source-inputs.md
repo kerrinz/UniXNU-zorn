@@ -9,7 +9,7 @@ The explicit schema option adds the retained Sheng pure input check to each veri
 Verified invocation for the retained four-source manifest:
 
 ```sh
-python3 -B /Volumes/macData/projects/ios-zorn/UniXNU-zorn/scripts/compare-zorn-gpu-power-sources.py --inputs /Volumes/macData/projects/ios-zorn/out/zorn/gpu-power-source-compare-20261103/inputs.json --sha256 a8b6cb3aa94ca8214e0ba20e9b6ba886de6707f3ddfba60f5a1244912f914e88 --schema-diagnostics
+python3 -B UniXNU-zorn/scripts/compare-zorn-gpu-power-sources.py --inputs out/zorn/gpu-power-source-compare-20261103/inputs.json --sha256 a8b6cb3aa94ca8214e0ba20e9b6ba886de6707f3ddfba60f5a1244912f914e88 --schema-diagnostics
 ```
 
 The command prints JSON to stdout. Each source carries its own original DTB SHA,graph SHA,raw comparison identity and fixed pure-schema diagnosis. Unknown source fields remain raw bytes;no width conversion,scaling,bin/SKU selection or vote derivation occurs. A self-signed compatibility field in the input manifest is refused.
@@ -22,7 +22,7 @@ The maintained scripts/emit-zorn-unselected-source-data.py requires the exact ap
 
 ## Maintained isolated build entry
 
-`python3 -B /Volumes/macData/projects/ios-zorn/UniXNU-zorn/scripts/build-zorn-source-data-review.py --source-review-only --out-dir /Volumes/macData/projects/ios-zorn/out/zorn/source-review-example` validates and prints a plan only. Add `--execute --os 17 --target ios` only for an explicit new data-only review. The output directory must not exist or sit inside a sealed capsule. The fixed clang/source manifest/approval receipt are SHA-bound;there is no SDK,component,board-policy or native-caller selection. Build failures preserve partial source files,events and raw stdout/stderr;they never become completed review receipts. Source-review completion is not GPU readiness or device authority.
+`python3 -B UniXNU-zorn/scripts/build-zorn-source-data-review.py --source-review-only --out-dir out/zorn/source-review-example` validates and prints a plan only. Add `--execute --os 17 --target ios` only for an explicit new data-only review. The output directory must not exist or sit inside a sealed capsule. The fixed clang/source manifest/approval receipt are SHA-bound;there is no SDK,component,board-policy or native-caller selection. Build failures preserve partial source files,events and raw stdout/stderr;they never become completed review receipts. Source-review completion is not GPU readiness or device authority.
 
 ## Explicit read-only review verification
 

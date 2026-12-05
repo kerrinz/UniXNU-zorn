@@ -20,7 +20,7 @@ Source root cause: Board callback returns87 on application publication failure,8
 
 ## Exact artifacts
 
-Base V: `/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90`.
+Base V: `out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90`.
 
 - v192 build: `V/k80-gpu-v192-application-publish-stage-7e4c3eb5e7ba49f4bfdc547b7b6c54b5`, located by `/tmp/zorn-v192-path`.
 - Source: replace `/build/ios-26.6.2-23G90/k80-` in build path with `/source/os/ios26/`. Main fix `ZornGen7SmmuDomain26.cpp` line2016. AppIo source under `direct-runtime/`, probe under `userland/`.

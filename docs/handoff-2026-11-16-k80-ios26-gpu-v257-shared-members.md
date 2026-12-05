@@ -28,7 +28,7 @@ Ring实际列表分别持有每个AppExecution，活动指针只在完整操作m
 - ADT：`98f04ff54b9573ddaa2c4716da0e954fae8192d15b1f105426eba7f216805936`；FD：`1bf94507996700b508474956f5d7f96fa7df764201951b0ce8e5ce8b592a11ab`。
 - 新候选启动ID：`ecb96de011624a6ea8c3d96ee9726dbe`，禁用探针身份`f80eb1403d7e4f958b5eddacb49d98d0`保持。
 
-完整FAT成员读回、payload重组及原源码构建的文件／section元数据consumer通过；相对256只替换kernel成员。root、FD、ADT、menu、插件和backboardd政策均保持；没有新根、增量、手机整根哈希、安装或设备操作。源码/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v257-shared-members-ecb96de011624a6ea8c3d96ee9726dbe；构建/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v257-shared-members-ecb96de011624a6ea8c3d96ee9726dbe。[补丁和来源](../patches/gpu/ios26-shared-members257/source-manifest.json)、[当前离线证据](evidence/k80-gpu-v257-shared-members-offline-2026-11-16.json)。
+完整FAT成员读回、payload重组及原源码构建的文件／section元数据consumer通过；相对256只替换kernel成员。root、FD、ADT、menu、插件和backboardd政策均保持；没有新根、增量、手机整根哈希、安装或设备操作。源码out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v257-shared-members-ecb96de011624a6ea8c3d96ee9726dbe；构建out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v257-shared-members-ecb96de011624a6ea8c3d96ee9726dbe。[补丁和来源](../patches/gpu/ios26-shared-members257/source-manifest.json)、[当前离线证据](evidence/k80-gpu-v257-shared-members-offline-2026-11-16.json)。
 
 ## 后续仍需完成
 

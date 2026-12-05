@@ -4,11 +4,11 @@
 
 ## 当前精确输入
 
-B239：`/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v239-late-panic-c1114b2d991e46feb2f24b66c0b6ce4b`
+B239：`out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v239-late-panic-c1114b2d991e46feb2f24b66c0b6ce4b`
 
-S239：`/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v239-late-panic-c1114b2d991e46feb2f24b66c0b6ce4b`
+S239：`out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v239-late-panic-c1114b2d991e46feb2f24b66c0b6ce4b`
 
-T239：`/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v239-metal-trial-c1114b2d991e46feb2f24b66c0b6ce4b/root-trial`
+T239：`out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v239-metal-trial-c1114b2d991e46feb2f24b66c0b6ce4b/root-trial`
 
 kernel：`f8496bf47610e35857f3c577187b8b0cad2affb736c59a8c733766ae0ca7777a`
 

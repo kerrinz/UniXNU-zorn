@@ -9,7 +9,7 @@
 - 最后成功实机版本为 **v178 `ddefe3bd539d496f936b53753487a864`**：CP_INIT、ring RPTR/WPTR10、K80 ZAP/PAS 认证通过。332.89 秒自动返回 TWRP，七组保护样本匹配。
 - **v179 `38443aaea4c94d39961c1d4418aeb5f0` 尚未编译完成、全量链接、打包或启动。** 没有 v179 设备 trial/claim。当前手机状态仅以 v178 已恢复记录为依据；本次没有再次连接手机确认。
 - 严格禁止反汇编和逆向。只读公开源码、设备树、固件打包来源/既有生成输入以及实机日志。不要打开历史目录中的 disassembly/反汇编产物，也不要运行生成它们的旧脚本。
-- 不 commit/push、不改 `_副本`，不改旧 iPadOS17/Data/Android/历史验收基线。遵守 `/Volumes/macData/projects/ios-zorn/UniXNU-zorn/AGENTS.md`。
+- 不 commit/push、不改 `_副本`，不改旧 iPadOS17/Data/Android/历史验收基线。遵守 `UniXNU-zorn/AGENTS.md`。
 
 ## 已有硬件证据
 
@@ -35,22 +35,22 @@ v178 capture 为 m78，zp 的 lease/auth flags 为0x0d/0x3f；CP仍为RPTR/WPTR1
 
 ## 当前目录与构建依据
 
-工程根目录：`/Volumes/macData/projects/ios-zorn`。
+工程根目录：`<workspace>`。
 
 v178 构建：
-`/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v178-zap-query-phase-ddefe3bd539d496f936b53753487a864`
+`out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v178-zap-query-phase-ddefe3bd539d496f936b53753487a864`
 
 v178 已验证源码：
-`/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v178-zap-query-phase-ddefe3bd539d496f936b53753487a864`
+`out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v178-zap-query-phase-ddefe3bd539d496f936b53753487a864`
 
 v178 最后实机原始目录：
-`/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-cpu-gpu-v178-zap-query-phase-ddefe3bd539d496f936b53753487a864/root-trial/trial`
+`out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-cpu-gpu-v178-zap-query-phase-ddefe3bd539d496f936b53753487a864/root-trial/trial`
 
 v179 当前构建目录：
-`/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v179-first-fence-38443aaea4c94d39961c1d4418aeb5f0`
+`out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v179-first-fence-38443aaea4c94d39961c1d4418aeb5f0`
 
 v179 当前源码目录：
-`/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v179-first-fence-38443aaea4c94d39961c1d4418aeb5f0`
+`out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v179-first-fence-38443aaea4c94d39961c1d4418aeb5f0`
 
 以上绝对路径是永久续接依据，不依赖 `/tmp/zorn-v179-path`。临时 pointer 仍存在，但不应当作唯一索引。`compile-result.json` 或部分 `.cpo` 的存在不代表 v179 构建成功；完整 link-result/verified 启动包均不存在。
 
@@ -122,7 +122,7 @@ Domain 头的首次暂存也曾误用 native-smmu-full-authorized 中旧版本�
 
 已完成并已读取结果：
 
-- `/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v179-first-fence-38443aaea4c94d39961c1d4418aeb5f0/direct-oob-regression.json`：**52项**，实际提取 DirectHfi 新方法，ASan/UBSan，mock 仅限 native IO/owner/锁边界；覆盖一且仅一 clear、提前/失败/重试不写、锁外授权及 owner 持有。报告 source SHA 与当前 DirectHfi cpp 匹配。这不是硬件验证。
+- `out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v179-first-fence-38443aaea4c94d39961c1d4418aeb5f0/direct-oob-regression.json`：**52项**，实际提取 DirectHfi 新方法，ASan/UBSan，mock 仅限 native IO/owner/锁边界；覆盖一且仅一 clear、提前/失败/重试不写、锁外授权及 owner 持有。报告 source SHA 与当前 DirectHfi cpp 匹配。这不是硬件验证。
 - `original-DirectHfi-proof.json`：原实际对象复现。
 
 尚未实现/完成：
@@ -136,7 +136,7 @@ Domain 头的首次暂存也曾误用 native-smmu-full-authorized 中旧版本�
 
 ## v179 串口/runner 尚未更新完整
 
-`/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v179-first-fence-38443aaea4c94d39961c1d4418aeb5f0/stage-v179-first-fence-run.py` 目前仅从 v178 改了名称/nonce，**尚未加入 bf 字段或79/80解析**；尚未执行此脚本生成 trial/capture。不要直接启动。
+`out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v179-first-fence-38443aaea4c94d39961c1d4418aeb5f0/stage-v179-first-fence-run.py` 目前仅从 v178 改了名称/nonce，**尚未加入 bf 字段或79/80解析**；尚未执行此脚本生成 trial/capture。不要直接启动。
 
 需要同步：
 
@@ -156,9 +156,9 @@ Domain 头的首次暂存也曾误用 native-smmu-full-authorized 中旧版本�
 构建脚本在当前目录内，以下是**将来恢复后的**典型命令，不是当前已成功记录：
 
 ```sh
-cd /Volumes/macData/projects/ios-zorn
-python3 -B /Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v179-first-fence-38443aaea4c94d39961c1d4418aeb5f0/build-cpu-touch.py > /Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v179-first-fence-38443aaea4c94d39961c1d4418aeb5f0/build.log 2>&1
-python3 -B /Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v179-first-fence-38443aaea4c94d39961c1d4418aeb5f0/package-cpu-touch.py > /Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v179-first-fence-38443aaea4c94d39961c1d4418aeb5f0/package.log 2>&1
+cd <workspace>
+python3 -B out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v179-first-fence-38443aaea4c94d39961c1d4418aeb5f0/build-cpu-touch.py > out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v179-first-fence-38443aaea4c94d39961c1d4418aeb5f0/build.log 2>&1
+python3 -B out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v179-first-fence-38443aaea4c94d39961c1d4418aeb5f0/package-cpu-touch.py > out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v179-first-fence-38443aaea4c94d39961c1d4418aeb5f0/package.log 2>&1
 ```
 
 若已有某轮 `full-link` 或证据，不要覆盖已启动的冻结产物。当前 v179 尚无 full-link；后续重建若需重新生成，先保存该轮产物/日志，保持历史证据。
@@ -178,7 +178,7 @@ python3 -B /Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-2026110
 ## 暂存脚本与快照
 
 当前源码和 compile command/dependency 为权威。相关临时转换/测试脚本已额外复制到：
-`/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v179-first-fence-38443aaea4c94d39961c1d4418aeb5f0/handoff-support`
+`out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v179-first-fence-38443aaea4c94d39961c1d4418aeb5f0/handoff-support`
 
 其中 `zorn-record-context.py` 是旧报告助手，默认只固定少数源码；新报告应补齐本次真正改变的源码、测试、link/package及新字段资格说明。不要仅跑助手就认为新硬件范围已验收。
 

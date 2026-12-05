@@ -17,7 +17,7 @@
 - root：`f3ad6b7b6bae2ffd8aaa835427e0b4ace823f52bd614a298d2b7d191da33dd26`；父已安装252 root `859c7ebae6355ef7e089896680b0b8ffd9a03af8a1f078918feec740b7a06b02`。
 - FD：`1bf94507996700b508474956f5d7f96fa7df764201951b0ce8e5ce8b592a11ab`，保留原固件／启动器。
 - ADT：`421760d43d4ce113166181db5d57fb6bca3aa9a8634c6718db7075d23d186d1b`；仅chosen:zorn26,root-image-sha256改变，反向还原后与266 ADT逐字相同。
-- 源码：/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/source/os/ios26/metal-v267-shared-probe-ddb9c8640ab544cd85cae684e0fb8f66；构建：/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-metal-v267-shared-probe-ddb9c8640ab544cd85cae684e0fb8f66。
+- 源码：out/zorn/ios26-feasibility-20261107/source/os/ios26/metal-v267-shared-probe-ddb9c8640ab544cd85cae684e0fb8f66；构建：out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-metal-v267-shared-probe-ddb9c8640ab544cd85cae684e0fb8f66。
 
 新root形成后更新实际ZornRootWindow26.h再重编受影响原生对象与完整链接；初步父root头构建保存在before-current-root-binding，不能作为新root资格。当前32对象／1398输入／0undefined，126项关键头依赖、CPU16KiB／GPU4KiB与真实5消费者身份检查通过。原物理后端和共同头逐字核对，root头只换哈希、几何逐字保持；root敏感原生对象已重编。
 

@@ -22,7 +22,7 @@ SCOPE = 'single-K80-ios26-gpu-v287-perf-300s-b6847f4e'
 BASE = STAGE / ('k80-gpu-v287-native-rpc-cost-' + TAG)
 TRIAL = BASE / 'root-trial'
 PACKAGE = BASE / 'boot-package/verified.json'
-REVIEW = Path('/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-rpc287-root-delta-review-b6847f4e/review-inputs.json')
+REVIEW = (Path(__file__).resolve().parents[2] / 'out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-rpc287-root-delta-review-b6847f4e/review-inputs.json')
 BOOT = '1eace80e5a4ea071468537fdf05f4632a72dfdf994bfa417a088adff555966ff'
 KERNEL = 'ae5b863f73cbcf489f30cd18529d0d3b07621f0565706318722808f073c623e8'
 ROOT_SHA = '03593ebbc61961b22a75f572a7d3496f0167cc0cd332262bd5f645b0d0a9226a'
@@ -54,7 +54,7 @@ SOURCES.update(root_install_review=REVIEW,
                root_install_receipt=REVIEW.parent / 'admission/run/result.json',
                root_install_admission=REVIEW.parent / 'admission/admission.json',
                root_install_claim=REVIEW.parent / 'admission/run/one-shot.claim.json')
-SOURCES.update(root_install_entry=Path('/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-rpc287-root-delta-review-b6847f4e/installer-root-entry.py'),root_install_runner=Path('/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-rpc287-root-delta-review-b6847f4e/installer-run-zorn-debug.py'))
+SOURCES.update(root_install_entry=(Path(__file__).resolve().parents[2] / 'out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-rpc287-root-delta-review-b6847f4e/installer-root-entry.py'),root_install_runner=(Path(__file__).resolve().parents[2] / 'out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-rpc287-root-delta-review-b6847f4e/installer-run-zorn-debug.py'))
 SOURCES['camera_binary'] = Path('/opt/homebrew/bin/ffmpeg').resolve()
 # The shared runner consumes semantic role names, not decoder filenames.
 SOURCES.update({role:Path(__file__).with_name(name) for role,name in {

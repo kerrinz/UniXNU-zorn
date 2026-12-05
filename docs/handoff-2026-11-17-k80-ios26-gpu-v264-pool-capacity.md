@@ -18,7 +18,7 @@ v264已完成一次无人值守实机：38帧／68910字节串口与340秒录像
 - FD：`1bf94507996700b508474956f5d7f96fa7df764201951b0ce8e5ce8b592a11ab`；ADT：`98f04ff54b9573ddaa2c4716da0e954fae8192d15b1f105426eba7f216805936`。
 - 启动ID：`a1d69e45450e4415aa5b23c975a011bc`；禁用探针ID保持f80eb1403d7e4f958b5eddacb49d98d0。
 
-[当前离线证据](evidence/k80-gpu-v264-pool-capacity-offline-2026-11-17.json)、[父版本实机证据](evidence/k80-gpu-v263-span-room-observed-2026-11-17.json)。构建：/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v264-pool-capacity-a1d69e45450e4415aa5b23c975a011bc；源码：/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v264-pool-capacity-a1d69e45450e4415aa5b23c975a011bc。
+[当前离线证据](evidence/k80-gpu-v264-pool-capacity-offline-2026-11-17.json)、[父版本实机证据](evidence/k80-gpu-v263-span-room-observed-2026-11-17.json)。构建：out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v264-pool-capacity-a1d69e45450e4415aa5b23c975a011bc；源码：out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v264-pool-capacity-a1d69e45450e4415aa5b23c975a011bc。
 
 32实际对象／1398输入完整链接0undefined，118有效头核对，实际编译器仅选131072并拒绝旧身份。六补丁零fuzz重放。真实预检提取重现4096和8192两次实际需求的拒绝，131072接纳对应需求且满额仍拒绝；硬件边界用明确CPU夹具。当前计数器与getter的40000次CPU并发更新在ASan／UBSan和TSan下通过；原VM除原子计数和getter外逐字投影相同，既有生命周期测试仅按正文／共享头相同证明复用。当前worker／服务／frame／终端／gate／解码另行验证，最坏完整帧3071字节，journal198字节。最初主机frame夹具缺cstdint导致编译失败，原失败产物保留，仅修复夹具并重跑成功；原生构建已使用真实头独立通过。
 

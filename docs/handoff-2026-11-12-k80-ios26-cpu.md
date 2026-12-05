@@ -30,21 +30,21 @@
 
 ## 上一轮为什么回到 TWRP
 
-上一轮新增的 `lsd` VFS 观察器调用 ARM64 `copyinstr` 时，把必需的长度输出参数传成了空指针。所选内核的 [copyinstr 实现](</Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/source/kernel/zorn26-platform-build-candidate/osfmk/arm64/copyio.c#L557>) 在入口处无条件写这个指针。维护的主机回归以 UBSan 重现并拒绝了空指针调用。
+上一轮新增的 `lsd` VFS 观察器调用 ARM64 `copyinstr` 时，把必需的长度输出参数传成了空指针。所选内核的 [copyinstr 实现](<out/zorn/ios26-feasibility-20261107/source/kernel/zorn26-platform-build-candidate/osfmk/arm64/copyio.c#L557>) 在入口处无条件写这个指针。维护的主机回归以 UBSan 重现并拒绝了空指针调用。
 
-修复版在 [ZornLSDVfsAdapter26.inc](</Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/source/os/ios26/cpu-lsd-vfs-ed2b48d33f94481d95966074a9713cb8/ZornLSDVfsAdapter26.inc>) 提供有效的 `size_t copied` 输出变量。候选回归通过：并发采集、边界路径分类和位图检查、339 个合法格式用例、10 个畸形记录拒绝；诊断页 4096 字节，历史区 1920 字节，工作线程栈帧 6176 字节。回归细节见 [离线验证结果](</Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-cpu-lsd-vfs26-ed2b48d33f94481d95966074a9713cb8/offline-lsd-vfs-verification.json>)。
+修复版在 [ZornLSDVfsAdapter26.inc](<out/zorn/ios26-feasibility-20261107/source/os/ios26/cpu-lsd-vfs-ed2b48d33f94481d95966074a9713cb8/ZornLSDVfsAdapter26.inc>) 提供有效的 `size_t copied` 输出变量。候选回归通过：并发采集、边界路径分类和位图检查、339 个合法格式用例、10 个畸形记录拒绝；诊断页 4096 字节，历史区 1920 字节，工作线程栈帧 6176 字节。回归细节见 [离线验证结果](<out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-cpu-lsd-vfs26-ed2b48d33f94481d95966074a9713cb8/offline-lsd-vfs-verification.json>)。
 
-完整链接输入 1397 个，替换 6 个、保留 1391 个，未解析符号 0，原有链接诊断不变。内核 SHA-256：`d66f61b46b2cc25b21a1d33e022dc1b1f1dad2879297c2a34a19c0dafa9af37e`。启动包 SHA-256：`8cce968485462fd2a30e9b3c3d8d8e7b46c0ce23be7fb0824362003d1cdbfdc9`。FAT 中仅 `EFI/UniXNU/Payloads/kernel.macho` 改变；根区 SHA-256 仍为 `227ba639a3f765fce15b1bb6f08ccf53f36872fd0a95bba7bb778f067c34e32e`，启动参数未变。链接结果在 [link-result.json](</Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-cpu-lsd-vfs26-ed2b48d33f94481d95966074a9713cb8/full-link/link-result.json>)，包核验在 [verified.json](</Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-cpu-lsd-vfs26-ed2b48d33f94481d95966074a9713cb8/boot-package/verified.json>)。
+完整链接输入 1397 个，替换 6 个、保留 1391 个，未解析符号 0，原有链接诊断不变。内核 SHA-256：`d66f61b46b2cc25b21a1d33e022dc1b1f1dad2879297c2a34a19c0dafa9af37e`。启动包 SHA-256：`8cce968485462fd2a30e9b3c3d8d8e7b46c0ce23be7fb0824362003d1cdbfdc9`。FAT 中仅 `EFI/UniXNU/Payloads/kernel.macho` 改变；根区 SHA-256 仍为 `227ba639a3f765fce15b1bb6f08ccf53f36872fd0a95bba7bb778f067c34e32e`，启动参数未变。链接结果在 [link-result.json](<out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-cpu-lsd-vfs26-ed2b48d33f94481d95966074a9713cb8/full-link/link-result.json>)，包核验在 [verified.json](<out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-cpu-lsd-vfs26-ed2b48d33f94481d95966074a9713cb8/boot-package/verified.json>)。
 
 ## `lsd` 与系统服务线索
 
-[根区与 RAMFS 审计](</Volumes/macData/projects/ios-zorn/UniXNU-zorn/docs/evidence/k80-CPU-lsd-config-audit-2026-11-12.json>)确认根区配置中 `lsd` 仍启用为 mobile job，并包含 demand Mach service。iOS 26 启动时会在 RAMFS 上新建 `/private/var` 骨架，再由运行时服务补齐状态；模板里缺少部分容器目录，单靠模板审计不能认定它们是故障原因。
+[根区与 RAMFS 审计](<UniXNU-zorn/docs/evidence/k80-CPU-lsd-config-audit-2026-11-12.json>)确认根区配置中 `lsd` 仍启用为 mobile job，并包含 demand Mach service。iOS 26 启动时会在 RAMFS 上新建 `/private/var` 骨架，再由运行时服务补齐状态；模板里缺少部分容器目录，单靠模板审计不能认定它们是故障原因。
 
 生成配置未包含 demand-only 的 `mobileassetd`，Houji 配置会补上它。这个差异可供后续检查，但尚无证据证明它导致本次 SpringBoard/lsd 等待。上一次同根区 CPU 记录曾看到 SpringBoard PID 5、PosterBoard PID 72、45 秒和 150 秒各两次复制，仍没有 VSync 端口或回调。服务禁用目前没有验证结果；不要据此扩大禁用范围。
 
 ## 接手后的顺序
 
-1. 阅读 [K80 工作约束](</Volumes/macData/projects/ios-zorn/UniXNU-zorn/AGENTS.md>)、当前 `porting.toml` 和 [这次锁屏记录](evidence/k80-CPU-keystore-retag-observed-2026-11-13.json)。不要复用 `b6440b7e` 或 `b0da41e9`。
+1. 阅读 [K80 工作约束](<UniXNU-zorn/AGENTS.md>)、当前 `porting.toml` 和 [这次锁屏记录](evidence/k80-CPU-keystore-retag-observed-2026-11-13.json)。不要复用 `b6440b7e` 或 `b0da41e9`。
 2. CPU 锁屏已由机主目视确认，并保留为 GPU 适配参考。v81 离线包仅到 provider claim 阶段；下一步先为 v81 建立新的固定 scope/runner，并重新读取完整 Recovery 保护数据，再决定一次受限启动是否可执行。之后继续把真实 GPU/GMU/SMMU owners、完整有效 match set 的停止/恢复和 direct-ring startup 接到实际 OS/板级调用方。v60 空闲表快照不等于租约；硬件 DMA、GMU/HFI 与 GPU 执行仍未验收。HWSCHED 保持不动，FT3683 暂停。
 3. 新的手机启动仍须从 TWRP 开始，使用独立归档、新 scope、ready 和 claim，保留看门狗，并在单次启动后自动回 Recovery。无法回 Recovery 时立即停止设备操作。
 4. FT3683 开发和验收暂停，不新增触摸驱动改动。
@@ -111,10 +111,10 @@
 
 ## 清理与可复查记录
 
-按机主要求删除了 7 个已确认过期的 iOS 26 主机生成镜像，逻辑大小合计 34,998,591,488 字节。APFS 实际可用空间从 131,481,600 增至 565,248,000 字节，净增 433,766,400 字节（约 413.6 MiB）；未删除 iOS 17 基线、当前候选或手机分区数据。逐项哈希与清理理由见 [清理记录](</Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/evidence/removed-obsolete-ios26-images-20261112.json>)。清理和本轮构建后最近一次 `df` 显示卷剩余约 387 MiB，继续构建前应再检查空间。
+按机主要求删除了 7 个已确认过期的 iOS 26 主机生成镜像，逻辑大小合计 34,998,591,488 字节。APFS 实际可用空间从 131,481,600 增至 565,248,000 字节，净增 433,766,400 字节（约 413.6 MiB）；未删除 iOS 17 基线、当前候选或手机分区数据。逐项哈希与清理理由见 [清理记录](<out/zorn/ios26-feasibility-20261107/evidence/removed-obsolete-ios26-images-20261112.json>)。清理和本轮构建后最近一次 `df` 显示卷剩余约 387 MiB，继续构建前应再检查空间。
 
 Daybreak 的安全提示没有暴露具体触发规则；不能据此断定某条本地项目规则或某个命令是原因。它与本地设备准入/执行检查是不同层面的机制。
 
-主要运行证据：[这次锁屏记录](evidence/k80-CPU-keystore-retag-observed-2026-11-13.json)、[服务端口检索](evidence/k80-CPU-sessionservices-research-2026-11-13.json)、[回复持有者记录](evidence/k80-CPU-reply-holder-observed-2026-11-13.json)、[上一轮硬件记录](</Volumes/macData/projects/ios-zorn/UniXNU-zorn/docs/evidence/k80-CPU-lsd-vfs-observed-2026-11-12.json>)、[项目进度索引](</Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/next-plan.json>)。
+主要运行证据：[这次锁屏记录](evidence/k80-CPU-keystore-retag-observed-2026-11-13.json)、[服务端口检索](evidence/k80-CPU-sessionservices-research-2026-11-13.json)、[回复持有者记录](evidence/k80-CPU-reply-holder-observed-2026-11-13.json)、[上一轮硬件记录](<UniXNU-zorn/docs/evidence/k80-CPU-lsd-vfs-observed-2026-11-12.json>)、[项目进度索引](<out/zorn/ios26-feasibility-20261107/next-plan.json>)。
 
 文档校验：`python3 -B UniXNU/scripts/porting-record.py check --device UniXNU-zorn` 通过，报告 `13 structured areas checked`；`git diff --check` 与新文件 whitespace 检查通过。

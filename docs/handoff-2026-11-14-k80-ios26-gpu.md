@@ -6,7 +6,7 @@
 
 ## 当前接手点
 
-- **锁屏与串口**：v138 恢复 CPU 显示初始化顺序后已实拍确认锁屏，v152 再次实拍确认。GPU 调试镜像以 USB CDC `/dev/cu.usbmodem21201` 采集带镜像标记的检查点，并与当轮 UFS 记录核对。独立 GENI UART 的实体线路接收仍待验证。[v152 锁屏实拍](/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-cpu-gpu-v152-mmu-preflight-8c62ce8e9a674b1db77e89269eb1f453/root-trial/camera/late-v152.jpg)
+- **锁屏与串口**：v138 恢复 CPU 显示初始化顺序后已实拍确认锁屏，v152 再次实拍确认。GPU 调试镜像以 USB CDC `/dev/cu.usbmodem21201` 采集带镜像标记的检查点，并与当轮 UFS 记录核对。独立 GENI UART 的实体线路接收仍待验证。[v152 锁屏实拍](out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-cpu-gpu-v152-mmu-preflight-8c62ce8e9a674b1db77e89269eb1f453/root-trial/camera/late-v152.jpg)
 - **GPU 已验证**：GMU CM3 启动、三队列 HFI 实际应答、默认频率和带宽投票、USER/LPAC 页表 CPU 侧构造、GX 关断下的 QTB 隔离与释放、两条 stream 的阻断态和故障 IRQ，以及 v158 的 PRR 写入回读。
 - **恢复后先修 ACTLR**：v158 停在 USER 的 ACTLR/TLB 步骤。源码显示 ACTLR 白名单依赖每个端点的 `requested_actlr_present`，但现有设备树解析只在 GMU 上下文映像准备时执行。USER 的源设备树值 `0x32b` 因而未进入其写入，按现有 guard 条件会被拒绝。先复用原解析逻辑填充 USER 和 LPAC，保留对实际阻断 stream 的匹配及回读。下一轮分别记录 ACTLR 写入、回读和 TLB 同步，验证修复后再启用两条 stream。故障点的具体写入拒绝属于源码定位，v158 串口只记录到整个步骤返回 I/O 错误。
 - **后续验收**：核对 USER/LPAC 上下文写入和 stream 激活，再推进 GX OOB、HFI START、CP、ZAP、有界 GPU 作业及真实 fence、已知图像、Metal 与显示呈现。FT3683 连续轮询已有证据，本阶段的完整触控事件仍待实机验收。
@@ -21,7 +21,7 @@
 
 ## 接手入口
 
-工作区为 `/Volumes/macData/projects/ios-zorn`。先看 [AGENTS.md](../AGENTS.md)、[porting.toml](../porting.toml) 和 [GPU 进度](progress-2026-10-30-gpu.md)。最新可用实机证据及后续启动点见下方。
+工作区为 `<workspace>`。先看 [AGENTS.md](../AGENTS.md)、[porting.toml](../porting.toml) 和 [GPU 进度](progress-2026-10-30-gpu.md)。最新可用实机证据及后续启动点见下方。
 
 设备试验前确认 `out/zorn/unattended-active/current.json` 中的连接模式、活动试验和停止标记。使用新镜像的固定 runner、scope、ready、admission 和单次 claim。每轮从已核验的 TWRP 出发，验证保护样本和 BCB 整页及尾部，保留 300 秒独立看门狗和 600 秒主机回收限时。若无法返回 Recovery，停止设备操作并保存证据。保留 Android、iPadOS 17 和 Data。旧 claim 已消费时不得复用。
 

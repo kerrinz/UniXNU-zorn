@@ -22,7 +22,7 @@ DirectSubmit wait／waitAll新增明确的pendingFence输出，只有实际Nativ
 - ADT：`98f04ff54b9573ddaa2c4716da0e954fae8192d15b1f105426eba7f216805936`；FD：`1bf94507996700b508474956f5d7f96fa7df764201951b0ce8e5ce8b592a11ab`。
 - 启动ID：`719fc4d092574847b2a3fe9de893e76f`；禁用探针身份`f80eb1403d7e4f958b5eddacb49d98d0`保持。
 
-[来源与补丁](../patches/gpu/ios26-context-handover258/source-manifest.json)、[离线证据](evidence/k80-gpu-v258-context-handover-offline-2026-11-16.json)。源码目录：/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v258-context-handover-719fc4d092574847b2a3fe9de893e76f；构建目录：/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v258-context-handover-719fc4d092574847b2a3fe9de893e76f。相对257启动包只替换kernel；root、FD、ADT、menu、插件、Metal wire、Turnip、Rust及backboardd政策保留，无新根镜像／增量／安装／手机操作。
+[来源与补丁](../patches/gpu/ios26-context-handover258/source-manifest.json)、[离线证据](evidence/k80-gpu-v258-context-handover-offline-2026-11-16.json)。源码目录：out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v258-context-handover-719fc4d092574847b2a3fe9de893e76f；构建目录：out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v258-context-handover-719fc4d092574847b2a3fe9de893e76f。相对257启动包只替换kernel；root、FD、ADT、menu、插件、Metal wire、Turnip、Rust及backboardd政策保留，无新根镜像／增量／安装／手机操作。
 
 ## 风险与后续
 

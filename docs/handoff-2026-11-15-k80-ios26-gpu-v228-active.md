@@ -4,7 +4,7 @@
 
 v228只在真实probe的10秒wait返回、setenv成功后/标准MTL调用前、MTL返回后各增加一次有界write并保留errno；不增加加载、线程、重试、等待或假handle，普通Metal调用和全部IOSurface/已知图像/退出逻辑保持。实际原片段24种ASan/UBSan通过、移除新标记/身份可精确还原227原探针；arm64e编译签名通过。新根4651199b只改探针，44页/12组，本地完整回放相同，32GiB独立根窗口重新审核通过；Metal bundle/Rust214/Turnip/着色器保持。实际226读回叠加后覆盖7118页151组，与不可变本地226一致，非手机全根读回。内核1ac1c498/bootcc110cc8，1398输入22替换44头/0undefined；实际producer和52parser案例、新边界parser及45秒UFS绑定通过。初始plan因继承214而非实际226的215父frontend证明被拒，保留失败输入；修正精确父证明后原完整校验通过。安装新scope/ready/claim已准备，只允许unixnu原iOS26根内44页，每组读回、失败即停、不自动启动；尚未安装/启动。
 
-B228：`/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v228-device-boundary-554a417898d14e899a0fcc8ba92862c2`。D228：`/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-metal228-root-delta-review-554a4178`。源源码见candidate.source；program_tag与kernel本轮tag均为554a417898d14e899a0fcc8ba92862c2。安装入口install-command.json；此安装无boot，必须成功读回并回Recovery后才准备独立boot scope。新probe只细分phase2之后的真实调用，不把stage2当作调用已经进入，也不把stage3当作返回非空。
+B228：`out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v228-device-boundary-554a417898d14e899a0fcc8ba92862c2`。D228：`out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-metal228-root-delta-review-554a4178`。源源码见candidate.source；program_tag与kernel本轮tag均为554a417898d14e899a0fcc8ba92862c2。安装入口install-command.json；此安装无boot，必须成功读回并回Recovery后才准备独立boot scope。新probe只细分phase2之后的真实调用，不把stage2当作调用已经进入，也不把stage3当作返回非空。
 
 [离线证据](evidence/k80-gpu-v228-device-boundary-offline-2026-11-15.json)。
 

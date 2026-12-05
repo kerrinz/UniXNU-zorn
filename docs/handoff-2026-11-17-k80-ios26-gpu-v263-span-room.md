@@ -16,7 +16,7 @@ UFS串口在成功完成真实worker后读取现有Domain的zorn26_native_runtim
 - FD：`1bf94507996700b508474956f5d7f96fa7df764201951b0ce8e5ce8b592a11ab`。
 - ADT：`98f04ff54b9573ddaa2c4716da0e954fae8192d15b1f105426eba7f216805936`；启动ID：`5870a69eaaaa48439f94d86d2736dba7`。
 
-[源码补丁与来源](../patches/gpu/ios26-span-room263/source-manifest.json)、[离线证据](evidence/k80-gpu-v263-span-room-offline-2026-11-17.json)、[父版本实机](evidence/k80-gpu-v262-mapping-capacity-observed-2026-11-17.json)。构建目录：/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v263-span-room-5870a69eaaaa48439f94d86d2736dba7；源码目录：/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v263-span-room-5870a69eaaaa48439f94d86d2736dba7。
+[源码补丁与来源](../patches/gpu/ios26-span-room263/source-manifest.json)、[离线证据](evidence/k80-gpu-v263-span-room-offline-2026-11-17.json)、[父版本实机](evidence/k80-gpu-v262-mapping-capacity-observed-2026-11-17.json)。构建目录：out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v263-span-room-5870a69eaaaa48439f94d86d2736dba7；源码目录：out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v263-span-room-5870a69eaaaa48439f94d86d2736dba7。
 
 32个实际对象、1398输入完整链接、0undefined、118有效头核对及CPU16KiB通过。实际编译器预处理确认仅选8192调用且旧4096调用不在当前创建方。真实VM预检提取控制复现3524+847在4096拒绝／8192接纳；8192满额仍拒绝，既有隔离／引用／边界检查保持。此为CPU夹具验证，不证明硬件映射成功。未改后端／共享头以逐字相同证明复用262八项ASan／UBSan／TSan结果，当前worker／frame／Domain getter边界夹具／终端／gate／串口解析另行验证。未使用反汇编、地址或回溯符号化。
 

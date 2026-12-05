@@ -33,12 +33,12 @@ v223 七组保护采样、完整 BCB 页及 tail 核对通过。手机仍装 roo
 
 以下均是绝对路径；`/tmp/zorn-vNNN-path` 只是便利入口，可能被清理。
 
-- B224：`/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v224-IOSurface-image-19a4a5e9872542ebab85c20db1e20129`
-- S224：`/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v224-IOSurface-image-19a4a5e9872542ebab85c20db1e20129`
-- B223：`/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v223-without-map-waits-b00b03c76099402f9446dd4e88b04cfc`
-- B215：`/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v215-pipeline-without-extra-waits-e24d087ce9994306ac3c936887498d2e`
+- B224：`out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v224-IOSurface-image-19a4a5e9872542ebab85c20db1e20129`
+- S224：`out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v224-IOSurface-image-19a4a5e9872542ebab85c20db1e20129`
+- B223：`out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v223-without-map-waits-b00b03c76099402f9446dd4e88b04cfc`
+- B215：`out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v215-pipeline-without-extra-waits-e24d087ce9994306ac3c936887498d2e`
 - B224 `candidate.json` 固定 tag/program `19a4a5e9872542ebab85c20db1e20129`，parent223，frontend215，Rust214。
-- root215：`/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v215-pipeline-without-extra-waits-e24d087ce9994306ac3c936887498d2e/root-candidate/ios26-root-metal215.UNSELECTED.hfsx`；34359738368 字节，SHA256 `4a12265d312a0f07ea1348a2f2ea16734dd290ccc58fd2443c637b4f3687a523`。
+- root215：`out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v215-pipeline-without-extra-waits-e24d087ce9994306ac3c936887498d2e/root-candidate/ios26-root-metal215.UNSELECTED.hfsx`；34359738368 字节，SHA256 `4a12265d312a0f07ea1348a2f2ea16734dd290ccc58fd2443c637b4f3687a523`。
 - 保留 probe215 SHA `b94be7df06710c6e3fd0f3740fa618019588c1959def9e0e088261a9df2baccd`；CDHash `cc831b02a00755e8803bb1a6ee3bc25e6165f645`。
 - frontend215 tag `e24d087ce9994306ac3c936887498d2e`；准确前端源码 SHA `b12b5552083f7cdf05ec95b756582b4cf8bbde32946a27839d8846675c83b691`，见 B215/frontend-source-review.json。
 - Rust214 tag `7a16d3fe9b1a44cb859527a1ca87b961`；归档 SHA `79ab4b6b7adbe475fe7f6eea33b98d883a6c6d43c929f63e61f89d25de594349`。
@@ -55,7 +55,7 @@ S224 由223复制。`userland/ZornMetalProbe193.mm` 用公开 IOSurface API 创�
 
 B224/build-user-probe-launch.py 已执行成功；arm64e-apple-ios26.0、现有 iPhoneOS27.0 SDK、ARC/O2/stack protector/C++17/Wall/Wextra/Werror，新增 IOSurface framework。签名允许 ZornGen7AppIoClient26 与 IOSurfaceRootUserClient，保留 no-container。编译、签名及 strict verification 已成功；没有运行探针。
 
-探针：`/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v224-IOSurface-image-19a4a5e9872542ebab85c20db1e20129/user-probe-launch/zorn-metal-probe193`。
+探针：`out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v224-IOSurface-image-19a4a5e9872542ebab85c20db1e20129/user-probe-launch/zorn-metal-probe193`。
 SHA256 `84840ffe87ae9ee4da143788d43dffb951082110b7e2f80cbf5fe9d6486838e5`；CDHash `6a3bcf65e26695a42ca617abd05c9b47c4c51529`。本次交接重新核对该二进制及 build-result 全部源码哈希一致，仅作数据完整性核对，不是新测试。
 
 **必须先修复再准入：** B224/probe-source-stage.json 中 helper SHA 仍是 `6e62820f9241b22844d18575f8e8bbcb53c6f50af50e00e7b38be7fcb4eb5d8e`。暂存之后、编译之前增加了地址范围溢出拒绝，当前 helper SHA 为 `2ee2d2e08c20bcf7dd2d2d4f5561089126637b7db90a9fa0e489bf7559afef0c`，build-result 已记录新值。B224/stage224-probe.py 也未包含该后加 guard；不要直接重跑覆盖它。保留原暂存证据并补充修订记录/可重现脚本，不能悄悄把历史暂存当作最终构建输入。当前 probe-source.patch 是主 mm 差异，helper 独立。

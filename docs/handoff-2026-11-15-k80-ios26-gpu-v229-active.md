@@ -6,7 +6,7 @@ v229从228实际源代码仅移除215加入的10秒诊断等待及失败guard，
 
 目标active。先从D228真实44页读回与其既有7118页重建实际228覆盖；准备229精确63页/10组新plan与原完整source/签名/前镜像/读回/保护校验。新plan应显式核对pre_Metal_delay_seconds=0、diagnostic_wait_unselected与229源代码精确还原检查，不复用旧10秒guard断言、不删安全门槛。完成固定安装工具登记/拒绝/新scope/ready/claim后安装；成功并核验Recovery后才准备独立单次boot接收器。不得复用228claim，不得把移除诊断wait预先认定为PAC或会话根因修复。
 
-B229：`/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v229-no-preMetal-wait-65f3efb4a587473a9caebe54d7a99aea`。源码：`/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v229-no-preMetal-wait-65f3efb4a587473a9caebe54d7a99aea`。tag/kernel/probe身份：`65f3efb4a587473a9caebe54d7a99aea`。D228仍可从/tmp/zorn-v228-delta-review定位，已消耗，禁止重用。229无D229和设备claim。
+B229：`out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v229-no-preMetal-wait-65f3efb4a587473a9caebe54d7a99aea`。源码：`out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v229-no-preMetal-wait-65f3efb4a587473a9caebe54d7a99aea`。tag/kernel/probe身份：`65f3efb4a587473a9caebe54d7a99aea`。D228仍可从/tmp/zorn-v228-delta-review定位，已消耗，禁止重用。229无D229和设备claim。
 
 父路径初始全局替换错误被挂载前/编译前检查拒绝，失败配方和空候选目录已分别保存，最终配方显式使用真实parent路径；失败版本未安装/启动。最终root/内核/boot和相关原始命令均保留。
 

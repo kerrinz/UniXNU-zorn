@@ -22,7 +22,7 @@ SCOPE = 'single-K80-ios26-gpu-v283-perf-300s-45267e58'
 BASE = STAGE / ('k80-gpu-v283-upstream-desktop-cost-' + TAG)
 TRIAL = BASE / 'root-trial'
 PACKAGE = BASE / 'boot-package/verified.json'
-REVIEW = Path('/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-desktop283-root-delta-review-45267e58/review-inputs.json')
+REVIEW = (Path(__file__).resolve().parents[2] / 'out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-desktop283-root-delta-review-45267e58/review-inputs.json')
 BOOT = 'eed41acf61af120e1ac6758d50fc09969b3a255453742c7168e4ab90f4efaf9b'
 KERNEL = 'fede13a9992a031bc1808a43ea8818ace47ec7738f3171599ffe623419ca832d'
 ROOT_SHA = 'd9856b4342a307d915f43d8cd7d9540b8a2d3933f07dfd46750cfe5a32c0c622'
@@ -53,7 +53,7 @@ SOURCES.update(root_install_review=REVIEW,
                root_install_receipt=REVIEW.parent / 'admission/run/result.json',
                root_install_admission=REVIEW.parent / 'admission/admission.json',
                root_install_claim=REVIEW.parent / 'admission/run/one-shot.claim.json')
-SOURCES.update(root_install_entry=Path('/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-desktop283-root-delta-review-45267e58/installer-root-entry.py'),root_install_runner=Path('/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-desktop283-root-delta-review-45267e58/installer-run-zorn-debug.py'))
+SOURCES.update(root_install_entry=(Path(__file__).resolve().parents[2] / 'out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-desktop283-root-delta-review-45267e58/installer-root-entry.py'),root_install_runner=(Path(__file__).resolve().parents[2] / 'out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-desktop283-root-delta-review-45267e58/installer-run-zorn-debug.py'))
 SOURCES['camera_binary'] = Path('/opt/homebrew/bin/ffmpeg').resolve()
 # The shared runner consumes semantic role names, not decoder filenames.
 SOURCES.update({role:Path(__file__).with_name(name) for role,name in {

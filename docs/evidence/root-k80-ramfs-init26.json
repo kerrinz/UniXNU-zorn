@@ -1,18 +1,18 @@
 {
   "date": "2026-11-09T13:29:13.984634+00:00",
   "classification": "progress: K80 RAMFS first-boot PID1/stage0 candidate reuses actual reference path with mandatory Data failure gating,no persistent restore or local shutdown/reset",
-  "source": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/source/os/ios26/userland-k80-ramfs-candidate",
-  "userland_candidate": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-ramfs-init26/userland",
+  "source": "out/zorn/ios26-feasibility-20261107/source/os/ios26/userland-k80-ramfs-candidate",
+  "userland_candidate": "out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-ramfs-init26/userland",
   "signed_binaries": [
     {
       "name": "init",
-      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-ramfs-init26/init",
+      "path": "out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-ramfs-init26/init",
       "sign_command": [
         "/usr/bin/codesign",
         "--force",
         "--sign",
         "-",
-        "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-ramfs-init26/init"
+        "out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-ramfs-init26/init"
       ],
       "sha256": "dd35962848fa16c8ec112a1efa7fd11fe1ffba298985ecea56b5605f71047715",
       "bytes": 51584,
@@ -22,7 +22,7 @@
             "/usr/bin/codesign",
             "--verify",
             "--strict",
-            "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-ramfs-init26/init"
+            "out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-ramfs-init26/init"
           ],
           "exit": 0
         },
@@ -30,7 +30,7 @@
           "command": [
             "/opt/homebrew/opt/llvm/bin/llvm-nm",
             "--undefined-only",
-            "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-ramfs-init26/init"
+            "out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-ramfs-init26/init"
           ],
           "exit": 0
         }
@@ -38,13 +38,13 @@
     },
     {
       "name": "launchd",
-      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-ramfs-init26/launchd",
+      "path": "out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-ramfs-init26/launchd",
       "sign_command": [
         "/usr/bin/codesign",
         "--force",
         "--sign",
         "-",
-        "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-ramfs-init26/launchd"
+        "out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-ramfs-init26/launchd"
       ],
       "sha256": "bf6e7cc558f4de10f3bc70b3150775b171f26d291d13ced9497f09c1febd96bf",
       "bytes": 33680,
@@ -54,7 +54,7 @@
             "/usr/bin/codesign",
             "--verify",
             "--strict",
-            "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-ramfs-init26/launchd"
+            "out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-ramfs-init26/launchd"
           ],
           "exit": 0
         },
@@ -62,7 +62,7 @@
           "command": [
             "/opt/homebrew/opt/llvm/bin/llvm-nm",
             "--undefined-only",
-            "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-ramfs-init26/launchd"
+            "out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-ramfs-init26/launchd"
           ],
           "exit": 0
         }
@@ -109,7 +109,7 @@
     "unchanged_Data_and_injection_stage_files": 67,
     "original_sources_assets_unchanged_and_independent_inodes": true,
     "actual_kernel_ramfs_backend": {
-      "kernel": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-root-platform-entry26/full-link/kernel.ZORN26-root-platform-entry.UNSELECTED.macho",
+      "kernel": "out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-root-platform-entry26/full-link/kernel.ZORN26-root-platform-entry.UNSELECTED.macho",
       "symbols": [
         "fffffff007775704 s _ramfs_mount",
         "fffffff00804d0d0 D _ramfs_vfsops",
@@ -118,10 +118,10 @@
       "target_executed": false,
       "kernel_sha256": "e1e1fc2b9cabfd7348a928bb412778f9c98044fb24fc20434791e54378ac098a",
       "actual_object": {
-        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-root-platform-entry26/full-link/inputs/0499-0499-0499-0499-0499-0499-0499-0499-0499-0499-0499-0404-ramfs.o",
+        "path": "out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-root-platform-entry26/full-link/inputs/0499-0499-0499-0499-0499-0499-0499-0499-0499-0499-0499-0404-ramfs.o",
         "sha256": "01e2f1e8630a4b020f292188604da819382973030df4c52e1628ee267e3c04da",
         "bytes": 176776,
-        "prior_input": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-native-clock-resources26/full-link/inputs/0499-0499-0499-0499-0499-0499-0499-0499-0499-0499-0404-ramfs.o",
+        "prior_input": "out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-native-clock-resources26/full-link/inputs/0499-0499-0499-0499-0499-0499-0499-0499-0499-0499-0404-ramfs.o",
         "replacement": null,
         "added": false
       }
@@ -138,7 +138,7 @@
   "native_or_device_execution": false,
   "root_image_modified": false,
   "full_goal_complete": false,
-  "verified": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-ramfs-init26/verified.json",
-  "actual_inputs": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-ramfs-init26/actual-inputs.json",
-  "compiled_failure_CFG": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-ramfs-init26/compiled-failure-CFG.json"
+  "verified": "out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-ramfs-init26/verified.json",
+  "actual_inputs": "out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-ramfs-init26/actual-inputs.json",
+  "compiled_failure_CFG": "out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-ramfs-init26/compiled-failure-CFG.json"
 }

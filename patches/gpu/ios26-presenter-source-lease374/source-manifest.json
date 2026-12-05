@@ -3,29 +3,29 @@
   "board_parameter_changes": false,
   "boot_tag": "ffb3f4b0abd74bc1a45fa51ea418d378",
   "candidate_patch": {
-    "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/patches/gpu/ios26-presenter-source-lease374/candidate.patch",
+    "path": "UniXNU-zorn/patches/gpu/ios26-presenter-source-lease374/candidate.patch",
     "sha256": "e67eee510ef31df9d72d196bdff23517ad3bffc3e1b2c770b1b0185fb361c4b2"
   },
   "change": "Extend the existing GPU issuer and registry lifetime through the final retained IOSurface read. The normal DSI transfer uses the output panel buffer after release. Framebuffer lock contention preserves the queued swap. Optional IOSurface recording retains the lease until its read completes.",
   "native_dependency_records": {
     "1096-MiniIOMobileFramebuffer.d": {
-      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v374-presenter-source-lease-ffb3f4b0abd74bc1a45fa51ea418d378/objects/1096-MiniIOMobileFramebuffer.d",
+      "path": "out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v374-presenter-source-lease-ffb3f4b0abd74bc1a45fa51ea418d378/objects/1096-MiniIOMobileFramebuffer.d",
       "sha256": "4c2caa1419e67aa5646f4b6ee54a3704bce6f3730e62afe5d711921f47f4b325"
     },
     "1250-ZornGen7SmmuDomain26.d": {
-      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v374-presenter-source-lease-ffb3f4b0abd74bc1a45fa51ea418d378/objects/1250-ZornGen7SmmuDomain26.d",
+      "path": "out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v374-presenter-source-lease-ffb3f4b0abd74bc1a45fa51ea418d378/objects/1250-ZornGen7SmmuDomain26.d",
       "sha256": "b4d3ea17975f8aa41a36b739566545babe678f57fd81645b483645a364470fc2"
     },
     "1295-ZornGen7HostRing26.d": {
-      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v374-presenter-source-lease-ffb3f4b0abd74bc1a45fa51ea418d378/objects/1295-ZornGen7HostRing26.d",
+      "path": "out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v374-presenter-source-lease-ffb3f4b0abd74bc1a45fa51ea418d378/objects/1295-ZornGen7HostRing26.d",
       "sha256": "79a462c28e6ff0f35b4ebb003ca18d8a94bfcc0d955615a5adc8d3beaa6f07be"
     },
     "1299-ZornGen7DirectSubmit26.d": {
-      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v374-presenter-source-lease-ffb3f4b0abd74bc1a45fa51ea418d378/objects/1299-ZornGen7DirectSubmit26.d",
+      "path": "out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v374-presenter-source-lease-ffb3f4b0abd74bc1a45fa51ea418d378/objects/1299-ZornGen7DirectSubmit26.d",
       "sha256": "1a9dca8350469da26e4f48bd69a208441433a894165a1c6ad62e560586c55d44"
     },
     "1300-ZornGen7DirectClient26.d": {
-      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v374-presenter-source-lease-ffb3f4b0abd74bc1a45fa51ea418d378/objects/1300-ZornGen7DirectClient26.d",
+      "path": "out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v374-presenter-source-lease-ffb3f4b0abd74bc1a45fa51ea418d378/objects/1300-ZornGen7DirectClient26.d",
       "sha256": "28441e71312a21948f4dd2ab69cd19a399d5e9640e786064e18a40b99044c2d5"
     }
   },
@@ -33,31 +33,31 @@
   "sources": {
     "MiniIOMobileFramebuffer.cpp": {
       "base": {
-        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v373-fence-sweep-95d5e8c9b24148819742ff236f13e2c0/source/MiniIOMobileFramebuffer.cpp",
+        "path": "out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v373-fence-sweep-95d5e8c9b24148819742ff236f13e2c0/source/MiniIOMobileFramebuffer.cpp",
         "sha256": "13943f52fd0e5ad1466c48f76151d79790b1397a03c7ed6c4c1d5eaa2eb31648"
       },
       "new": {
-        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v374-presenter-source-lease-ffb3f4b0abd74bc1a45fa51ea418d378/source/MiniIOMobileFramebuffer.cpp",
+        "path": "out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v374-presenter-source-lease-ffb3f4b0abd74bc1a45fa51ea418d378/source/MiniIOMobileFramebuffer.cpp",
         "sha256": "23b0143e3f51981a2308963dd4de4d655ba6c5afa68859eeca6b972627a13c75"
       }
     },
     "ZornGen7Present26.h": {
       "base": {
-        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/source/board/zorn/firmware/gpu-direct-ib-alignment-candidate/ZornGen7Present26.h",
+        "path": "out/zorn/ios26-feasibility-20261107/source/board/zorn/firmware/gpu-direct-ib-alignment-candidate/ZornGen7Present26.h",
         "sha256": "1a3b5f088195b91d1759d8f01fe47023318eb1bd5de01f45ad23b4f491a3c60e"
       },
       "new": {
-        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v374-presenter-source-lease-ffb3f4b0abd74bc1a45fa51ea418d378/source/ZornGen7Present26.h",
+        "path": "out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v374-presenter-source-lease-ffb3f4b0abd74bc1a45fa51ea418d378/source/ZornGen7Present26.h",
         "sha256": "cfad30b3e2ed0f9e97ab78c9b0183082a603511991a53325bb4aee318c2efc12"
       }
     },
     "ZornPresenterScope298.h": {
       "base": {
-        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v373-fence-sweep-95d5e8c9b24148819742ff236f13e2c0/source/ZornPresenterScope298.h",
+        "path": "out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v373-fence-sweep-95d5e8c9b24148819742ff236f13e2c0/source/ZornPresenterScope298.h",
         "sha256": "a29952c4d701a33037db0a4466a03ec35ebb4dff8ea6584f52ff6376c1b0c32d"
       },
       "new": {
-        "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v374-presenter-source-lease-ffb3f4b0abd74bc1a45fa51ea418d378/source/ZornPresenterScope298.h",
+        "path": "out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v374-presenter-source-lease-ffb3f4b0abd74bc1a45fa51ea418d378/source/ZornPresenterScope298.h",
         "sha256": "5cf28f556da63dca5f5aaef170b4acab78c39f31e46a7de390e696f483075329"
       }
     }
