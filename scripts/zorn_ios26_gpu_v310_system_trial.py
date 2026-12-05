@@ -51,7 +51,7 @@ SOURCES = {name: BASE / name for name in (
 )}
 # Source-identical scene, renderer and clock checks stay pinned at their
 # actual 309 build paths. Current 310 receipts are tracked independently.
-P309 = Path('/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v309-settings-scroll-7540e9fe84de4a8b8a8a8be81f765ced')
+P309 = (Path(__file__).resolve().parents[2] / 'out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v309-settings-scroll-7540e9fe84de4a8b8a8a8be81f765ced')
 for name in (
     'retained-userland310.json', 'retained-stack-and-rpc310.json',
     'list-scroll276-host/result.json', 'ui-settings276-asan/result.json', 'ui-settings276-tsan/result.json',

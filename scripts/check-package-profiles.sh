@@ -4,7 +4,7 @@ set -euo pipefail
 device=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 upstream="$device/../UniXNU"
 output=${1:?usage: bash scripts/check-package-profiles.sh /path/to/new-output}
-revision=630b85a307f19c8d8a4699d5bfc12f6796b874aa
+revision=137740473de6ce9026484f69eb3c5d1703cf77ee
 profile=ios-26.6.2-23G90
 
 if [[ $(git -C "$upstream" rev-parse HEAD) != "$revision" ]]; then

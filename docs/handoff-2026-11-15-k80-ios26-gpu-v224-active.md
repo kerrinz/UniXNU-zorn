@@ -6,7 +6,7 @@ v224 IOSurface探针离线推进：保留原stage证据并补最终helper可重�
 
 继续实际NativeMemory/Cpu/MiniIOSurface历史输入及板级coherence策略绑定，核对新探针trust/launch；完成224 producer/decoder/runner与实际检查，再以准确新根delta/replay/保护审核准备新scope。仅执行接收器先启动的固定wrapper，300秒独立看门狗/600秒有界Recovery；未具备准入前不访问手机。PAC根因、IOSurface实际共享图像、GPU显示呈现、完整触控及长期稳定均未验收。
 
-构建目录：`/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v224-IOSurface-image-19a4a5e9872542ebab85c20db1e20129`。该目录candidate.json已更新实际离线状态；原stage224-probe.py/probe-source-stage.json保留原字节，最终可重现步骤为reproduce-final-helper224.py及probe-source-stage-revision1.json。
+构建目录：`out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v224-IOSurface-image-19a4a5e9872542ebab85c20db1e20129`。该目录candidate.json已更新实际离线状态；原stage224-probe.py/probe-source-stage.json保留原字节，最终可重现步骤为reproduce-final-helper224.py及probe-source-stage-revision1.json。
 
 root-candidate-attempt1-mount-failed保存沙箱挂载失败、未修改文件系统的候选副本与日志；正式root-candidate通过受控提权执行完成。首次host溢出用例把16KiB顶部地址的4096B范围误当溢出，已修正为page大小，生产helper未修改；失败原因单独记录。
 

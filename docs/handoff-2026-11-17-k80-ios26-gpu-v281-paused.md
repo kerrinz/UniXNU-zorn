@@ -23,24 +23,24 @@
 
 ## 持久路径与精确产物
 
-项目根：`/Volumes/macData/projects/ios-zorn`。
+项目根：`<workspace>`。
 
 281构建目录（下文B281）：
 
 ```text
-/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v281-upstream-known-image-36e4614944b04a64bee5499cb2e8338f
+out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v281-upstream-known-image-36e4614944b04a64bee5499cb2e8338f
 ```
 
 281平台源码（S281）：
 
 ```text
-/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v281-upstream-known-image-36e4614944b04a64bee5499cb2e8338f
+out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v281-upstream-known-image-36e4614944b04a64bee5499cb2e8338f
 ```
 
 281根增量审核（D281）：
 
 ```text
-/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-known281-root-delta-review-36e46149
+out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-known281-root-delta-review-36e46149
 ```
 
 同一`build/ios-26.6.2-23G90/`目录下：B280为`k80-gpu-v280-upstream-turnip-434fe1f2f3be4ee89e7166d9b61cf1d9`；B279为`k80-gpu-v279-upstream-runtime-c06c80df1b754ba1aef8c3ec6b050ca9`。完整Rust构建配方是`B279/rust-build/command279.json`，当前新栈bundle／Turnip配方及源码清单在B280，281保留它们。
@@ -105,10 +105,10 @@ D281保留实际271及更早安装已读回的7441页／170组，并与当前本
 下面仅是**获准续接后的离线检查示例**，不是设备执行指令：
 
 ```sh
-cd /Volumes/macData/projects/ios-zorn
+cd <workspace>
 python3 UniXNU-zorn/scripts/run-zorn-debug.py \
   --ios26-known281-root-delta \
-  /Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-known281-root-delta-review-36e46149/review-inputs.json \
+  out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-known281-root-delta-review-36e46149/review-inputs.json \
   --check
 ```
 
@@ -170,7 +170,7 @@ python3 UniXNU-zorn/scripts/run-zorn-debug.py \
 
 机主在交接期间另行要求“清理本地无用镜像”。清理仅针对有完整等价保留主镜像的iOS26 local-replay重复副本，逐对实时完整SHA核对，并检查只读、未挂载／未打开；保留17 GPU、Data、真实运行主镜像、当前281主镜像、源码、日志和原验证收据。不因APFS副本的逻辑32GiB大小夸大实际释放空间。
 
-清理明细及每个被删路径到保留镜像／SHA的映射：`/Volumes/macData/projects/ios-zorn/out/zorn/image-cleanup-20261117-handoff281/cleanup-ledger.json`。原历史收据保持原字节；若旧校验器确需一个被移除的重复路径，先从账本保留镜像独立clone并验证对应SHA，再使用，不能把缺少重复路径说成原始数据损坏。最终实际释放量见随文清理摘要。
+清理明细及每个被删路径到保留镜像／SHA的映射：`out/zorn/image-cleanup-20261117-handoff281/cleanup-ledger.json`。原历史收据保持原字节；若旧校验器确需一个被移除的重复路径，先从账本保留镜像独立clone并验证对应SHA，再使用，不能把缺少重复路径说成原始数据损坏。最终实际释放量见随文清理摘要。
 
 清理已完成：[15项镜像清理摘要与恢复映射](evidence/image-cleanup-2026-11-17-handoff281.json)。移除了13份与保留主镜像完整SHA相同的iOS26重放副本，以及281旧捕获门槛候选的原始FAT／旧内核；后两者已从保留的旧压缩boot验证可完整恢复。当前281主根／最终内核／最终boot、全部17／Data／真实运行主根均在。清理开始到结束观测的可用空间净增约314 MiB，结束时约1.16 GiB可用；不能把删除的约416GiB逻辑副本当作物理释放量。后续大Rust构建前仍需核对空间。
 

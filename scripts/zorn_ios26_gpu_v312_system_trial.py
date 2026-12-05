@@ -51,7 +51,7 @@ SOURCES = {name: BASE / name for name in (
 )}
 # Source-identical scene, renderer and clock checks stay pinned at their
 # actual 309 build paths. Current 312 receipts are tracked independently.
-P309 = Path('/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v309-settings-scroll-7540e9fe84de4a8b8a8a8be81f765ced')
+P309 = (Path(__file__).resolve().parents[2] / 'out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v309-settings-scroll-7540e9fe84de4a8b8a8a8be81f765ced')
 for name in (
     'retained-userland312.json', 'retained-stack-and-rpc312.json',
     'list-scroll276-host/result.json', 'ui-settings276-asan/result.json', 'ui-settings276-tsan/result.json',
@@ -63,7 +63,7 @@ for name in (
     'glass-sampler-asan/result.json', 'capture-mixed-SYNTHETIC312/result.json',
 ):
     SOURCES[name] = P309 / name.replace('312', '309')
-P310 = Path('/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v310-hid-parent-c06dac87382c4426a006c2b801d2271f')
+P310 = (Path(__file__).resolve().parents[2] / 'out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v310-hid-parent-c06dac87382c4426a006c2b801d2271f')
 for name in ('hid-parent-asan/result.json', 'hid-parent-tsan/result.json'):
     SOURCES[name] = P310 / name
 SOURCES.update({name: Path(__file__).with_name(name) for name in (

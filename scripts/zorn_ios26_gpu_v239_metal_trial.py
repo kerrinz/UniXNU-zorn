@@ -18,14 +18,14 @@ ADT_SHA = '9bc3124329f66ba4a21fc8dd2e5941a18dab90813ed9ec9672341c0e91c15494'
 TAG = 'c1114b2d991e46feb2f24b66c0b6ce4b'
 ROOT_SHA = '193e5f01df3b0481412a980f4e7c562401762af53ffe2ea051fee11b66f5fc0e'
 SOURCES = {
-    'late_panic_gate': Path('/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v239-late-panic-c1114b2d991e46feb2f24b66c0b6ce4b/late-gate-host/result.json'),
-    'panic_ram_source': Path('/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v239-late-panic-c1114b2d991e46feb2f24b66c0b6ce4b/pe_init.c'),
-    'panic_ram_host': Path('/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v239-late-panic-c1114b2d991e46feb2f24b66c0b6ce4b/panic-init-host/result.json'),
-    'panic_ram_startup': Path('/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v239-late-panic-c1114b2d991e46feb2f24b66c0b6ce4b/startup-source-audit/result.json'),
-    'panic_ram_segments': Path('/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v239-late-panic-c1114b2d991e46feb2f24b66c0b6ce4b/segment-layout-check.json'),
+    'late_panic_gate': (Path(__file__).resolve().parents[2] / 'out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v239-late-panic-c1114b2d991e46feb2f24b66c0b6ce4b/late-gate-host/result.json'),
+    'panic_ram_source': (Path(__file__).resolve().parents[2] / 'out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v239-late-panic-c1114b2d991e46feb2f24b66c0b6ce4b/pe_init.c'),
+    'panic_ram_host': (Path(__file__).resolve().parents[2] / 'out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v239-late-panic-c1114b2d991e46feb2f24b66c0b6ce4b/panic-init-host/result.json'),
+    'panic_ram_startup': (Path(__file__).resolve().parents[2] / 'out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v239-late-panic-c1114b2d991e46feb2f24b66c0b6ce4b/startup-source-audit/result.json'),
+    'panic_ram_segments': (Path(__file__).resolve().parents[2] / 'out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v239-late-panic-c1114b2d991e46feb2f24b66c0b6ce4b/segment-layout-check.json'),
 
-    'panic_identity_check': Path('/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v239-late-panic-c1114b2d991e46feb2f24b66c0b6ce4b/identity-dependency-check.json'),
-    'panic_wire_header': Path('/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v239-late-panic-c1114b2d991e46feb2f24b66c0b6ce4b/ZornPanicPacket236.h'),
+    'panic_identity_check': (Path(__file__).resolve().parents[2] / 'out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v239-late-panic-c1114b2d991e46feb2f24b66c0b6ce4b/identity-dependency-check.json'),
+    'panic_wire_header': (Path(__file__).resolve().parents[2] / 'out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v239-late-panic-c1114b2d991e46feb2f24b66c0b6ce4b/ZornPanicPacket236.h'),
     'panic_format_catalog': HERE / 'data' / 'k80-panic-formats232-f9fd63efaf9448ad923c58b1cfb477f5.json',
     'progress_format_decoder': HERE / 'inspect_ios26_gpu_progress232.py',
     'progress_decoder': HERE / 'inspect_ios26_gpu_progress236.py',
@@ -120,7 +120,7 @@ def validate(path):
     if (proof.get('late_panic239_selected') is not True or
             proof['late_panic239_gate_check']['sha256'] != pins['late_panic_gate']['sha256'] or
             load(pins['late_panic_gate']['path']).get('passed') is not True or
-            load(pins['late_panic_gate']['path']).get('source_sha256') != sha(Path('/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v239-late-panic-c1114b2d991e46feb2f24b66c0b6ce4b/ZornUsbCdc26.c'))):
+            load(pins['late_panic_gate']['path']).get('source_sha256') != sha((Path(__file__).resolve().parents[2] / 'out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v239-late-panic-c1114b2d991e46feb2f24b66c0b6ce4b/ZornUsbCdc26.c'))):
         raise ValueError('late panic initialization gate differs')
 
 

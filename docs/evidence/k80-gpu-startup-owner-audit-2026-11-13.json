@@ -13,20 +13,20 @@
     {
       "object": "1306-ZornRootPlatform26.cpo",
       "sha256": "0e3d54f7a430883c04924d958105edfbddb1c3ebf971be358c52dab23c1d1a5f",
-      "source": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/source/os/ios26/platform-root-entry-candidate/ZornRootPlatform26.cpp",
+      "source": "out/zorn/ios26-feasibility-20261107/source/os/ios26/platform-root-entry-candidate/ZornRootPlatform26.cpp",
       "source_sha256": "e3e3ee985f2073c772f74656843d15f1e4d265f67aa11bc104e6bb5132bb3ec4",
       "observed_behavior": "Validates the selected K80 root identity and stages ZornRootStartup26::RootInputs. It does not prepare the GPU board stage or construct ZornGen7StartupGpuInputs26."
     },
     {
       "object": "1312-ZornGen7PlatformBoardBridge26.cpo",
       "sha256": "82d6969a70cf5cc41888f6f234367c3e87f3bfb77f64ad56347dbd8dd1096e65",
-      "source": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/source/os/ios26/rsc-bootcpu-boot-9b28aa61a5934a1990eb984f6280f411/platform/ZornGen7PlatformBoardBridge26.cpp",
+      "source": "out/zorn/ios26-feasibility-20261107/source/os/ios26/rsc-bootcpu-boot-9b28aa61a5934a1990eb984f6280f411/platform/ZornGen7PlatformBoardBridge26.cpp",
       "source_sha256": "d467ebe7da57301ce59b7fb834cbac8dfe86582d75e69cc3132add2154e3659d",
       "observed_behavior": "Accepts an already-constructed ZornGen7StartupGpuInputs26 and forwards it to ZornGen7StartupOwner26. It validates ownership references but does not create callbacks or numeric authority values."
     }
   ],
   "available_but_unselected_direct_bridge": {
-    "source": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/source/os/ios26/platform-direct-caller-184e16363d344aa693d16c6ff92973f3/ZornGen7PlatformBoardBridge26.cpp",
+    "source": "out/zorn/ios26-feasibility-20261107/source/os/ios26/platform-direct-caller-184e16363d344aa693d16c6ff92973f3/ZornGen7PlatformBoardBridge26.cpp",
     "source_sha256": "733a798fa8b75be6eca75bfdfb384cba859c380894db3f0c37584393bb5d3bed",
     "observed_behavior": "Has a stage-specific direct schedule bridge for caller-supplied GPU inputs. It does not instantiate the input owner."
   },

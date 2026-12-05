@@ -7,7 +7,8 @@ import os
 from pathlib import Path
 import subprocess
 
-STOCK_INC = Path('/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/source/shared/commanddb-xo-3badc85dcc584bf3a19b2cddb82597b7/k80/runtime/startup/ZornGen791StockVoteData.inc')
+WORKSPACE = Path(os.environ.get('UNIXNU_WORKSPACE', Path(__file__).resolve().parents[2]))
+STOCK_INC = WORKSPACE / 'out/zorn/ios26-feasibility-20261107/source/shared/commanddb-xo-3badc85dcc584bf3a19b2cddb82597b7/k80/runtime/startup/ZornGen791StockVoteData.inc'
 
 FIXTURE = r'''
 #include <cassert>

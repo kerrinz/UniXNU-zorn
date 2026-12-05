@@ -19,11 +19,11 @@ from zorn_ios26_gpu_v268_system_trial import ARGS, PROTECTIONS, record_result
 TAG = '9f68f2c1c07d4071b74bdd47199865f4'
 PROBE_TAG = 'ddb9c8640ab544cd85cae684e0fb8f66'
 SCOPE = 'single-K80-ios26-gpu-v288-perf-300s-9f68f2c1'
-PARENT = Path('/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v287-native-rpc-cost-b6847f4ed03640479d36d04e18f44160')
+PARENT = (Path(__file__).resolve().parents[2] / 'out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v287-native-rpc-cost-b6847f4ed03640479d36d04e18f44160')
 BASE = STAGE / ('k80-gpu-v288-readonly-query-' + TAG)
 TRIAL = BASE / 'root-trial'
 PACKAGE = BASE / 'boot-package/verified.json'
-REVIEW = Path('/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-query288-root-delta-review-9f68f2c1/review-inputs.json')
+REVIEW = (Path(__file__).resolve().parents[2] / 'out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-query288-root-delta-review-9f68f2c1/review-inputs.json')
 BOOT = 'acdc3516ac84c8b1e083bc3ef8cf7bed819c34b5970bc72b0eb16a4094e75fce'
 KERNEL = 'dfdc82d147f5ffaf7ac1665fccd023b5fb9510aba0471d1585607e23077e5979'
 ROOT_SHA = 'c33f8f56a6d82bdba60af381747950e38ba3120f8a3f5fa247bdfe83723c1ba7'
@@ -55,7 +55,7 @@ SOURCES.update(root_install_review=REVIEW,
                root_install_receipt=REVIEW.parent / 'admission/run/result.json',
                root_install_admission=REVIEW.parent / 'admission/admission.json',
                root_install_claim=REVIEW.parent / 'admission/run/one-shot.claim.json')
-SOURCES.update(root_install_entry=Path('/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-query288-root-delta-review-9f68f2c1/installer-root-entry.py'),root_install_runner=Path('/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-query288-root-delta-review-9f68f2c1/installer-run-zorn-debug.py'))
+SOURCES.update(root_install_entry=(Path(__file__).resolve().parents[2] / 'out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-query288-root-delta-review-9f68f2c1/installer-root-entry.py'),root_install_runner=(Path(__file__).resolve().parents[2] / 'out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-query288-root-delta-review-9f68f2c1/installer-run-zorn-debug.py'))
 SOURCES.update({name:PARENT/name for name in ('frontend-source-closure287.json','metal-plugin/build-result287.json','turnip/build-result287.json','selected-source287.json','rpc-source-review287.json','rpc-build-dependencies-host/result.json')})
 SOURCES['inspect_ios26_scalar_timing287.py']=Path(__file__).with_name('inspect_ios26_scalar_timing287.py')
 SOURCES['camera_binary'] = Path('/opt/homebrew/bin/ffmpeg').resolve()

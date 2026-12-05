@@ -12,10 +12,10 @@ v238 只新增 kernel-owned RAM panic 后备区，保留 v237 GPU、USB 协议�
 
 ## 精确路径与身份
 
-- 构建 B238：`/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v238-ram-panic-83e87b997704427faf54a248b03c3aa0`
-- 源码 S238：`/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v238-ram-panic-83e87b997704427faf54a248b03c3aa0`
-- 父构建 B237：`/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v237-panic-identity-fe0210f9e7fc49a0a6df60de689992dd`
-- 独立运行目录 T238：`/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v238-metal-trial-83e87b997704427faf54a248b03c3aa0/root-trial`
+- 构建 B238：`out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v238-ram-panic-83e87b997704427faf54a248b03c3aa0`
+- 源码 S238：`out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v238-ram-panic-83e87b997704427faf54a248b03c3aa0`
+- 父构建 B237：`out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v237-panic-identity-fe0210f9e7fc49a0a6df60de689992dd`
+- 独立运行目录 T238：`out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v238-metal-trial-83e87b997704427faf54a248b03c3aa0/root-trial`
 - tag：`83e87b997704427faf54a248b03c3aa0`
 - scope：`single-K80-ios26-gpu-v238-ram-panic-300s-83e87b99`
 - kernel SHA256：`a10164090a5167b32312fc55a7cc296c001080c48532486d70866cf1e44c0a09`
@@ -33,7 +33,7 @@ v237/panic-init-source-audit/result.json：所选 pe_init.o 按原配方重编�
 
 S238/pe_init.c 是实际所选公开 PE 源文件的独立副本。增加 `ZORN_RAM_PANIC_LOG238=1` 编译开关，仅允许 ZORN+iOS 配置；静态16KiB对齐、`262144 + sizeof(embedded_panic_header)` 字节 BSS。PE_create_console 调用原 check_for_panic_log 后，再调用 zorn_init_panic_ram238。只有 gPanicBase、gPanicSize、panic_info、panic_text_len 全零才接入该 RAM；任何已有或部分初始化状态均原样保留。一次正常启动初始化，不在 panic 中分配、映射、写存储或重新清空。原生 header、debug_log_init、debug_putc、CRC 和 panic 流程保留。
 
-源补丁与初始测试：`/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-panic-ram238-offline`。修改前后逐字节恢复检查已过。正常编译原配方外仅加专用宏和独立源码路径。构建 S238 其余文件相对237仅两个现有文件 retag，无 GPU 功能改动。
+源补丁与初始测试：`out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-panic-ram238-offline`。修改前后逐字节恢复检查已过。正常编译原配方外仅加专用宏和独立源码路径。构建 S238 其余文件相对237仅两个现有文件 retag，无 GPU 功能改动。
 
 新增 RAM 激活了此前没有区域时不运行的原生 debug_log_init/ext_paniclog_init，**这是真实行为变化和风险**；离线测试不能证明真机不会出现嵌套 panic，也不能保证完整 panic 执行到导出点。有限缓冲区不等于所有启动历史；msgbuf仍为有限并发环快照。
 
@@ -68,13 +68,13 @@ S238/pe_init.c 是实际所选公开 PE 源文件的独立副本。增加 `ZORN_
 4. 运行离线 check-only（不消耗claim）：
 
 ```sh
-/opt/homebrew/bin/python3 -B /Volumes/macData/projects/ios-zorn/UniXNU-zorn/scripts/zorn_ios26_gpu_v238_metal_trial.py --bundle /Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v238-metal-trial-83e87b997704427faf54a248b03c3aa0/root-trial/bundle.json --check-only
+/opt/homebrew/bin/python3 -B UniXNU-zorn/scripts/zorn_ios26_gpu_v238_metal_trial.py --bundle out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v238-metal-trial-83e87b997704427faf54a248b03c3aa0/root-trial/bundle.json --check-only
 ```
 
 5. 在以上审阅以及固定工具内部Recovery身份/保护条件满足后，唯一设备入口为 B238/launch-command.json 所列的 receiver-first 命令：
 
 ```sh
-/opt/homebrew/bin/python3 -B /Volumes/macData/projects/ios-zorn/UniXNU-zorn/scripts/read-zorn-gpu-metal238-cdc.py
+/opt/homebrew/bin/python3 -B UniXNU-zorn/scripts/read-zorn-gpu-metal238-cdc.py
 ```
 
 **上述命令本 Agent 未执行；这是交接给续接者的入口，不是要求跳过剩余检查立即启动。** 不单独执行inner runner、不复用237/236 claim、不重跑同一候选。receiver SHA256：0756f421955c966a085ffcd5a9c30da0400994db1791809da24f5fc76ea75ef4。改动任何已绑定文件后必须重新处理归档/检查，不能简单修改bundle哈希绕过门禁。
@@ -91,7 +91,7 @@ S238/pe_init.c 是实际所选公开 PE 源文件的独立副本。增加 `ZORN_
 
 ## 上游依据与后续GPU主线
 
-[官方日志采集](https://unixnu.com/zh/porting/log-capture)、[官方调试](https://unixnu.com/zh/guide/debugging)。精确源码归档：`/Volumes/macData/projects/ios-zorn/out/zorn/panic-log-source-research-20261115/sources.json`，包含UniXNU-sheng 24aab96163799cb1db083d94539a5eefc07e0475、ShengUfs b6fe07b307eeddc5e258c9d5d4387b968a55e4e9、OnePlus-Ace5 aaa100d19f6fb14e5897a7e496edf7838d4d4e9f。不能照搬其他机型存储窗口或执行其binary cave/entry patch脚本；logs panic只是已有文本过滤，UART须真实线路/后端，当前用K80实际CDC。
+[官方日志采集](https://unixnu.com/zh/porting/log-capture)、[官方调试](https://unixnu.com/zh/guide/debugging)。精确源码归档：`out/zorn/panic-log-source-research-20261115/sources.json`，包含UniXNU-sheng 24aab96163799cb1db083d94539a5eefc07e0475、ShengUfs b6fe07b307eeddc5e258c9d5d4387b968a55e4e9、OnePlus-Ace5 aaa100d19f6fb14e5897a7e496edf7838d4d4e9f。不能照搬其他机型存储窗口或执行其binary cave/entry patch脚本；logs panic只是已有文本过滤，UART须真实线路/后端，当前用K80实际CDC。
 
 日志就绪后回到GPU PAC根因：从公开源码接口、回调签名、对象/线程生命周期和实际编译输入查证。已有IOService/IORegistryEntry/OSObject/IOAcceleratorES以及IOMemoryDescriptor/NativeAdrenoMemory的源码ABI审阅未证实缺陷；不得因此盲关PAC或混链旧OS对象。旧222/223普通Metal小图像曾有局部证据，但stderr dropped33，非完整严格验收；IOSurface/显示呈现及触控完整验收仍未完成。目标维持完整GPU/Metal/显示/触控和正常退出/失败处置，不缩为日志专项。
 

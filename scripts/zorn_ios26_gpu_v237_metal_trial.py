@@ -18,8 +18,8 @@ ADT_SHA = '9bc3124329f66ba4a21fc8dd2e5941a18dab90813ed9ec9672341c0e91c15494'
 TAG = 'fe0210f9e7fc49a0a6df60de689992dd'
 ROOT_SHA = '193e5f01df3b0481412a980f4e7c562401762af53ffe2ea051fee11b66f5fc0e'
 SOURCES = {
-    'panic_identity_check': Path('/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v237-panic-identity-fe0210f9e7fc49a0a6df60de689992dd/identity-dependency-check.json'),
-    'panic_wire_header': Path('/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v237-panic-identity-fe0210f9e7fc49a0a6df60de689992dd/ZornPanicPacket236.h'),
+    'panic_identity_check': (Path(__file__).resolve().parents[2] / 'out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v237-panic-identity-fe0210f9e7fc49a0a6df60de689992dd/identity-dependency-check.json'),
+    'panic_wire_header': (Path(__file__).resolve().parents[2] / 'out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v237-panic-identity-fe0210f9e7fc49a0a6df60de689992dd/ZornPanicPacket236.h'),
     'panic_format_catalog': HERE / 'data' / 'k80-panic-formats232-f9fd63efaf9448ad923c58b1cfb477f5.json',
     'progress_format_decoder': HERE / 'inspect_ios26_gpu_progress232.py',
     'progress_decoder': HERE / 'inspect_ios26_gpu_progress236.py',

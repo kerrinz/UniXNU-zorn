@@ -17,7 +17,7 @@ v250保留120帧、每帧200次轮询上限、精确frame/SID/schema2、已完�
 
 FD、启动参数保持；FAT仅替换kernel和root哈希ADT，全部成员读回及payload重组通过，原loader的文件元数据消费检查通过。创建记录显式写入当前application_probe_run_id，避免249旧字段继承问题；根部署／复用字段明确为未安装，249收据仅证明父根。没有反汇编、符号化或逆向。
 
-[离线证据](evidence/k80-gpu-v250-present-window-offline-2026-11-16.json)、[五份最小补丁及来源](../patches/diagnostics/ios26-present-window250/source-manifest.json)、[实际函数控制](../scripts/check-ios26-present-burst.py)。所有补丁零fuzz重放等于冻结源码。构建目录：/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v250-present-window-9735df98f85745cd9f43a43290398656。源码目录：/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v250-present-window-9735df98f85745cd9f43a43290398656。
+[离线证据](evidence/k80-gpu-v250-present-window-offline-2026-11-16.json)、[五份最小补丁及来源](../patches/diagnostics/ios26-present-window250/source-manifest.json)、[实际函数控制](../scripts/check-ios26-present-burst.py)。所有补丁零fuzz重放等于冻结源码。构建目录：out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v250-present-window-9735df98f85745cd9f43a43290398656。源码目录：out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v250-present-window-9735df98f85745cd9f43a43290398656。
 
 ## 下一阶段
 

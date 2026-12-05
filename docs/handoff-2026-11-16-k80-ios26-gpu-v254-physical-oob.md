@@ -35,7 +35,7 @@ v254完成真实物理租约／DirectHfi协议接入、完整原生内核和完�
 
 完整FAT成员读回、payload重组、原源码构建的文件／section元数据consumer通过；相对253仅kernel成员改变，root／FD／ADT／menu／策略／插件／Turnip／Rust不变。不是loader／PAC运行、固件、OOB或GPU硬件资格，也未执行手机整32GiB根读回。没有USB或摄像头操作，没有手机写入、安装或启动。
 
-源码：/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v254-physical-oob-89af55e715684434803961954c18f126。构建：/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v254-physical-oob-89af55e715684434803961954c18f126。
+源码：out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v254-physical-oob-89af55e715684434803961954c18f126。构建：out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v254-physical-oob-89af55e715684434803961954c18f126。
 
 [八份精确补丁及来源](../patches/gpu/ios26-physical-oob254/source-manifest.json)在253冻结源上零fuzz重放等于当前候选；[离线证据](evidence/k80-gpu-v254-physical-oob-offline-2026-11-16.json)绑定当前测试工具、实际源、链接、包与252历史硬件收据。按[官方GPU教程](https://unixnu.com/zh/porting/gpu)分别保留源码、命令／fence、已知图像、呈现与退出证据，不迁移其他SoC板级输入。
 

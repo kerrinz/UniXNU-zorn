@@ -18,49 +18,49 @@ ADT_SHA = '9bc3124329f66ba4a21fc8dd2e5941a18dab90813ed9ec9672341c0e91c15494'
 TAG = '46fe207f80874ffab3cff3464a4ed1ed'
 ROOT_SHA = '193e5f01df3b0481412a980f4e7c562401762af53ffe2ea051fee11b66f5fc0e'
 SOURCES = {
-    'present_sources_check': Path('/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v245-present-frame-46fe207f80874ffab3cff3464a4ed1ed/present-source-closure.json'),
-    'present_framebuffer_source': Path('/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v245-present-frame-46fe207f80874ffab3cff3464a4ed1ed/MiniIOMobileFramebuffer.cpp'),
-    'present_host_source': Path('/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v245-present-frame-46fe207f80874ffab3cff3464a4ed1ed/ZornGen7HostRing26.cpp'),
-    'present_cdc_source': Path('/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v245-present-frame-46fe207f80874ffab3cff3464a4ed1ed/ZornUfsOwner26.cpp'),
+    'present_sources_check': (Path(__file__).resolve().parents[2] / 'out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v245-present-frame-46fe207f80874ffab3cff3464a4ed1ed/present-source-closure.json'),
+    'present_framebuffer_source': (Path(__file__).resolve().parents[2] / 'out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v245-present-frame-46fe207f80874ffab3cff3464a4ed1ed/MiniIOMobileFramebuffer.cpp'),
+    'present_host_source': (Path(__file__).resolve().parents[2] / 'out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v245-present-frame-46fe207f80874ffab3cff3464a4ed1ed/ZornGen7HostRing26.cpp'),
+    'present_cdc_source': (Path(__file__).resolve().parents[2] / 'out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v245-present-frame-46fe207f80874ffab3cff3464a4ed1ed/ZornUfsOwner26.cpp'),
 
-    'present_header': Path('/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v245-present-frame-46fe207f80874ffab3cff3464a4ed1ed/ZornPresentTrace245.h'),
-    'present_parser': Path('/Volumes/macData/projects/ios-zorn/UniXNU-zorn/scripts/inspect_ios26_gpu_present245.py'),
-    'present_trace_check': Path('/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v245-present-frame-46fe207f80874ffab3cff3464a4ed1ed/present-trace-host/result.json'),
-    'present_ledger_check': Path('/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v245-present-frame-46fe207f80874ffab3cff3464a4ed1ed/present-ledger-host/result.json'),
-    'present_frame_check': Path('/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v245-present-frame-46fe207f80874ffab3cff3464a4ed1ed/present-frame-body-host/result.json'),
-    'present_parser_check': Path('/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v245-present-frame-46fe207f80874ffab3cff3464a4ed1ed/present-parser-host/result.json'),
-    'present_callback_check': Path('/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v245-present-frame-46fe207f80874ffab3cff3464a4ed1ed/progress-frame-host/result.json'),
-    'present_patch_check': Path('/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v245-present-frame-46fe207f80874ffab3cff3464a4ed1ed/present-patch-replay/result.json'),
-    'present_PTY_check': Path('/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v245-present-frame-46fe207f80874ffab3cff3464a4ed1ed/large-PTY-capture-check.json'),
+    'present_header': (Path(__file__).resolve().parents[2] / 'out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v245-present-frame-46fe207f80874ffab3cff3464a4ed1ed/ZornPresentTrace245.h'),
+    'present_parser': (Path(__file__).resolve().parents[2] / 'UniXNU-zorn/scripts/inspect_ios26_gpu_present245.py'),
+    'present_trace_check': (Path(__file__).resolve().parents[2] / 'out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v245-present-frame-46fe207f80874ffab3cff3464a4ed1ed/present-trace-host/result.json'),
+    'present_ledger_check': (Path(__file__).resolve().parents[2] / 'out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v245-present-frame-46fe207f80874ffab3cff3464a4ed1ed/present-ledger-host/result.json'),
+    'present_frame_check': (Path(__file__).resolve().parents[2] / 'out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v245-present-frame-46fe207f80874ffab3cff3464a4ed1ed/present-frame-body-host/result.json'),
+    'present_parser_check': (Path(__file__).resolve().parents[2] / 'out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v245-present-frame-46fe207f80874ffab3cff3464a4ed1ed/present-parser-host/result.json'),
+    'present_callback_check': (Path(__file__).resolve().parents[2] / 'out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v245-present-frame-46fe207f80874ffab3cff3464a4ed1ed/progress-frame-host/result.json'),
+    'present_patch_check': (Path(__file__).resolve().parents[2] / 'out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v245-present-frame-46fe207f80874ffab3cff3464a4ed1ed/present-patch-replay/result.json'),
+    'present_PTY_check': (Path(__file__).resolve().parents[2] / 'out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v245-present-frame-46fe207f80874ffab3cff3464a4ed1ed/large-PTY-capture-check.json'),
 
-    'clock_client': Path('/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v245-present-frame-46fe207f80874ffab3cff3464a4ed1ed/direct-runtime/ZornGen7DirectClient26.cpp'),
-    'clock_vm': Path('/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v245-present-frame-46fe207f80874ffab3cff3464a4ed1ed/direct-runtime/ZornGen7DirectVm26.cpp'),
-    'clock_submit': Path('/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v245-present-frame-46fe207f80874ffab3cff3464a4ed1ed/direct-runtime/ZornGen7DirectSubmit26.cpp'),
-    'clock_test': Path('/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v245-present-frame-46fe207f80874ffab3cff3464a4ed1ed/clock-lifetime-regression/result.json'),
-    'clock_provenance': Path('/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v245-present-frame-46fe207f80874ffab3cff3464a4ed1ed/clock-provenance/result.json'),
+    'clock_client': (Path(__file__).resolve().parents[2] / 'out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v245-present-frame-46fe207f80874ffab3cff3464a4ed1ed/direct-runtime/ZornGen7DirectClient26.cpp'),
+    'clock_vm': (Path(__file__).resolve().parents[2] / 'out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v245-present-frame-46fe207f80874ffab3cff3464a4ed1ed/direct-runtime/ZornGen7DirectVm26.cpp'),
+    'clock_submit': (Path(__file__).resolve().parents[2] / 'out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v245-present-frame-46fe207f80874ffab3cff3464a4ed1ed/direct-runtime/ZornGen7DirectSubmit26.cpp'),
+    'clock_test': (Path(__file__).resolve().parents[2] / 'out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v245-present-frame-46fe207f80874ffab3cff3464a4ed1ed/clock-lifetime-regression/result.json'),
+    'clock_provenance': (Path(__file__).resolve().parents[2] / 'out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v245-present-frame-46fe207f80874ffab3cff3464a4ed1ed/clock-provenance/result.json'),
 
-    'close_source_owner': Path('/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v245-present-frame-46fe207f80874ffab3cff3464a4ed1ed/ZornGen7HostRing26.cpp'),
-    'close_source_check': Path('/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v245-present-frame-46fe207f80874ffab3cff3464a4ed1ed/close-source-check/result.json'),
-    'close_reset_source': Path('/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v245-present-frame-46fe207f80874ffab3cff3464a4ed1ed/direct-runtime/ZornGen7AppIo26.cpp'),
-    'close_reset_host': Path('/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v245-present-frame-46fe207f80874ffab3cff3464a4ed1ed/close-reset-host/result.json'),
+    'close_source_owner': (Path(__file__).resolve().parents[2] / 'out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v245-present-frame-46fe207f80874ffab3cff3464a4ed1ed/ZornGen7HostRing26.cpp'),
+    'close_source_check': (Path(__file__).resolve().parents[2] / 'out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v245-present-frame-46fe207f80874ffab3cff3464a4ed1ed/close-source-check/result.json'),
+    'close_reset_source': (Path(__file__).resolve().parents[2] / 'out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v245-present-frame-46fe207f80874ffab3cff3464a4ed1ed/direct-runtime/ZornGen7AppIo26.cpp'),
+    'close_reset_host': (Path(__file__).resolve().parents[2] / 'out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v245-present-frame-46fe207f80874ffab3cff3464a4ed1ed/close-reset-host/result.json'),
 
-    'terminal_session_source': Path('/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v245-present-frame-46fe207f80874ffab3cff3464a4ed1ed/houji_recovery26.c'),
-    'terminal_session_host': Path('/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v245-present-frame-46fe207f80874ffab3cff3464a4ed1ed/terminal-session-host/result.json'),
-    'terminal_session_parsercheck': Path('/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v245-present-frame-46fe207f80874ffab3cff3464a4ed1ed/terminal-session-parser/result.json'),
-    'terminal_session_decoder': Path('/Volumes/macData/projects/ios-zorn/UniXNU-zorn/scripts/inspect_ios26_gpu_application241.py'),
+    'terminal_session_source': (Path(__file__).resolve().parents[2] / 'out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v245-present-frame-46fe207f80874ffab3cff3464a4ed1ed/houji_recovery26.c'),
+    'terminal_session_host': (Path(__file__).resolve().parents[2] / 'out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v245-present-frame-46fe207f80874ffab3cff3464a4ed1ed/terminal-session-host/result.json'),
+    'terminal_session_parsercheck': (Path(__file__).resolve().parents[2] / 'out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v245-present-frame-46fe207f80874ffab3cff3464a4ed1ed/terminal-session-parser/result.json'),
+    'terminal_session_decoder': (Path(__file__).resolve().parents[2] / 'UniXNU-zorn/scripts/inspect_ios26_gpu_application241.py'),
 
-    'client_source_header': Path('/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v245-present-frame-46fe207f80874ffab3cff3464a4ed1ed/ZornClientTrace240.h'),
-    'client_source_host': Path('/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v245-present-frame-46fe207f80874ffab3cff3464a4ed1ed/client-source-host/result.json'),
-    'client_source_decoder': Path('/Volumes/macData/projects/ios-zorn/UniXNU-zorn/scripts/inspect_ios26_gpu_source242.py'),
+    'client_source_header': (Path(__file__).resolve().parents[2] / 'out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v245-present-frame-46fe207f80874ffab3cff3464a4ed1ed/ZornClientTrace240.h'),
+    'client_source_host': (Path(__file__).resolve().parents[2] / 'out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v245-present-frame-46fe207f80874ffab3cff3464a4ed1ed/client-source-host/result.json'),
+    'client_source_decoder': (Path(__file__).resolve().parents[2] / 'UniXNU-zorn/scripts/inspect_ios26_gpu_source242.py'),
 
-    'late_panic_gate': Path('/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v245-present-frame-46fe207f80874ffab3cff3464a4ed1ed/late-gate-host/result.json'),
-    'panic_ram_source': Path('/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v245-present-frame-46fe207f80874ffab3cff3464a4ed1ed/pe_init.c'),
-    'panic_ram_host': Path('/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v245-present-frame-46fe207f80874ffab3cff3464a4ed1ed/panic-init-host/result.json'),
-    'panic_ram_startup': Path('/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v245-present-frame-46fe207f80874ffab3cff3464a4ed1ed/startup-source-audit/result.json'),
-    'panic_ram_segments': Path('/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v245-present-frame-46fe207f80874ffab3cff3464a4ed1ed/segment-layout-check.json'),
+    'late_panic_gate': (Path(__file__).resolve().parents[2] / 'out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v245-present-frame-46fe207f80874ffab3cff3464a4ed1ed/late-gate-host/result.json'),
+    'panic_ram_source': (Path(__file__).resolve().parents[2] / 'out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v245-present-frame-46fe207f80874ffab3cff3464a4ed1ed/pe_init.c'),
+    'panic_ram_host': (Path(__file__).resolve().parents[2] / 'out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v245-present-frame-46fe207f80874ffab3cff3464a4ed1ed/panic-init-host/result.json'),
+    'panic_ram_startup': (Path(__file__).resolve().parents[2] / 'out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v245-present-frame-46fe207f80874ffab3cff3464a4ed1ed/startup-source-audit/result.json'),
+    'panic_ram_segments': (Path(__file__).resolve().parents[2] / 'out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v245-present-frame-46fe207f80874ffab3cff3464a4ed1ed/segment-layout-check.json'),
 
-    'panic_identity_check': Path('/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v245-present-frame-46fe207f80874ffab3cff3464a4ed1ed/identity-dependency-check.json'),
-    'panic_wire_header': Path('/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v245-present-frame-46fe207f80874ffab3cff3464a4ed1ed/ZornPanicPacket236.h'),
+    'panic_identity_check': (Path(__file__).resolve().parents[2] / 'out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v245-present-frame-46fe207f80874ffab3cff3464a4ed1ed/identity-dependency-check.json'),
+    'panic_wire_header': (Path(__file__).resolve().parents[2] / 'out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v245-present-frame-46fe207f80874ffab3cff3464a4ed1ed/ZornPanicPacket236.h'),
     'panic_format_catalog': HERE / 'data' / 'k80-panic-formats232-f9fd63efaf9448ad923c58b1cfb477f5.json',
     'progress_format_decoder': HERE / 'inspect_ios26_gpu_progress232.py',
     'progress_decoder': HERE / 'inspect_ios26_gpu_progress236.py',
@@ -180,7 +180,7 @@ def validate(path):
     if (proof.get('late_panic239_selected') is not True or
             proof['late_panic239_gate_check']['sha256'] != pins['late_panic_gate']['sha256'] or
             load(pins['late_panic_gate']['path']).get('passed') is not True or
-            load(pins['late_panic_gate']['path']).get('source_sha256') != sha(Path('/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v245-present-frame-46fe207f80874ffab3cff3464a4ed1ed/ZornUsbCdc26.c'))):
+            load(pins['late_panic_gate']['path']).get('source_sha256') != sha((Path(__file__).resolve().parents[2] / 'out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v245-present-frame-46fe207f80874ffab3cff3464a4ed1ed/ZornUsbCdc26.c'))):
         raise ValueError('late panic initialization gate differs')
     if (proof.get('source_client240_selected') is not True or
             proof['source_client240_host']['sha256'] != pins['client_source_host']['sha256'] or

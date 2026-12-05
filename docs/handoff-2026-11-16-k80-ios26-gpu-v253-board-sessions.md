@@ -32,7 +32,7 @@
 
 没有新根镜像、根增量或存储安装。继续复用252的实际16页安装／保护／已启动收据链，未执行手机整32GiB根哈希。root、插件、Rust、Turnip、策略、Data、配置和ADT均不变，FAT只替换kernel成员；完整成员读回、payload重组、原源码构建的文件元数据consumer通过。它们不是loader运行／PAC／Board新分配器／GPU硬件验证。
 
-[精确来源和三份补丁](../patches/gpu/ios26-board-sessions253/source-manifest.json)零fuzz重放等于当前候选；[完整离线证据](evidence/k80-gpu-v253-board-sessions-offline-2026-11-16.json)保留命令、根复用和引用顺序证明。构建目录：/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v253-session-records-b7865e69bc1d477c8864d05c51cda033。源码目录：/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v253-session-records-b7865e69bc1d477c8864d05c51cda033。
+[精确来源和三份补丁](../patches/gpu/ios26-board-sessions253/source-manifest.json)零fuzz重放等于当前候选；[完整离线证据](evidence/k80-gpu-v253-board-sessions-offline-2026-11-16.json)保留命令、根复用和引用顺序证明。构建目录：out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v253-session-records-b7865e69bc1d477c8864d05c51cda033。源码目录：out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v253-session-records-b7865e69bc1d477c8864d05c51cda033。
 
 ## 接下来需要完成的实现
 

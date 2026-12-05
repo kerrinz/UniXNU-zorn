@@ -4,34 +4,34 @@
   "scope": "Iris Gen2 bootstrap protocol and exact K80 firmware input; no VPU execution",
   "result": "System-init and version query match pinned upstream constructors; bounded response checks and actual arm64e partial link pass. Current K80 ODM firmware acquired read-only and source hash verified.",
   "previous_queue_record": {
-    "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/docs/evidence/k80-ios26-iris-hfi-queue-2026-11-26.json",
+    "path": "UniXNU-zorn/docs/evidence/k80-ios26-iris-hfi-queue-2026-11-26.json",
     "sha256": "5500b74f3a2d2957ece47d11b27be740017d1061b159062e31c790aa949423bd"
   },
   "sources": [
     {
-      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/native/video/IrisHfiGen2.c",
+      "path": "UniXNU-zorn/native/video/IrisHfiGen2.c",
       "sha256": "626353993a0ade7c6bafcfd133c5dc0e66ccf23e9e0fce561e22e018cea48d9e"
     },
     {
-      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/native/video/IrisHfiGen2.h",
+      "path": "UniXNU-zorn/native/video/IrisHfiGen2.h",
       "sha256": "1d7f67eb6f3872ebd7152a3d5ae1e2f81057001081f7c44ca0edef74a36ceb76"
     },
     {
-      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/native/video/Test/iris-hfi-gen2.c",
+      "path": "UniXNU-zorn/native/video/Test/iris-hfi-gen2.c",
       "sha256": "4ed56f82eaf7829f7bc91b783e7b027f8fc371713d6504d62680182513a00782"
     },
     {
-      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/native/video/SOURCES.json",
+      "path": "UniXNU-zorn/native/video/SOURCES.json",
       "sha256": "8ce7a0e52acb3f18167ad2ad2887139077b5df3952bbf6b195689283ba64c2a3"
     },
     {
-      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/scripts/check-iris-hfi-queue.py",
+      "path": "UniXNU-zorn/scripts/check-iris-hfi-queue.py",
       "sha256": "6fbfe7bc0eaf4707ed374600224055eeab4bbc59a664187aa7d47fdd570b7139"
     }
   ],
-  "source_archive": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/gen2-source-inputs",
+  "source_archive": "out/zorn/iris-hfi-20261126/gen2-source-inputs",
   "prior_source_archive": {
-    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/queue-r4/source-inputs/receipt.json",
+    "path": "out/zorn/iris-hfi-20261126/queue-r4/source-inputs/receipt.json",
     "sha256": "7cb88cc2449e95c18cfa78ed481ba2df1ada9c414720e1c324974cb9d73df8ce"
   },
   "upstream": {
@@ -94,14 +94,14 @@
   ],
   "verification": {
     "receipt": {
-      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/gen2-r2/result.json",
+      "path": "out/zorn/iris-hfi-20261126/gen2-r2/result.json",
       "sha256": "ed417d8206c139927e6d3901f4f130bf8d29ea1a96f1121bf53e2223de41ff4a"
     },
     "queue": "passed: ABI, 16KiB allocation, differential written=9854 read=9600 full=2146, wrap, publication, corruption",
     "gen2": "passed: 64 upstream init variants, version query, queue round trip, error precedence, malformed responses",
     "native_page_bytes": 16384,
     "linked_object": {
-      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/gen2-r2/IrisHfi26.o",
+      "path": "out/zorn/iris-hfi-20261126/gen2-r2/IrisHfi26.o",
       "sha256": "62b8afe17752f340c0c83b92bba9871f3691cad69a5f744560bed4d4fb67ef95"
     },
     "symbol_check": {
@@ -109,7 +109,7 @@
         "xcrun",
         "nm",
         "-u",
-        "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/gen2-r2/IrisHfi26.o"
+        "out/zorn/iris-hfi-20261126/gen2-r2/IrisHfi26.o"
       ],
       "exit": 0,
       "stdout": "",
@@ -120,7 +120,7 @@
   },
   "firmware": {
     "file": {
-      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/firmware-inventory/vpu33_4v.mbn",
+      "path": "out/zorn/iris-hfi-20261126/firmware-inventory/vpu33_4v.mbn",
       "sha256": "46b7c0b75a46174ecf07ca073e224cf1fb75a0fda92b29b45a874f1f0b6c407e"
     },
     "bytes": 2339528,
@@ -134,27 +134,27 @@
       "scope": "firmware path discovery only; no binary adopted"
     },
     "path_discovery_receipt": {
-      "path": "/Volumes/macData/projects/ios-zorn/references/xiaomi-sm8650-firmware-paths-20261126/revision.json",
+      "path": "references/xiaomi-sm8650-firmware-paths-20261126/revision.json",
       "sha256": "6f3d0193de9a2dacdcf2ebfc6f58d08d6bec14e08d839f038bf92fcc65004c49"
     },
     "extraction": {
-      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/firmware-inventory/odm-extract-receipt.json",
+      "path": "out/zorn/iris-hfi-20261126/firmware-inventory/odm-extract-receipt.json",
       "sha256": "954a6a79b143428d98394a3f4741d0654e7cd824ea33d9ab9fe53a6367d1b72d"
     },
     "request": {
-      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/firmware-inventory/extract-odm-readonly.sh",
+      "path": "out/zorn/iris-hfi-20261126/firmware-inventory/extract-odm-readonly.sh",
       "sha256": "4c789248cff4d3aa870e6328c3eb65bffeb564cd56328886015821921953b301"
     },
     "source_hash_and_cleanup": {
-      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/firmware-inventory/odm-verify-cleanup.json",
+      "path": "out/zorn/iris-hfi-20261126/firmware-inventory/odm-verify-cleanup.json",
       "sha256": "4be31fdac9d7d31816e5dd81a81b8cc4e726ee0a3b9038dce56b9cc261177898"
     },
     "source_hash_output": {
-      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/firmware-inventory/odm-verify-cleanup.txt",
+      "path": "out/zorn/iris-hfi-20261126/firmware-inventory/odm-verify-cleanup.txt",
       "sha256": "730c5a4007a5ae2cc3ea31e63edf25134a25e5460af4005b77a03fe99eeb03a7"
     },
     "initial_transport_timeout": {
-      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/firmware-inventory/extract-timeout-state.json",
+      "path": "out/zorn/iris-hfi-20261126/firmware-inventory/extract-timeout-state.json",
       "sha256": "e56c03b9c0295aeee4d4d654b71883fe2061d61960c6c80898dc5452d0b75345"
     },
     "content_handling": "opaque file copy and hashes only; no disassembly, reverse engineering, string scanning or execution",

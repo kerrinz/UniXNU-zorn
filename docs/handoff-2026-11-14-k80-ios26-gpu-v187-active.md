@@ -12,9 +12,9 @@ v187 actual hardware passed execution preparation and application OOB (flags7 vs
 
 ## Exact paths
 
-- Build: `/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v187-application-shared-lock-d2a0d92eb14546bc9110834052ccfee7`
-- Source: `/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v187-application-shared-lock-d2a0d92eb14546bc9110834052ccfee7`
-- Trial: `/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v187-application-trial-d2a0d92eb14546bc9110834052ccfee7/root-trial`
+- Build: `out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v187-application-shared-lock-d2a0d92eb14546bc9110834052ccfee7`
+- Source: `out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v187-application-shared-lock-d2a0d92eb14546bc9110834052ccfee7`
+- Trial: `out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v187-application-trial-d2a0d92eb14546bc9110834052ccfee7/root-trial`
 - Boot:99798f3586caa1e094c1946447a575b0177e0ad8db165ec913f3f03726b09638
 - Kernel:7cb0725fde46efa66d7ea90c5acd1e2e232dd6fe1e66b4fb8593817ff18f7431
 - Installed root:4d636e89dd1f4b22539e682e00b3d304f9612f71d4d17bfe26b5482e33f04167 (v186 R2, exact reviewed92-page installation; no full device-root hash)

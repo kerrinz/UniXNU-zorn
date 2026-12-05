@@ -22,7 +22,7 @@ SCOPE = 'single-K80-ios26-gpu-v286-perf-300s-f9280b9b'
 BASE = STAGE / ('k80-gpu-v286-earlier-scalar-window-' + TAG)
 TRIAL = BASE / 'root-trial'
 PACKAGE = BASE / 'boot-package/verified.json'
-REVIEW = Path('/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-scalar286-root-delta-review-f9280b9b/review-inputs.json')
+REVIEW = (Path(__file__).resolve().parents[2] / 'out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-scalar286-root-delta-review-f9280b9b/review-inputs.json')
 BOOT = 'f13a987782ed3a144e0b9e34a3079964c9770a1d042c49d95f6c2ab80bb5ea6f'
 KERNEL = 'bd9e561be43d50b8c08e9634cf98b821fa7fb46f15b670d9105938abafbce9e6'
 ROOT_SHA = 'd867d74102b6b32e6072974eff8cb3bd05ab5546ea555417a3808006058a82e5'
@@ -54,7 +54,7 @@ SOURCES.update(root_install_review=REVIEW,
                root_install_receipt=REVIEW.parent / 'admission/run/result.json',
                root_install_admission=REVIEW.parent / 'admission/admission.json',
                root_install_claim=REVIEW.parent / 'admission/run/one-shot.claim.json')
-SOURCES.update(root_install_entry=Path('/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-scalar286-root-delta-review-f9280b9b/installer-root-entry.py'),root_install_runner=Path('/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-scalar286-root-delta-review-f9280b9b/installer-run-zorn-debug.py'))
+SOURCES.update(root_install_entry=(Path(__file__).resolve().parents[2] / 'out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-scalar286-root-delta-review-f9280b9b/installer-root-entry.py'),root_install_runner=(Path(__file__).resolve().parents[2] / 'out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-scalar286-root-delta-review-f9280b9b/installer-run-zorn-debug.py'))
 SOURCES['camera_binary'] = Path('/opt/homebrew/bin/ffmpeg').resolve()
 # The shared runner consumes semantic role names, not decoder filenames.
 SOURCES.update({role:Path(__file__).with_name(name) for role,name in {

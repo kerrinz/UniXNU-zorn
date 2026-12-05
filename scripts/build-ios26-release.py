@@ -120,19 +120,38 @@ class NativeBuild:
         self.components = self.scratch / 'components'
         self.patched_components = {}
         self.kernel_patches = []
-        self.old = self.plan['recorded_workspace']
-        self.base = self.old + '/' + self.plan['base']
-        self.transforms = {
-            self.old + '/' + self.plan['source']: self.source,
-            self.base + '/obj26': self.objects,
-            self.base + '/kernel-support': self.support,
-            self.old + '/' + self.plan['ho'] + '/kernel-support': self.support,
-            self.old: self.inputs,
-        }
-        self.pattern = re.compile('|'.join(map(re.escape, self.transforms)))
+        self.old = self.plan.get('recorded_workspace') or ''
+        if not self.old:
+            for row in self.recipe('link_inputs'):
+                match = re.match(r'^(/.*?)/(?:out|references)/', row['path'])
+                if match:
+                    self.old = match.group(1)
+                    break
+        if self.old:
+            self.base = self.old + '/' + self.plan['base']
+            self.transforms = {
+                self.old + '/' + self.plan['source']: self.source,
+                self.base + '/obj26': self.objects,
+                self.base + '/kernel-support': self.support,
+                self.old + '/' + self.plan['ho'] + '/kernel-support': self.support,
+                self.old: self.inputs,
+            }
+            self.pattern = re.compile('|'.join(map(re.escape, self.transforms)))
+        else:
+            self.base = self.plan['base']
+            self.transforms = {
+                self.plan['source']: self.source,
+                self.base + '/obj26': self.objects,
+                self.base + '/kernel-support': self.support,
+                self.plan['ho'] + '/kernel-support': self.support,
+            }
+            rel_group = '|'.join(map(re.escape, self.transforms))
+            self.pattern = re.compile(rf'(?:(?:/[^\s"\'=,:]+)*/)?({rel_group})')
 
     def rebase(self, text):
-        return self.pattern.sub(lambda match: str(self.transforms[match[0]]), text)
+        if self.old:
+            return self.pattern.sub(lambda match: str(self.transforms[match[0]]), text)
+        return self.pattern.sub(lambda match: str(self.transforms[match.group(1)]), text)
 
     def input_file(self, path):
         path = self.inputs / path
@@ -209,7 +228,7 @@ class NativeBuild:
                 overlay = output.with_name(f'{output.name}.{index}.vfs.json')
                 overlay.write_text(self.rebase(Path(args[index + 1]).read_text()))
                 args[index + 1] = str(overlay)
-        directory = self.rebase(recipe.get('directory') or recipe.get('cwd') or self.old)
+        directory = self.rebase(recipe.get('directory') or recipe.get('cwd') or (self.old or str(self.inputs)))
         write_json(output.with_name(output.name + '.command.json'), {'arguments': args, 'cwd': directory})
         checked(args, cwd=directory, log=output.with_suffix('.log'))
         return output
@@ -255,14 +274,15 @@ class NativeBuild:
         def rebuild(item):
             number, row = item
             path = row['path']
-            local = path.removeprefix(self.old + '/')
+            local = path[len(self.old) + 1:] if (self.old and path.startswith(self.old + '/')) else path.lstrip('/')
             recipe = self.plan['recipes'].get(local)
             if recipe:
                 return self.compile_component(number, path, recipe)
             choices = base[row['sha256']]
             basename = re.sub(r'^(\d+[-_])+', '', Path(path).name)
             source = next((guess for guess in choices if Path(guess).name == basename), choices[0])
-            if not source.startswith(self.base + '/obj26/'):
+            base_obj_prefix = (self.base + '/obj26/') if self.old else (self.plan['base'] + '/obj26/')
+            if not source.startswith(base_obj_prefix) and not re.search(rf'(?:^|/){re.escape(self.plan["base"])}/obj26/', source):
                 raise ValueError(f'base object lacks a fresh native build path: {source}')
             return Path(self.rebase(source))
 
@@ -322,7 +342,9 @@ def pack(inputs, work, uefi, *, reuse_payload=False):
     if receipt.get('kernel_patches', []) != profile.get('kernel_patches', []):
         raise ValueError('linked kernel OS fixes differ from the selected release profile')
     v371 = read_json(REFERENCE)
-    historical = Path(v371['exact_package']['path']).relative_to(profile['recorded_workspace'])
+    raw_pkg = v371['exact_package']['path']
+    old_ws = profile.get('recorded_workspace') or ''
+    historical = Path(raw_pkg).relative_to(old_ws) if (old_ws and Path(raw_pkg).is_absolute()) else Path(raw_pkg)
     verified = require_hash(inputs / historical, v371['exact_package']['sha256'])
     pins = read_json(verified)
     fd = require_hash(verified.parent / 'inputs/firmware.fd', pins['pins']['FD']['sha256'])

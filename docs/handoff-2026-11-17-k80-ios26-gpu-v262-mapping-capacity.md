@@ -24,7 +24,7 @@ v262已完成一次无人值守真机启动，零重试，332.783秒自动返回
 - FD：`1bf94507996700b508474956f5d7f96fa7df764201951b0ce8e5ce8b592a11ab`；ADT：`98f04ff54b9573ddaa2c4716da0e954fae8192d15b1f105426eba7f216805936`。
 - 启动ID：`3df21cbd4e974475befb85cebe382928`；禁用探针ID保持`f80eb1403d7e4f958b5eddacb49d98d0`。
 
-[精确补丁与来源](../patches/gpu/ios26-mapping-capacity262/source-manifest.json)、[当前离线证据](evidence/k80-gpu-v262-mapping-capacity-offline-2026-11-17.json)。源码/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v262-mapping-capacity-3df21cbd4e974475befb85cebe382928；构建/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v262-mapping-capacity-3df21cbd4e974475befb85cebe382928。离线打包首次因版本文字替换误改历史日期路径而失败，独立partial输出已保留，已修复并逐项核对文字日期／身份不变后重建；未访问设备。
+[精确补丁与来源](../patches/gpu/ios26-mapping-capacity262/source-manifest.json)、[当前离线证据](evidence/k80-gpu-v262-mapping-capacity-offline-2026-11-17.json)。源码out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v262-mapping-capacity-3df21cbd4e974475befb85cebe382928；构建out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v262-mapping-capacity-3df21cbd4e974475befb85cebe382928。离线打包首次因版本文字替换误改历史日期路径而失败，独立partial输出已保留，已修复并逐项核对文字日期／身份不变后重建；未访问设备。
 
 ## 截图来源与下一步
 

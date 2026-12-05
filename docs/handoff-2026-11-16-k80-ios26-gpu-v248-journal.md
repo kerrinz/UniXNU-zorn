@@ -28,9 +28,9 @@ boot：`28b3c66e63c5cccacf11acf6b3d68cbb48af8d76895b398b022beb350de9ea8c`。
 
 复用已安装247 root：`dde0082d112afdaa07d46ef15e1b38ca9d6072ed4c0b1d71a578c8b6e3ce6f9e`；程序tag保持c0bed9d9c79d4aeca33d0ad509f2984d，新boot tag为0b6e1744c27f410a9a7fc1030cf45206。FD仍1bf94507…、ADT仍dd49b399…、启动参数及1023字节长度保持。FAT仅kernel.macho改变；全部成员、解压重组及实际源码loader文件解析检查通过。没有新根、布局或手机写入；旧17/Data/Android及247产物保留。package中的“已安装”仅由先前247独立收据证明原root，不是248实测。
 
-构建目录：/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v248-log-journal-0b6e1744c27f410a9a7fc1030cf45206
+构建目录：out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v248-log-journal-0b6e1744c27f410a9a7fc1030cf45206
 
-源码目录：/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v248-log-journal-0b6e1744c27f410a9a7fc1030cf45206
+源码目录：out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v248-log-journal-0b6e1744c27f410a9a7fc1030cf45206
 
 [精确离线证据](evidence/k80-gpu-v248-journal-offline-2026-11-16.json)、[最小六份补丁与来源](../patches/diagnostics/ios26-journal248/source-manifest.json)、[公共日志实现](../native/ios26-journal248/ZornJournalStore248.h)、[可重跑主机检查](../scripts/check-ios26-journal.py)、[typed接收判定](../scripts/inspect_ios26_gpu_journal248.py)。补丁按原上下文零fuzz应用后与实际候选六个源文件逐字节相等；退出基线独立固定。新源码暂存，不生成额外commit。
 

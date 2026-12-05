@@ -7,7 +7,7 @@
 在本机原工作区执行。最后的参数 0 是已确认的运行器退出码。验证成功后才归档输出。
 
 ```sh
-cd /Volumes/macData/projects/ios-zorn
+cd <workspace>
 build=out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v506-manual-pace-hint-e7127fb684714afa9ec59ea98ebf58c4
 obs="$build/observation-v506"
 record=UniXNU-zorn/docs/evidence/k80-gpu-v506-manual-pace-hint-offline-2026-11-21.json
@@ -31,6 +31,6 @@ report=$(mktemp "$build/v506-replay.XXXXXX") &&
 
 在 92988a43／zorn／slot A 的 iOS 26.6.2（23G90）16 KiB arm64e 路线上，优先解决交接后的低更新率。沿用已验证的双缓冲所有权、DSI 完成判据和退出流程。有人协助时，让同一个连续手势覆盖模式切换，并将光学新帧、DSI 完成与上游缓冲拷贝分别对齐。完整验收仍需同一精确构建的 GPU 固件认证与 GMU/HFI、已知图像与真实 fence、Metal 设备／客户端／pipeline／渲染／呈现及资源生命周期证据。最终比较为和 UniXNU-Sheng 同负载的实际屏幕帧率。当前 ScreenProbe 前台启动仍欠实机成功证据，v267 的 Metal 结果保留作历史参考。FT3683 的点按、滑动、抬起、触点身份和边缘行为等到有人值守再验收。 [iOS 26 主线](ios26-mainline.md) · [K80／Sheng 比较基线](evidence/k80-sheng-screen-probe-comparison-offline-2026-11-20.json) · [历史 Metal 实机](evidence/k80-metal-v267-shared-probe-observed-2026-11-17.json) · [触控历史接点](handoff-2026-11-19-k80-ios26-v363-v367-followup.md)
 
-未来设备操作沿用本机 SDK 37.0.1，路径为 `/Users/kerrinz/env/android_sdk/platform-tools`，ADB 默认 5037。从核验过的 TWRP 出发，使用新 scope／ready／claim 与独立归档。继续用已审核的固定运行器、300 秒独立看门狗、600 秒宿主等待上限及零重试的单次 RAM 启动。根和 Data 保持只读，维持 Android、Recovery、iPadOS17 与 Data 的保护边界，核对 BCB 整页及尾部。无法回到 Recovery 时停止设备操作并保存证据。严格禁止反汇编和逆向。 [存储边界](storage-unixnu64.md) · [设备规则](../AGENTS.md)
+未来设备操作沿用本机 SDK 37.0.1，路径为 `~/env/android_sdk/platform-tools`，ADB 默认 5037。从核验过的 TWRP 出发，使用新 scope／ready／claim 与独立归档。继续用已审核的固定运行器、300 秒独立看门狗、600 秒宿主等待上限及零重试的单次 RAM 启动。根和 Data 保持只读，维持 Android、Recovery、iPadOS17 与 Data 的保护边界，核对 BCB 整页及尾部。无法回到 Recovery 时停止设备操作并保存证据。严格禁止反汇编和逆向。 [存储边界](storage-unixnu64.md) · [设备规则](../AGENTS.md)
 
 接手请使用**本机原工作区**。UniXNU-zorn 的 HEAD 为 `115929041f4f3cd9a4418d15fdf41bc64f96b6e9`，uefi-zorn 的 HEAD 为 `1e43a1d334956a9882bc95d6bc78f58e747ab830`。UniXNU-zorn 有大量已暂存改动以及未暂存、未跟踪内容。只克隆 HEAD 会缺少当前补丁、证据和 Git 外的 `out/` 归档。保留现有 iPadOS17 兼容源码及历史产物。继续仅暂存，收到明确指令后才提交或推送。

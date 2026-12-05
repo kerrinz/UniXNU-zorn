@@ -31,8 +31,8 @@ worker无启动锁地最多等待30秒，只观察实际SMMU deferred-owner的CP
 
 boot ID：`f5bb017ece0045d3a06ec1711a1c8b88`。禁用探针原二进制／文本观察前缀仍保留其251身份`f80eb1403d7e4f958b5eddacb49d98d0`，不把旧二进制冒充新程序。普通合成器日志通过严格backboardd成功write的真实unique／PID与原生会话关联，缺日志不能冒充无错误。
 
-构建：/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v252-early-system-f5bb017ece0045d3a06ec1711a1c8b88。
-源码：/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v252-early-system-f5bb017ece0045d3a06ec1711a1c8b88。
+构建：out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v252-early-system-f5bb017ece0045d3a06ec1711a1c8b88。
+源码：out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v252-early-system-f5bb017ece0045d3a06ec1711a1c8b88。
 [八份精确补丁与来源](../patches/gpu/ios26-early-system252/source-manifest.json)可对251冻结源码零fuzz重放到当前候选；[完整离线证据](evidence/k80-gpu-v252-early-system-offline-2026-11-16.json)包含各命令、输入、检查和布局引用。没有新增上游代码；本地houji参考提交98bc0960f96076de8e8d16efcfb0c0603b166b85保持，参考[官方GPU教程](https://unixnu.com/zh/porting/gpu)的设备／客户端／渲染／呈现分层验证要求，不把官网现有27配方或其他机型参数用作K80板级输入。
 
 ## 当前限制和下一步

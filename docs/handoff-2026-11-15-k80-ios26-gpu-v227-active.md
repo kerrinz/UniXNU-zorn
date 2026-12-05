@@ -4,7 +4,7 @@
 
 v227从实际源码确认原GPU观察路径在25/45秒CPU采样后额外等待105秒，150秒才持久化检查点并开启120秒CDC窗口。新增独立GPU验证开关-g45，仅省去该105秒，保留CPU25/45、RootRegistered、UFS成功写入/回读后CDC和原GPU所有门槛；默认150秒不变，不继承150秒UI/触控验收。u保留位16明确记录选择，新解析器验证原tag/CRC并拒绝旧150记录或其他保留位。实际worker108组ASan/UBSan与原始XNU参数解析通过。长参数导致1044字节的候选被封装检查拒绝并归档；最终-g45参数1023字节含独立NUL，原GMU最后参数21仍正确解析。最终内核6a8d9d45、boot4c89a8b6，1398输入/22替换/44头检查/0undefined；只改FAT内核和菜单，根226d940保持，无根安装。新scope接收器优先、300秒独立WDT/600秒Recovery；真机结果未成立，时序改善为待验证假设，不是PAC根因修复。
 
-B227：`/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v227-checkpoint45-c65e1ef41544494f93192b8e32e9180f`。执行入口是launch-command.json固定接收器，禁止单独调用inner entry、复用已消耗claim或自行重试。当前根为226，probe224、frontend226、Rust214/Turnip/PM4均保持。手机Recovery状态由固定运行器现场核验，摄像头仅提供辅助屏幕观察。
+B227：`out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v227-checkpoint45-c65e1ef41544494f93192b8e32e9180f`。执行入口是launch-command.json固定接收器，禁止单独调用inner entry、复用已消耗claim或自行重试。当前根为226，probe224、frontend226、Rust214/Turnip/PM4均保持。手机Recovery状态由固定运行器现场核验，摄像头仅提供辅助屏幕观察。
 
 [准备证据](evidence/k80-gpu-v227-checkpoint45-ready-2026-11-15.json)。
 

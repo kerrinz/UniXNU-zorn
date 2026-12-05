@@ -2,7 +2,7 @@
 
 目标active；完整GPU/Metal/display/FT3683及正常生命周期验收仍未完成。手机已自动回TWRP且保护区/BCB检查通过。242和旧已消耗候选不重试。禁止反汇编/逆向、机器地址/寄存器/回溯解释或符号化。原生panic非文本数据保持opaque。
 
-B242：`/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v242-close-source-ba560d3ea4d34be8964dd3463fcd7062`；S242：`/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v242-close-source-ba560d3ea4d34be8964dd3463fcd7062`；T242：`/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v242-metal-trial-ba560d3ea4d34be8964dd3463fcd7062/root-trial`。
+B242：`out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v242-close-source-ba560d3ea4d34be8964dd3463fcd7062`；S242：`out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v242-close-source-ba560d3ea4d34be8964dd3463fcd7062`；T242：`out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v242-metal-trial-ba560d3ea4d34be8964dd3463fcd7062/root-trial`。
 
 本次实际kernel SHA5543771df442be025c6a97dabd330425a4553ca3aa8981f7c6d8ad8cca214cde，boot SHA4ba09468511ccf3b6e2c025588048c89a0ef6cd4b2e60abd71f633ab3c2eccac。原229根、FD/ADT/菜单/EFI及存储窗口保持。精确输入以当前boot-package/verified.json和full-link/exact-inputs.json为准。
 
@@ -36,7 +36,7 @@ SOURCE240 events4194303，即低20位+20/21，未出现22/23。高四位已在�
 
 ## v243 已完成离线工作（未启动）
 
-B243：`/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v243-release-stage-38367112517a40e2acc6353195823ac1`；S243：`/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v243-release-stage-38367112517a40e2acc6353195823ac1`；kernel SHA：`c238ba443b923b800058ae6e0dbe46f89acc08750e4c1f7b094804fba6e8c75b`。1398实际输入、24重编、0undefined及58相关头依赖已核对。完整包及固定工具尚未准备，不得拿仅kernel启动。
+B243：`out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v243-release-stage-38367112517a40e2acc6353195823ac1`；S243：`out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v243-release-stage-38367112517a40e2acc6353195823ac1`；kernel SHA：`c238ba443b923b800058ae6e0dbe46f89acc08750e4c1f7b094804fba6e8c75b`。1398实际输入、24重编、0undefined及58相关头依赖已核对。完整包及固定工具尚未准备，不得拿仅kernel启动。
 
 HostRing在原if(!raw)及原issuer/gate保护内、实际releaseAll调用紧前写既有native_adreno_trace_stage=100（新source入口哨兵），避免沿用此前释放留下的旧phase；不会改变返回或硬件policy。Recovery在既有native panic writer保护内追加K80 RELEASE243 native=… schema=1，只读一次既有scalar，不走对象/地址/回溯。HostRing/Recovery删除新增声明、哨兵与export后逐字节还原242。
 

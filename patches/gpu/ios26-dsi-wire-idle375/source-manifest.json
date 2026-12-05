@@ -1,44 +1,44 @@
 {
   "base_boot_tag": "ffb3f4b0abd74bc1a45fa51ea418d378",
   "base_source": {
-    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v374-presenter-source-lease-ffb3f4b0abd74bc1a45fa51ea418d378/source/ZornDpuAutoRefreshTransfer340.h",
+    "path": "out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v374-presenter-source-lease-ffb3f4b0abd74bc1a45fa51ea418d378/source/ZornDpuAutoRefreshTransfer340.h",
     "sha256": "d46a4789eb02c0412fdb6cb4bc4fd3cd5076de69a230ff27453fae054cedfaa3"
   },
   "board_kernel": {
     "commit": "d9e81e6bcc4ac43c247dcbd382d1d8ff1e5f22d9",
     "sources": [
       {
-        "path": "/Volumes/macData/projects/ios-zorn/zorn-kernel/drivers/gpu/drm/msm/dsi/dsi.xml.h",
+        "path": "zorn-kernel/drivers/gpu/drm/msm/dsi/dsi.xml.h",
         "sha256": "e0abb54b0c5236d15a9b45c45f82e1770d88af92f8018dc08f54b61c656a7bdb"
       },
       {
-        "path": "/Volumes/macData/projects/ios-zorn/zorn-kernel/drivers/gpu/drm/msm/dsi/dsi_cfg.h",
+        "path": "zorn-kernel/drivers/gpu/drm/msm/dsi/dsi_cfg.h",
         "sha256": "6d054eb6dd2a1a77ae90deef07f55ed0efb9ec51149eb3afaa710d6b146f5bb8"
       },
       {
-        "path": "/Volumes/macData/projects/ios-zorn/zorn-kernel/drivers/gpu/drm/msm/dsi/dsi_host.c",
+        "path": "zorn-kernel/drivers/gpu/drm/msm/dsi/dsi_host.c",
         "sha256": "8a9f498dc64d5b99e2c11fcbaf036395ac9927d93f49227a3cf396c8e05c56cf"
       }
     ]
   },
   "boot_tag": "18b097903b444cbd82f68b8afd22d38a",
   "candidate_patch": {
-    "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/patches/gpu/ios26-dsi-wire-idle375/candidate.patch",
+    "path": "UniXNU-zorn/patches/gpu/ios26-dsi-wire-idle375/candidate.patch",
     "sha256": "cbf91693e57600739e555ba0efd8b3ca07d4ce163c7b2d437143a6179770a02d"
   },
   "candidate_source": {
-    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v375-dsi-wire-idle-18b097903b444cbd82f68b8afd22d38a/source/ZornDpuAutoRefreshTransfer340.h",
+    "path": "out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v375-dsi-wire-idle-18b097903b444cbd82f68b8afd22d38a/source/ZornDpuAutoRefreshTransfer340.h",
     "sha256": "9dfedb1ff8c5f4209821129fa2f9435f9fea06270f5118577d5f01daa0888ad3"
   },
   "change": "Restore the v366 16667 us prior-idle budget, clipped by the live window. Qualify initial DSI MDP command busy even with ready lanes, and recheck before acknowledging and before programming the source buffers. Preserve fresh completion and ownership validation.",
   "native_dependency_records": {
     "1398-ZornUiSceneService269.d": {
-      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v375-dsi-wire-idle-18b097903b444cbd82f68b8afd22d38a/objects/1398-ZornUiSceneService269.d",
+      "path": "out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v375-dsi-wire-idle-18b097903b444cbd82f68b8afd22d38a/objects/1398-ZornUiSceneService269.d",
       "sha256": "3d96c4957d70a8d154fe02b307a109a0fcf0c72526eb55b0f4a1bc494cc5ab72"
     }
   },
   "prior_budget_source": {
-    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v366-early-scanout-cdc-9e76160c81e643bba12267c2243484ce/ZornDpuAutoRefreshTransfer340.h",
+    "path": "out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v366-early-scanout-cdc-9e76160c81e643bba12267c2243484ce/ZornDpuAutoRefreshTransfer340.h",
     "sha256": "7ef3859c2378edf60d148320c91e587c0e8d7d33d1a020b0cb2309d00bec60a5"
   },
   "runtime_entry_point": "ZornUiSceneService269 live transfer callback -> ZornScanoutLive348::present -> ZornDpuAutoRefreshTransfer340::run"

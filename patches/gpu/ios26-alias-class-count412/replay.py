@@ -38,7 +38,7 @@ def finish(project, home):
     for path, change in binding['changed_sources'].items():
         release.require_hash(home/'source'/path, change['after'])
     release.pack(project, work, project/'uefi-zorn', reuse_payload=True)
-    sys.path.insert(0, str(project/'UniXNU-upstream-630b85a307f1/scripts'))
+    sys.path.insert(0, str(project/'UniXNU/scripts'))
     from unixnu import pipeline
     context = SimpleNamespace(work=work, name='zorn', config_name='zorn_ios26_defconfig', board={})
     files = pipeline.outputs(context)

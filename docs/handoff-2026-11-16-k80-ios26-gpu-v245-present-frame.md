@@ -14,9 +14,9 @@ CDC实际next回调在原progress frame后追加dp字段，保持原39帧、3072
 
 ## 精确路径
 
-B245：`/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v245-present-frame-46fe207f80874ffab3cff3464a4ed1ed`
+B245：`out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v245-present-frame-46fe207f80874ffab3cff3464a4ed1ed`
 
-S245：`/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v245-present-frame-46fe207f80874ffab3cff3464a4ed1ed`
+S245：`out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v245-present-frame-46fe207f80874ffab3cff3464a4ed1ed`
 
 最终kernel SHA：`67b097245cab175ac823dc98a402ccf7a3fcf692ee79277d48ea62aa8be3cda6`；1398输入，28重编，1370保留，0undefined。原root193e5f01不变。此处原为离线候选。后续本轮已完成独立包/runner/准入与一次实机观察，见下方补充。scope已消费，不得再次启动。
 

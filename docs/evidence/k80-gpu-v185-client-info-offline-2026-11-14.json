@@ -3,15 +3,15 @@
   "version": 185,
   "stage": 1,
   "status": "offline-kernel-client-device-info-and-aperture-fix",
-  "working_build": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v185-kernel-client-info-f9db3c322f1348d5b8175f07ed5fc9a9",
-  "working_source": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v185-kernel-client-info-f9db3c322f1348d5b8175f07ed5fc9a9",
+  "working_build": "out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v185-kernel-client-info-f9db3c322f1348d5b8175f07ed5fc9a9",
+  "working_source": "out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v185-kernel-client-info-f9db3c322f1348d5b8175f07ed5fc9a9",
   "snapshot": {
-    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v185-kernel-client-info-f9db3c322f1348d5b8175f07ed5fc9a9/stage1-client-info-snapshot/manifest.json",
+    "path": "out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v185-kernel-client-info-f9db3c322f1348d5b8175f07ed5fc9a9/stage1-client-info-snapshot/manifest.json",
     "sha256": "9fafcc3738a68ae664aedd82119d614858b06dff9196fd0a47f0612d611a4406"
   },
   "parent": {
-    "build": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v184-native-client-runtime-f0805d11a6f24fb49633534b8f76504a",
-    "source": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v184-native-client-runtime-f0805d11a6f24fb49633534b8f76504a",
+    "build": "out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v184-native-client-runtime-f0805d11a6f24fb49633534b8f76504a",
+    "source": "out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v184-native-client-runtime-f0805d11a6f24fb49633534b8f76504a",
     "source_pins_sha256": "5816c2cd792de0bbac5e48976df5b321f5a10edac32ad9127ecc7cc6cc3803e9"
   },
   "changes": [
@@ -33,7 +33,7 @@
   },
   "compiler_warnings_unchanged": true,
   "root_cause_evidence": {
-    "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/docs/evidence/k80-gpu-v184-native-client-runtime-observed-2026-11-14.json",
+    "path": "UniXNU-zorn/docs/evidence/k80-gpu-v184-native-client-runtime-observed-2026-11-14.json",
     "sha256": "4592d665e3fb9dc4599c386d110059d7ded13cd3f74065365db68b447185cfd7"
   },
   "implementation": "Actual openProcessClient now shares existing audited seed-excluding process aperture/setScope and copyConfiguredDeviceInfo/attachDeviceInfo between the already independently admitted kernel and app branches. Application-only timer initialization stays app-only. No admission/operation authority or MMIO guard is relaxed, and no device fields are fabricated.",

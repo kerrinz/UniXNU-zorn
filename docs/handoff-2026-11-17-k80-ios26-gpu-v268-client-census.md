@@ -14,7 +14,7 @@ Store261 snapshot在没有backend故障但有能力查询Unsupported时，一直
 - boot：`4c88db3be7884b031ca5a9673bb7bdcdb3561dfd4d7d0583beed60a70b649c88`；boot ID `68353193691144bd9bae517b08d3770a`。
 - 实际267 root：`f3ad6b7b6bae2ffd8aaa835427e0b4ace823f52bd614a298d2b7d191da33dd26`；程序ID保持`ddb9c8640ab544cd85cae684e0fb8f66`。
 - FD：`1bf94507996700b508474956f5d7f96fa7df764201951b0ce8e5ce8b592a11ab`；ADT：`421760d43d4ce113166181db5d57fb6bca3aa9a8634c6718db7075d23d186d1b`，与267逐字相同。
-- [5个精确补丁／来源](../patches/gpu/ios26-client-census268/source-manifest.json)、[离线证据](evidence/k80-gpu-v268-client-census-offline-2026-11-17.json)。源码：/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v268-client-census-68353193691144bd9bae517b08d3770a；构建：/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v268-client-census-68353193691144bd9bae517b08d3770a。
+- [5个精确补丁／来源](../patches/gpu/ios26-client-census268/source-manifest.json)、[离线证据](evidence/k80-gpu-v268-client-census-offline-2026-11-17.json)。源码：out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v268-client-census-68353193691144bd9bae517b08d3770a；构建：out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v268-client-census-68353193691144bd9bae517b08d3770a。
 
 32实际原生对象重编／1398输入完整链接0undefined、126关键头依赖与5消费者真实ID检查通过。Store仍10264字节，快照仍104字节，wire／共享头名称261保持；CPU16KiB／GPU4KiB分开。受Store变化影响的真实close／context／retirement方法重新用ASan／UBSan／TSan编译验证，原正常／失败持有语义保留。新增测试实际复现旧饥饿并验证1..64客户端和模数重合场景可轮询到所有记录，priority／failed-close不丢失。
 

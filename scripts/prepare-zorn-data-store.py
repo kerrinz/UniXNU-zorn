@@ -15,10 +15,11 @@ import threading
 import zlib
 import os
 import argparse
+import shutil
 from zorn_data_profile import DIRECTORY,SEED_REPORT,RELATIVE_FIRST,PAGES,BITMAP_BLOCKS,WINDOW_BLOCKS,NAME
 
 ROOT = Path(__file__).resolve().parents[2]
-ADB = "/Users/kerrinz/env/android_sdk/platform-tools/adb"
+ADB = os.environ.get("ADB") or shutil.which("adb") or "adb"
 SERIAL = "92988a43"
 OUT = DIRECTORY
 BLOCK = 4096

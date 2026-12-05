@@ -12,11 +12,11 @@ v244 从 v243 独立派生，保留全部旧源码、iOS17/Data和产物。目�
 
 ## 精确输入
 
-B244：`/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v244-clock-lifetime-9a697dec3b024930bd83b9161c05e99d`
+B244：`out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v244-clock-lifetime-9a697dec3b024930bd83b9161c05e99d`
 
-S244：`/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v244-clock-lifetime-9a697dec3b024930bd83b9161c05e99d`
+S244：`out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v244-clock-lifetime-9a697dec3b024930bd83b9161c05e99d`
 
-Trial：`/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v244-metal-trial-9a697dec3b024930bd83b9161c05e99d/root-trial`
+Trial：`out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v244-metal-trial-9a697dec3b024930bd83b9161c05e99d/root-trial`
 
 kernel SHA：`fac558258f3c8f0da78a88c5061dcc5ebdfab5c9644d9301659435bc74567af1`
 

@@ -1,32 +1,32 @@
 {
   "boot_tag": "e3ae58301d364f389c3d7f4a8f287d8a",
   "boot": {
-    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/v561-guarded-khy1a5y5/boot.img",
+    "path": "out/zorn/v561-guarded-khy1a5y5/boot.img",
     "bytes": 12226560,
     "sha256": "4c73f46ebf5b64b29fe87fff32d638dd979258eebafd14834ff0a69fed4f63e5"
   },
   "ordinary_candidate": {
-    "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/docs/evidence/k80-gpu-v561-fence-to-copy-offline-2026-11-22.json",
+    "path": "UniXNU-zorn/docs/evidence/k80-gpu-v561-fence-to-copy-offline-2026-11-22.json",
     "bytes": 49865,
     "sha256": "728695c47f4d055329dddfb060f37483b09977fe79ace6f39835873e03ddcbc0"
   },
   "watchdog_candidate": {
-    "path": "/Volumes/macData/projects/ios-zorn/uefi-zorn/docs/evidence/k80-pre-dxe-watchdog-offline-2026-11-22.json",
+    "path": "uefi-zorn/docs/evidence/k80-pre-dxe-watchdog-offline-2026-11-22.json",
     "bytes": 2117,
     "sha256": "ba317ca336fe5b0bf4d679de4c3015218cbe24eecfb723e87ddbc1784e979e66"
   },
   "FD": {
-    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/mailbox-fd556-gb0j2ehp/control-3wdzxcye/FV/FVMAIN_COMPACT.Fv",
+    "path": "out/zorn/mailbox-fd556-gb0j2ehp/control-3wdzxcye/FV/FVMAIN_COMPACT.Fv",
     "bytes": 3145728,
     "sha256": "1bf94507996700b508474956f5d7f96fa7df764201951b0ce8e5ce8b592a11ab"
   },
   "BootShim": {
-    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/pre-dxe-watchdog-r2dc2xb5/guarded/shim-scratch/shim.bin",
+    "path": "out/zorn/pre-dxe-watchdog-r2dc2xb5/guarded/shim-scratch/shim.bin",
     "bytes": 4096,
     "sha256": "8680fa495665f32e8902aabdcf0f01ff50e11666830f756455170976b834da14"
   },
   "FAT": {
-    "path": "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v561-fence-to-copy-e3ae58301d364f389c3d7f4a8f287d8a/release/ios-26.6.2-23G90/zorn_ios26/payload/payload.img",
+    "path": "out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v561-fence-to-copy-e3ae58301d364f389c3d7f4a8f287d8a/release/ios-26.6.2-23G90/zorn_ios26/payload/payload.img",
     "bytes": 201326592,
     "sha256": "d51daaabd6a863357753bf58b5dcf493a5934078a58577d1b0c3198a9c88f2b9"
   },
@@ -41,14 +41,14 @@
   "pack_command": [
     "python3",
     "-B",
-    "/Volumes/macData/projects/ios-zorn/uefi-zorn/scripts/package-zorn-boot.py",
+    "uefi-zorn/scripts/package-zorn-boot.py",
     "--pre-dxe-watchdog",
     "--ramdisk",
-    "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v561-fence-to-copy-e3ae58301d364f389c3d7f4a8f287d8a/release/ios-26.6.2-23G90/zorn_ios26/payload/payload.img",
+    "out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v561-fence-to-copy-e3ae58301d364f389c3d7f4a8f287d8a/release/ios-26.6.2-23G90/zorn_ios26/payload/payload.img",
     "--fd",
-    "/Volumes/macData/projects/ios-zorn/out/zorn/mailbox-fd556-gb0j2ehp/control-3wdzxcye/FV/FVMAIN_COMPACT.Fv",
+    "out/zorn/mailbox-fd556-gb0j2ehp/control-3wdzxcye/FV/FVMAIN_COMPACT.Fv",
     "-o",
-    "/Volumes/macData/projects/ios-zorn/out/zorn/v561-guarded-khy1a5y5/boot.img"
+    "out/zorn/v561-guarded-khy1a5y5/boot.img"
   ],
   "device_ready": false,
   "device_boots": 0

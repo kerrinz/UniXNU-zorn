@@ -168,7 +168,7 @@ def main():
                         link_objects={str(objects_by_input.get(p, p)): sha(objects_by_input[p]) if p in objects_by_input else digest
                                       for p, digest in ledger.items()}))
     release.pack(project, work, project / 'uefi-zorn')
-    sys.path.insert(0, str(project / 'UniXNU-upstream-630b85a307f1/scripts'))
+    sys.path.insert(0, str(project / 'UniXNU/scripts'))
     from unixnu import pipeline
     context = SimpleNamespace(work=work, name='zorn', config_name='zorn_ios26_defconfig', board={})
     files = pipeline.outputs(context)

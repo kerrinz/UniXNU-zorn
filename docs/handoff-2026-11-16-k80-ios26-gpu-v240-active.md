@@ -2,11 +2,11 @@
 
 完整目标active。手机已由固定工具确认回TWRP，保护回读通过；239和240 claim已消耗，不重试。继承[v239交接](handoff-2026-11-16-k80-ios26-gpu-v239-active.md)的源、基线、存储约束及禁止反汇编/逆向要求。禁止PC/寄存器/回溯解释、符号化、原生非文本数据解码。
 
-B240：`/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v240-client-source-a307416d23c446e7b2cbcaf38fe152bc`
+B240：`out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v240-client-source-a307416d23c446e7b2cbcaf38fe152bc`
 
-S240：`/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v240-client-source-a307416d23c446e7b2cbcaf38fe152bc`
+S240：`out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v240-client-source-a307416d23c446e7b2cbcaf38fe152bc`
 
-T240：`/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v240-metal-trial-a307416d23c446e7b2cbcaf38fe152bc/root-trial`
+T240：`out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v240-metal-trial-a307416d23c446e7b2cbcaf38fe152bc/root-trial`
 
 kernel SHA：baaf4a14e70423d18058ba4c2be62b8461e3f8d680954e529bc0867de03b5fc3
 
@@ -36,7 +36,7 @@ SOURCE240 events=1048575，所有0..19源码标记出现：registerService返回
 
 ## v241 已完成的离线工作（未启动）
 
-B241：`/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v241-terminal-session-8eae8662b4894169b58c2c2d773cd498`；S241：`/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v241-terminal-session-8eae8662b4894169b58c2c2d773cd498`。精确kernel SHA为`f86ec1c0b0518371f8c565f364d70b552735e50a806256c8cb54041640a9b013`，1398输入/24重编/0undefined，57实际头依赖通过。`houji_recovery26.c`新增终止时一次真实zorn26_application_snapshot，常驻静态POD，原CAS try-lock无等待/重试；锁忙只输出snapshot=0。成功时只打印既有进程计数身份、session/method/return/close/prepare/nativeReturn标量；不打印key或其他指针，不做额外对象遍历。原客户端及240事件源未改，数据根/存储无变化。
+B241：`out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v241-terminal-session-8eae8662b4894169b58c2c2d773cd498`；S241：`out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v241-terminal-session-8eae8662b4894169b58c2c2d773cd498`。精确kernel SHA为`f86ec1c0b0518371f8c565f364d70b552735e50a806256c8cb54041640a9b013`，1398输入/24重编/0undefined，57实际头依赖通过。`houji_recovery26.c`新增终止时一次真实zorn26_application_snapshot，常驻静态POD，原CAS try-lock无等待/重试；锁忙只输出snapshot=0。成功时只打印既有进程计数身份、session/method/return/close/prepare/nativeReturn标量；不打印key或其他指针，不做额外对象遍历。原客户端及240事件源未改，数据根/存储无变化。
 
 B241/terminal-session-host用实际观察器和snapshot源码、实际新增导出函数，检验锁忙不输出旧字段、并发更新、真实关闭字段及不输出synthetic key；ASanUBSan/TSan通过。native writer为明确主机边界替身。去掉新增函数/include/调用及原guard新增花括号后，Recovery源逐字节还原240。源码和现有POD头均有精确SHA。新helper在既有single-winner终止分支之后调用；没有新增panic栈大POD或分配。
 

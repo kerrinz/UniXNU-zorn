@@ -24,7 +24,7 @@ IOClient维持同一次Close线程、原task／client身份及serial锁，三段
 - ADT：`98f04ff54b9573ddaa2c4716da0e954fae8192d15b1f105426eba7f216805936`；FD：`1bf94507996700b508474956f5d7f96fa7df764201951b0ce8e5ce8b592a11ab`。
 - 启动ID：`d302c7f376ae4abc98d2a55184a2e41e`，禁用探针身份`f80eb1403d7e4f958b5eddacb49d98d0`保持。
 
-[补丁与精确来源](../patches/gpu/ios26-bounded-close259/source-manifest.json)、[当前离线证据](evidence/k80-gpu-v259-bounded-close-offline-2026-11-16.json)。源码：/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v259-bounded-close-d302c7f376ae4abc98d2a55184a2e41e；构建：/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v259-bounded-close-d302c7f376ae4abc98d2a55184a2e41e。启动包只替换kernel成员，保留root／ADT／FD／menu／backboardd政策，没有新根／增量／安装／手机操作。
+[补丁与精确来源](../patches/gpu/ios26-bounded-close259/source-manifest.json)、[当前离线证据](evidence/k80-gpu-v259-bounded-close-offline-2026-11-16.json)。源码：out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v259-bounded-close-d302c7f376ae4abc98d2a55184a2e41e；构建：out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v259-bounded-close-d302c7f376ae4abc98d2a55184a2e41e。启动包只替换kernel成员，保留root／ADT／FD／menu／backboardd政策，没有新根／增量／安装／手机操作。
 
 ## 后续退休链源码检查
 

@@ -210,7 +210,7 @@ save(kernel_receipt,{'kernel_sha256':sha(kernel),'compile_level':'incremental','
     'inputs_sha256':sha(home/'inputs.json'),'link_objects':{str(fresh.get(p,p)):sha(fresh[p]) if p in fresh else h for p,h in ledger.items()},
     'device_ready':False})
 release.pack(project,root,project/'uefi-zorn')
-sys.path.insert(0,str(project/'UniXNU-upstream-630b85a307f1/scripts'))
+sys.path.insert(0,str(project/'UniXNU/scripts'))
 from unixnu import pipeline
 context=SimpleNamespace(work=root,name='zorn',config_name='zorn_ios26_defconfig',board={})
 files=pipeline.outputs(context)

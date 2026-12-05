@@ -108,7 +108,7 @@ python3 UniXNU-zorn/scripts/stage-zorn-build-workspace.py \
 
 ```sh
 zorn_warning_flags='-Wno-reserved-identifier -Wno-pre-c11-compat -Wno-missing-designated-field-initializers -Wno-suggest-override -Wno-unnecessary-virtual-specifier -Wno-suggest-destructor-override -Wno-ms-bitfield-padding'
-export XNU_EXTRA_CFLAGS="$zorn_warning_flags -fmacro-prefix-map=$PWD=/Volumes/macData/projects/ios-zorn"
+export XNU_EXTRA_CFLAGS="$zorn_warning_flags -fmacro-prefix-map=$PWD=<workspace>"
 ```
 
 右侧绝对前缀来自旧基线实际编译记录，仅为复现其内核布局，不要求真实源码放在该路径，也不是通用发布约定。必须从空对象目录编译，核对实际编译记录、对象段及最终符号地址，不能仅改环境后复用旧对象或直接套用既有 ready 身份。找出布局依赖后仍须改为公开、独立的 canonical prefix 并重新验收。

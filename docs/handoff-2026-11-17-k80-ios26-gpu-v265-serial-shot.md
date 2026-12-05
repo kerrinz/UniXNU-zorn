@@ -22,7 +22,7 @@ v265已完成一次无人值守实机：31普通帧＋7图片片／77313字节�
 - FD：`1bf94507996700b508474956f5d7f96fa7df764201951b0ce8e5ce8b592a11ab`；ADT：`98f04ff54b9573ddaa2c4716da0e954fae8192d15b1f105426eba7f216805936`。
 - bootID：`dc48e662130d4dc28186229f33c6aa7e`；禁用探针ID不变f80eb1403d7e4f958b5eddacb49d98d0。
 
-[精确六补丁／来源](../patches/gpu/ios26-serial-shot265/source-manifest.json)、[当前离线证据](evidence/k80-gpu-v265-serial-shot-offline-2026-11-17.json)、[最近实机](evidence/k80-gpu-v264-pool-capacity-observed-2026-11-17.json)。源码：/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v265-serial-shot-dc48e662130d4dc28186229f33c6aa7e；构建：/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v265-serial-shot-dc48e662130d4dc28186229f33c6aa7e。
+[精确六补丁／来源](../patches/gpu/ios26-serial-shot265/source-manifest.json)、[当前离线证据](evidence/k80-gpu-v265-serial-shot-offline-2026-11-17.json)、[最近实机](evidence/k80-gpu-v264-pool-capacity-observed-2026-11-17.json)。源码：out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v265-serial-shot-dc48e662130d4dc28186229f33c6aa7e；构建：out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v265-serial-shot-dc48e662130d4dc28186229f33c6aa7e。
 
 32实际对象／1398输入完整链接0undefined，120有效头与CPU16KiB核对，实际编译器五记录／panic消费者匹配并拒绝旧覆盖层。新增头与公共源相同，六补丁零fuzz重放。实际capture hook／getter／CDC wrapper在CPU夹具中通过flag0、frame63、未copy、extent不足拒绝与frame64采样、七片、确认点顺序及3→9秒切换；共同头的发布竞争和边界通过ASan／UBSan与TSan。解码验证31普通＋7图片、外来boot、CRC、缺片／乱序、预算、部分片和不覆盖已有文件；图片夹具不是265实机。原普通worker／producer、idle谓词与原present流程在移除明确新增CPU采样后逐字投影相同。当前early／close reset／终端／gate及此前实际VM／Board／HFI／Ring生命周期按正文／头相同证明保留，未移用旧硬件结论。
 

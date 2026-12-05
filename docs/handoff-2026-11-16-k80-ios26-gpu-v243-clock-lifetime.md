@@ -30,11 +30,11 @@ zorn_direct_vm_now_us=[]()->uint64_t {
 
 ## 精确路径与输入
 
-工作根：`/Volumes/macData/projects/ios-zorn`。
+工作根：`<workspace>`。
 
-B243：`/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v243-release-stage-38367112517a40e2acc6353195823ac1`
+B243：`out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v243-release-stage-38367112517a40e2acc6353195823ac1`
 
-S243：`/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v243-release-stage-38367112517a40e2acc6353195823ac1`
+S243：`out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v243-release-stage-38367112517a40e2acc6353195823ac1`
 
 下文 B243 相对文件均在上述构建目录。核心证据：
 
@@ -43,9 +43,9 @@ S243：`/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/s
 - `full-link/exact-inputs.json`、`full-link/link-result.json`、`full-build-review.json`：精确内核输入、链接、头依赖。
 - `handoff-prepare243-checks.py`、`handoff-repro243-clock.py`：从 /tmp 持久保存的辅助脚本，只作为复用参考；不要盲跑非幂等脚本。
 
-DirectClient 源：`/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/source/board/zorn/firmware/gpu-direct-fence-width-candidate/direct-runtime/ZornGen7DirectClient26.cpp`；所选对象 SHA `00e42681403fc929649be857e83c4d547c25354a07f732064b584116b6809c65`；配方位于同一 build OS 目录的 `k80-direct-fence-width26/ZornGen7DirectClient26.cpo-command.json`。
+DirectClient 源：`out/zorn/ios26-feasibility-20261107/source/board/zorn/firmware/gpu-direct-fence-width-candidate/direct-runtime/ZornGen7DirectClient26.cpp`；所选对象 SHA `00e42681403fc929649be857e83c4d547c25354a07f732064b584116b6809c65`；配方位于同一 build OS 目录的 `k80-direct-fence-width26/ZornGen7DirectClient26.cpo-command.json`。
 
-DirectVM 源：`/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v185-kernel-client-info-f9db3c322f1348d5b8175f07ed5fc9a9/direct-runtime/ZornGen7DirectVm26.cpp`；对象 SHA `131e66a87511882d959c92bd01822a1aac2bafbf1baa96f89cc207f5d5618011`；对应 v185/native-compile 配方。DirectSubmit 也使用 `zorn_direct_vm_now_us`，必须纳入影响检查。
+DirectVM 源：`out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v185-kernel-client-info-f9db3c322f1348d5b8175f07ed5fc9a9/direct-runtime/ZornGen7DirectVm26.cpp`；对象 SHA `131e66a87511882d959c92bd01822a1aac2bafbf1baa96f89cc207f5d5618011`；对应 v185/native-compile 配方。DirectSubmit 也使用 `zorn_direct_vm_now_us`，必须纳入影响检查。
 
 ## 手机最后一次已验证状态
 

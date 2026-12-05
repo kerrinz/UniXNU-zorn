@@ -9,7 +9,7 @@
 - kernel：`2afbaca451c13a15e6704db0838083b911f67e3f37614d89dbf73980a5ffc345`。
 - boot：`5ac95441fb9f76ce759b1838084bde504313bfde6d05365bbd2655be4ff9f1d6`；bootID `df2c09e8c23f42cba9b0a3e6e2e78ae9`。
 - root：`859c7ebae6355ef7e089896680b0b8ffd9a03af8a1f078918feec740b7a06b02`，复用已安装252只读镜像；FD／ADT／启动器／1022字节参数保持。
-- [五补丁及来源](../patches/gpu/ios26-known-readback266/source-manifest.json)、[离线证据](evidence/k80-gpu-v266-known-readback-offline-2026-11-17.json)。源码：/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v266-known-readback-df2c09e8c23f42cba9b0a3e6e2e78ae9；构建：/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v266-known-readback-df2c09e8c23f42cba9b0a3e6e2e78ae9。
+- [五补丁及来源](../patches/gpu/ios26-known-readback266/source-manifest.json)、[离线证据](evidence/k80-gpu-v266-known-readback-offline-2026-11-17.json)。源码：out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v266-known-readback-df2c09e8c23f42cba9b0a3e6e2e78ae9；构建：out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v266-known-readback-df2c09e8c23f42cba9b0a3e6e2e78ae9。
 
 32实际对象／1398输入／0undefined，CPU16KiB与126项实际选中关键头依赖核对；包含Shot265、KnownTask266和实际known-image helper头。v265原120项只代表其明确选中的关键头，不代表全体头文件；[补充依赖审计](evidence/k80-gpu-v265-supplemental-header-closure-2026-11-17.json)保留原始记录并核对四项编译器依赖。五记录／panic消费者拒绝旧覆盖层；五补丁零fuzz重放。当前formatter／callback／decoder／early／close／terminal／gate／cadence检查通过，底层复用测试以实际正文与头相同为条件。最大字段帧3068字节、最差仍容纳30字节journal；kt投影实际增加221字节（初版离线风险文字222为估算，未重写该历史证据）。主机夹具中协议名、截图清理路径和截断点错误已修正并保留失败版本；失败期间没有设备操作。
 

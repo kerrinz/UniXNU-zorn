@@ -42,12 +42,12 @@
       }
     },
     "source_pins": {
-      "/Volumes/macData/projects/ios-zorn/out/zorn/gpu-gen7-map-retention/kgsl_gmu_core.c": "af4a5b04f2aef2536434f4cb07d2c928a40fd528786bafc365a7a7299958eb34",
-      "/Volumes/macData/projects/ios-zorn/out/zorn/gpu-gen7-map-retention/kgsl_mmu.h": "e823b0e9dbcda345c83e5ee0a34011f7c03d0697683a906bd8d89865abb99604",
-      "/Volumes/macData/projects/ios-zorn/out/zorn/gpu-gen7-map-retention/kgsl_mmu.c": "a0ef9422cc24d350f91a182ff8fba3c990ab6e8d1b24836284b755990cdb1ce9",
-      "/Volumes/macData/projects/ios-zorn/UniXNU/drivers/NativeAdreno/NativeAdrenoVm.h": "da9bfcef9d5b7231d0143b853cf9de4535df0f749bb0023e2f052bb7823db6fa",
-      "/Volumes/macData/projects/ios-zorn/UniXNU/drivers/NativeAdreno/NativeAdrenoVm.cpp": "2b8af29039d900d171a2b07649898be7c967651440e5910678fd80ab98ec863b",
-      "/Volumes/macData/projects/ios-zorn/out/zorn/gpu-discovery-20261030/profile-reference/adreno_gen7_gmu.c": "776f894dc59a95b485ff7538755be274e8cd944bbfa29931e026f58c43cb0851"
+      "out/zorn/gpu-gen7-map-retention/kgsl_gmu_core.c": "af4a5b04f2aef2536434f4cb07d2c928a40fd528786bafc365a7a7299958eb34",
+      "out/zorn/gpu-gen7-map-retention/kgsl_mmu.h": "e823b0e9dbcda345c83e5ee0a34011f7c03d0697683a906bd8d89865abb99604",
+      "out/zorn/gpu-gen7-map-retention/kgsl_mmu.c": "a0ef9422cc24d350f91a182ff8fba3c990ab6e8d1b24836284b755990cdb1ce9",
+      "UniXNU/drivers/NativeAdreno/NativeAdrenoVm.h": "da9bfcef9d5b7231d0143b853cf9de4535df0f749bb0023e2f052bb7823db6fa",
+      "UniXNU/drivers/NativeAdreno/NativeAdrenoVm.cpp": "2b8af29039d900d171a2b07649898be7c967651440e5910678fd80ab98ec863b",
+      "out/zorn/gpu-discovery-20261030/profile-reference/adreno_gen7_gmu.c": "776f894dc59a95b485ff7538755be274e8cd944bbfa29931e026f58c43cb0851"
     },
     "findings": [
       "Exact gmu_core_map_memdesc body never writes memdesc->gmuaddr. It passes only domain/address/scatterlist/count/attrs to kgsl_mmu_map_sg; temporary SG construction failure returns its original error without attempting a map. The new source closes the prior descriptor-mutation unknown at this layer.",

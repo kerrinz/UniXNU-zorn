@@ -33,7 +33,7 @@ v256已完成一次固定入口的普通系统实机验证，**333.724595秒自�
 
 完整FAT成员读回、payload重组、源码构建的文件／section元数据consumer通过；相对255仅kernel成员改变，root／FD／ADT／menu／政策及系统内容不变。以上为创建时的离线检查；当时无新根、增量、安装或设备操作。随后使用同一精确内核／包完成下述独立scope实机，旧创建证明不回写为已部署，也不补造手机整根哈希或loader／PAC全面资格。
 
-源码：/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v256-operation-context-21ebf249d0b54cd0b38305c2ce63535a。构建：/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v256-operation-context-21ebf249d0b54cd0b38305c2ce63535a。[四份精确补丁与来源](../patches/gpu/ios26-operation-context256/source-manifest.json)零fuzz重放等于当前源；[当前离线证据](evidence/k80-gpu-v256-operation-context-offline-2026-11-16.json)保留晚到故障复现、当前输入和全部资格边界。
+源码：out/zorn/ios26-feasibility-20261107/source/os/ios26/gpu-v256-operation-context-21ebf249d0b54cd0b38305c2ce63535a。构建：out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/k80-gpu-v256-operation-context-21ebf249d0b54cd0b38305c2ce63535a。[四份精确补丁与来源](../patches/gpu/ios26-operation-context256/source-manifest.json)零fuzz重放等于当前源；[当前离线证据](evidence/k80-gpu-v256-operation-context-offline-2026-11-16.json)保留晚到故障复现、当前输入和全部资格边界。
 
 ## 固定入口与一次真实启动
 

@@ -61,25 +61,25 @@
     "commands": [
       [
         "/opt/homebrew/opt/python@3.13/bin/python3.13",
-        "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/scripts/build-zorn-debug.py",
+        "UniXNU-zorn/scripts/build-zorn-debug.py",
         "--help"
       ],
       [
         "/opt/homebrew/opt/python@3.13/bin/python3.13",
-        "/Volumes/macData/projects/ios-zorn/uefi-zorn/scripts/build-zorn-firmware.py",
+        "uefi-zorn/scripts/build-zorn-firmware.py",
         "--help"
       ],
       [
         "/opt/homebrew/opt/python@3.13/bin/python3.13",
-        "/Volumes/macData/projects/ios-zorn/UniXNU/scripts/porting-record.py",
+        "UniXNU/scripts/porting-record.py",
         "check",
         "--device",
-        "/Volumes/macData/projects/ios-zorn/UniXNU-zorn"
+        "UniXNU-zorn"
       ],
       [
         "git",
         "-C",
-        "/Volumes/macData/projects/ios-zorn/UniXNU-zorn",
+        "UniXNU-zorn",
         "diff",
         "--check",
         "--",
@@ -89,7 +89,7 @@
       [
         "git",
         "-C",
-        "/Volumes/macData/projects/ios-zorn/uefi-zorn",
+        "uefi-zorn",
         "diff",
         "--check"
       ]

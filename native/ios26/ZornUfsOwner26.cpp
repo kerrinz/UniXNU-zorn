@@ -15,17 +15,17 @@ extern "C" void zorn26_native_cp_observation(unsigned (&)[8]);
 extern uint32_t processor_avail_count;
 extern "C" kern_return_t processor_info(processor_t, processor_flavor_t, host_t *,
     processor_info_t, mach_msg_type_number_t *);
-#include "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/source/os/ios26/cpu-posterboard-passive-cc9fbb3b86364db19e8f2ec90256040b/native/ZornSBOut26.h"
-#include "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/source/os/ios26/cpu-posterboard-passive-cc9fbb3b86364db19e8f2ec90256040b/native/ZornSBReason26.h"
-#include "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/source/os/ios26/cpu-posterboard-passive-cc9fbb3b86364db19e8f2ec90256040b/native/ZornOSFiles26.h"
-#include "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/source/os/ios26/cpu-posterboard-passive-cc9fbb3b86364db19e8f2ec90256040b/native/ZornOSAnalytics26.h"
-#include "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/source/os/ios26/cpu-posterboard-passive-cc9fbb3b86364db19e8f2ec90256040b/native/ZornOrdinaryLog26.h"
-#include "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/source/os/ios26/cpu-posterboard-passive-cc9fbb3b86364db19e8f2ec90256040b/native/ZornReporterFiles26.h"
-#include "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/source/os/ios26/cpu-posterboard-passive-cc9fbb3b86364db19e8f2ec90256040b/native/ZornCorpseNotify26.h"
-#include "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/source/os/ios26/cpu-posterboard-passive-cc9fbb3b86364db19e8f2ec90256040b/native/ZornCrashDelivery26.h"
-#include "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/source/os/ios26/cpu-posterboard-passive-cc9fbb3b86364db19e8f2ec90256040b/include/ZornCrashReport26.h"
-#include "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/source/os/ios26/cpu-posterboard-passive-cc9fbb3b86364db19e8f2ec90256040b/include/ZornCrashMessageFormat26.h"
-#include "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/source/os/ios26/cpu-posterboard-passive-cc9fbb3b86364db19e8f2ec90256040b/native/ZornSBLifecycle26.h"
+#include "ZornSBOut26.h"
+#include "ZornSBReason26.h"
+#include "ZornOSFiles26.h"
+#include "ZornOSAnalytics26.h"
+#include "ZornOrdinaryLog26.h"
+#include "ZornReporterFiles26.h"
+#include "ZornCorpseNotify26.h"
+#include "ZornCrashDelivery26.h"
+#include "ZornCrashReport26.h"
+#include "ZornCrashMessageFormat26.h"
+#include "ZornSBLifecycle26.h"
 // SPDX-License-Identifier: BSD-2-Clause-Patent
 #include "ZornUfsOwner26.h"
 #include "ZornPresenterStartup26.h"
@@ -251,7 +251,7 @@ extern "C" void zorn_ufs_root_init_record26(int actualMountedDevice)
 #include "ZornPresenterStartup26.h"
 #include <kern/thread.h>
 #include <kern/sched_prim.h>
-#include "/Volumes/macData/projects/ios-zorn/out/zorn/ios26-feasibility-20261107/source/os/ios26/cpu-posterboard-passive-cc9fbb3b86364db19e8f2ec90256040b/native/ZornThreadCensus26.h"
+#include "ZornThreadCensus26.h"
 extern "C" void zorn26_display_thread_census(ZornThreadCensus26 *);
 extern "C" uint32_t houji26_process_presence(const char *const *,unsigned);
 extern "C" uint32_t zorn26_backboard_surface_starts(void);

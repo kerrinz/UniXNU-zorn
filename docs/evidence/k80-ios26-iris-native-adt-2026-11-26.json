@@ -8,48 +8,48 @@
     "file": "native/ios26-video/IrisSupplyOwner26.inc",
     "before": "irisSupplyDevice26 required8-byte big-endian FDT reg cells although the native UniXNU producer emits16-byte little-endian address/size pairs. Earlier hand-entered host properties mirrored that wrong format. Correct native inputs were refused before allocation or IO.",
     "failure": {
-      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/native-adt-reg-before/run.log",
+      "path": "out/zorn/iris-hfi-20261126/native-adt-reg-before/run.log",
       "sha256": "078c3cca72a05387aefe7235ad3b0669f0594abc093e8b382115afc9e90d6e40"
     },
     "failure_inputs": {
-      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/native-adt-reg-before/inputs.json",
+      "path": "out/zorn/iris-hfi-20261126/native-adt-reg-before/inputs.json",
       "sha256": "89a8a3f657ea4d8705c40292b7deae4a1f019492c7b332e13910726a894c4abc"
     },
     "fix": "Decode exactly one native little-endian64-bit address/size pair; compare full64-bit values, preserving service-parent and exact resource checks. No permissive endian or width fallback."
   },
   "implementation": {
     "source": {
-      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/native/ios26-video/IrisSupplyOwner26.inc",
+      "path": "UniXNU-zorn/native/ios26-video/IrisSupplyOwner26.inc",
       "sha256": "3520a4c0f27e169b1ca1c74abf27c026f7d618c18b0fe55f2df9c029d20c3a21"
     },
     "test": {
-      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/native/ios26-video/Test/supply-owner.cpp",
+      "path": "UniXNU-zorn/native/ios26-video/Test/supply-owner.cpp",
       "sha256": "f2f29ab49f6ce5f99397725343d4b06976a6a0b3e74e186fa5778e92b10f799c"
     },
     "projection": {
-      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/scripts/iris_native_adt.py",
+      "path": "UniXNU-zorn/scripts/iris_native_adt.py",
       "sha256": "a24d63b2fc2b545cee2d4a95a0ce2eb1d7f2163ee2924dfd40f6e4d7503ba6d9"
     },
     "sources": {
-      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/native/ios26-video/ADT-SOURCES.json",
+      "path": "UniXNU-zorn/native/ios26-video/ADT-SOURCES.json",
       "sha256": "7040812d36614c81fe932ce921d7b95544e95d978fcfe9d7706142b1798e9cbc"
     },
     "build_entry": {
-      "path": "/Volumes/macData/projects/ios-zorn/UniXNU-zorn/scripts/check-iris-hfi-queue.py",
+      "path": "UniXNU-zorn/scripts/check-iris-hfi-queue.py",
       "sha256": "8fa9eb62e39320c4732199572c230f479005dfd7694f0388a5dc3d9c4b6d482a"
     }
   },
   "adt": {
     "receipt": {
-      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/native-adt-link-r1/native-adt/result.json",
+      "path": "out/zorn/iris-hfi-20261126/native-adt-link-r1/native-adt/result.json",
       "sha256": "0cee4f125cc2d54cf4ee5a89eee21fec5d59c6a83eb4875c3d9e253d15974b65"
     },
     "artifact": {
-      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/native-adt-link-r1/native-adt/kernel.video.adt",
+      "path": "out/zorn/iris-hfi-20261126/native-adt-link-r1/native-adt/kernel.video.adt",
       "sha256": "97f21659fa703c9065af35a4a3d15f43e953f08fd5ac042023044ecd8b6f5f6f"
     },
     "test_fixture": {
-      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/native-adt-link-r1/native-adt/native-adt-fixture.h",
+      "path": "out/zorn/iris-hfi-20261126/native-adt-link-r1/native-adt/native-adt-fixture.h",
       "sha256": "0e172a8a3b60ce6c190b523e634a788c53dec82db3a3580a93b586cc7edabe25"
     },
     "changes": "Add only /videocc,/video-mvs0c-gdsc,/video-mvs0-gdsc under the native root. Reuse official hardware_properties for normal native property conversion, explicitly preserve K80 source supply/reset/GDSC fields. Map source handles to actual existing native providers and assign collision-free handles to new nodes.",
@@ -96,28 +96,28 @@
   },
   "validation": {
     "full_result": {
-      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/native-adt-link-r1/result.json",
+      "path": "out/zorn/iris-hfi-20261126/native-adt-link-r1/result.json",
       "sha256": "0acc6a92357b0eedb0a54a998919f326210bf7c4043df0b12bf2db55a4b4100e"
     },
     "kernel": {
-      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/native-adt-link-r1/kernel-link-only.macho",
+      "path": "out/zorn/iris-hfi-20261126/native-adt-link-r1/kernel-link-only.macho",
       "sha256": "f77c32540ef9e9a1e401cd825a4a7d24a1047ba933899acf58f9b4b42ca87be6"
     },
     "link_recipe": {
-      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/native-adt-link-r1/kernel-link-command.json",
+      "path": "out/zorn/iris-hfi-20261126/native-adt-link-r1/kernel-link-command.json",
       "sha256": "646dbbeb153aeb0121cca1a57278751bcac08ea49eb8ea6f8a9baad4e38c064a"
     },
     "undefined_symbols": 0,
     "owner_host": {
-      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/native-adt-link-r1/supplies-run.log",
+      "path": "out/zorn/iris-hfi-20261126/native-adt-link-r1/supplies-run.log",
       "sha256": "bb468164250843b30dce3d21a127526edc6d10a5266366f64a7df140d5dc841b"
     },
     "source_archive": {
-      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/native-adt-link-r1/source-inputs/receipt.json",
+      "path": "out/zorn/iris-hfi-20261126/native-adt-link-r1/source-inputs/receipt.json",
       "sha256": "57b2680909aea6d3b6bf61dd01295ed9f1c5f3e4a23393a2037ab214c95a71b5"
     },
     "link_warnings": {
-      "path": "/Volumes/macData/projects/ios-zorn/out/zorn/iris-hfi-20261126/native-adt-link-r1/kernel-link.log",
+      "path": "out/zorn/iris-hfi-20261126/native-adt-link-r1/kernel-link.log",
       "sha256": "74fb40e052dd7e4b349b43f1e0d9b0560244edfa4848d2a6812e0b2053b6442c"
     },
     "coverage": [
