@@ -2,9 +2,10 @@
 """Build an offline write-through candidate from the verified K80 RamBlock link."""
 import argparse
 import hashlib
-import re
 import json
+import os
 from pathlib import Path
+import re
 import runpy
 import shutil
 import subprocess
@@ -14,6 +15,8 @@ from uuid import UUID
 
 HERE = Path(__file__).resolve().parent
 BUILD = runpy.run_path(str(HERE / 'link-startup.py'))
+WORKSPACE = BUILD['REPO'].parent
+UPSTREAM = Path(os.environ.get('UNIXNU_UPSTREAM', WORKSPACE / 'UniXNU'))
 RELEASE = runpy.run_path(str(BUILD['REPO'] / 'scripts/build-ios26-release.py'))
 RO = HERE.with_name('ios26-retained-data-ro')
 TRIAL = runpy.run_path(str(HERE / 'relink-trial.py'))
@@ -557,7 +560,15 @@ def main():
                         help='enable K80 physical Power/Vol+/Vol- buttons driver via SPMI PMIC arbiter + IOHIDEventService')
     parser.add_argument('--zorn-wifi', action='store_true',
                         help='enable K80 SM8650 WCN7850 (Kiwi) PCIe0 Wi-Fi bring-up')
+    parser.add_argument('--zorn-upstream-turnip', action='store_true',
+                        help='union-mount updated upstream libvulkan_freedreno.dylib over NativeAdrenoMetal.bundle')
+    parser.add_argument('--zorn-upstream-metal', action='store_true',
+                        help='union-mount full upstream NativeAdrenoMetal.bundle over NativeAdrenoMetal.bundle via ramfs')
+    parser.add_argument('--zorn-diag', action='store_true',
+                        help='enable periodic SYSDBG/GPUDBG/POOLDBG and DMESG streaming over WIFILOG')
     args = parser.parse_args()
+    if args.zorn_upstream_turnip and args.zorn_upstream_metal:
+        parser.error('--zorn-upstream-turnip and --zorn-upstream-metal are mutually exclusive')
     for name, value in vars(args).items():
         if isinstance(value, Path):
             setattr(args, name, value.resolve())
@@ -1180,12 +1191,13 @@ static unsigned zorn_gpu_serial_next265''')
         )
         shutil.copyfile(BUILD['REPO'] / 'native/ufs-read/SmmuTakeover.h', source / 'SmmuTakeover.h')
         for h in ('nw_abi.h', 'nw_control.h', 'nw_control_endpoint.h'):
-            shutil.copyfile(Path('/Volumes/macData/projects/ios-zorn/out/zorn/Ath12kWifi/include') / h, source / h)
+            shutil.copyfile(Path(os.environ.get('ATH12K_WIFI_DIR', BUILD['REPO'] / 'drivers/Ath12kWifi')) / 'include' / h, source / h)
         if not (source / 'BootResetCore.h').exists():
             shutil.copyfile(BUILD['REPO'] / 'native/input/BootResetCore.h', source / 'BootResetCore.h')
+        wifi_inc_prefix = '#define ZORN_WIFI_DIAG 1\n' if args.zorn_diag else ''
         owner_source = checked_replace(owner_source,
             'extern "C" void zorn26_boot_stage328(unsigned stage);',
-            f'#include "{source / "ZornWifi26.inc"}"\n'
+            f'{wifi_inc_prefix}#include "{source / "ZornWifi26.inc"}"\n'
             'extern "C" void zorn26_boot_stage328(unsigned stage);')
         hook = '    const auto root = owner->bindRoot(index, start, bytes);'
         owner_source = checked_replace(owner_source, hook,
@@ -1389,6 +1401,14 @@ extern "C" bool zorn26_wait_persistent_start_gpu(unsigned timeoutMs)
         names['hfs_journal.o'] = source / 'hfs_journal.c'
         names['OSKext.cpo'] = source / 'OSKext.cpp'
         names['NativeAdrenoMemory.cpo'] = source / 'NativeAdrenoMemory.cpp'
+    if args.zorn_upstream_metal:
+        names['bind_vfsops.o'] = source / 'bind_vfsops.c'
+        names['bind_vnops.o'] = source / 'bind_vnops.c'
+        names['kpi_vfs.o'] = source / 'kpi_vfs.c'
+        names['vm_map_store.o'] = source / 'vm_map_store.c'
+        names['1095-MiniIOSurface.cpo'] = source / 'MiniIOSurface.cpp'
+        if args.signed_native_root or args.startup_dim10:
+            names['1398-ZornUiSceneService269.o'] = source / 'ZornUiSceneService269.cpp'
     if args.root_overlay:
         names['1231-ZornHfsRoot26.cpo'] = source / 'ZornHfsRoot26.cpp'
     if args.signed_native_root:
@@ -1438,11 +1458,12 @@ extern "C" bool zorn26_wait_persistent_start_gpu(unsigned timeoutMs)
     for obj in all_objects:
         if obj.name not in names:
             continue
-        if (obj.name not in ('kern_event.o', 'hfs_journal.o', 'OSKext.cpo', 'NativeAdrenoMemory.cpo', '0703-kern_exec.o', '0704-kern_exit.o', '0682-0682-bsd_init.o', '0468-vfs_syscalls.o', '1306-ZornRootPlatform26.cpo',
+        if (obj.name not in ('kern_event.o', 'hfs_journal.o', 'OSKext.cpo', 'NativeAdrenoMemory.cpo', 'bind_vfsops.o', 'bind_vnops.o', 'kpi_vfs.o', 'vm_map_store.o',
+                             '1095-MiniIOSurface.cpo', '1398-ZornUiSceneService269.o', '0703-kern_exec.o', '0704-kern_exit.o', '0682-0682-bsd_init.o', '0468-vfs_syscalls.o', '1306-ZornRootPlatform26.cpo',
                              '1137-1137-IOKitBSDInit-K80.cpo', '1302-ZornPlatformTrial26.o', '0748-sys_generic.o')
                 and obj.name not in sdk_recipe_pins and BUILD['file_pin'](obj) != ledger[str(obj)]):
             raise ValueError(f'Reviewed object changed: {obj}')
-        if obj.name in sdk_recipe_pins or obj.name in ('kern_event.o', 'hfs_journal.o', 'OSKext.cpo', 'NativeAdrenoMemory.cpo'):
+        if obj.name in sdk_recipe_pins or obj.name in ('kern_event.o', 'hfs_journal.o', 'OSKext.cpo', 'NativeAdrenoMemory.cpo', 'bind_vfsops.o', 'bind_vnops.o', 'kpi_vfs.o', 'vm_map_store.o'):
             recipe_file = obj.with_name(obj.name + '.json')
             recipe, _ = json.JSONDecoder().raw_decode(recipe_file.read_text().lstrip())
             recipe['cwd'] = recipe['directory']
@@ -1601,9 +1622,15 @@ extern "C" bool zorn26_wait_persistent_start_gpu(unsigned timeoutMs)
             pool_hdr = checked_replace(
                 (original.parent / 'NativeAdrenoPool.h').read_text(),
                 '    static constexpr unsigned Capacity=512;',
-                '    static constexpr unsigned Capacity=4096;',
+                '    static constexpr unsigned Capacity=8192;',
             )
             (source / 'NativeAdrenoPool.h').write_text(pool_hdr)
+            mem_hdr = checked_replace(
+                (original.parent / 'NativeAdrenoMemory.h').read_text(),
+                '    static constexpr size_t MaximumPoolBytes=512u*1024u*1024u;',
+                '    static constexpr size_t MaximumPoolBytes=1024u*1024u*1024u;',
+            )
+            (source / 'NativeAdrenoMemory.h').write_text(mem_hdr)
             am_body = original.read_text()
             am_body = checked_replace(
                 am_body,
@@ -1684,6 +1711,14 @@ extern "C" IOReturn zorn_adreno_init_pool(size_t bytes)
 {
     if (NativeAdrenoMemory::poolBytes()) return kIOReturnSuccess;
     IOReturn st = NativeAdrenoMemory::reservePool(36, bytes);
+    if (st != kIOReturnSuccess && bytes > 768u * 1024u * 1024u) {
+        bytes = 768u * 1024u * 1024u;
+        st = NativeAdrenoMemory::reservePool(36, bytes);
+    }
+    if (st != kIOReturnSuccess && bytes > 512u * 1024u * 1024u) {
+        bytes = 512u * 1024u * 1024u;
+        st = NativeAdrenoMemory::reservePool(36, bytes);
+    }
     if (st != kIOReturnSuccess && bytes > 256u * 1024u * 1024u) {
         bytes = 256u * 1024u * 1024u;
         st = NativeAdrenoMemory::reservePool(36, bytes);
@@ -1702,6 +1737,518 @@ extern "C" IOReturn zorn_adreno_init_pool(size_t bytes)
 """
             new_source.write_text(am_body)
             cmd.extend(['-iquote', str(source), '-iquote', str(original.parent)])
+        if obj.name == 'bind_vfsops.o':
+            bv_body = checked_replace(
+                original.read_text(),
+                '#include <sys/mount_internal.h>',
+                '#include <sys/mount_internal.h>\n\n'
+                '#define BINDM_INHERIT_DEVVP 0x0000000000000004ULL\n'
+                'int zorn_bindfs_inherit_devvp = 0;\n'
+                'extern struct vfsops bindfs_vfsops;\n'
+                'vnode_t bindfs_boot_lower_devvp(mount_t mp);',
+            )
+            bv_body = checked_replace(
+                bv_body,
+                '\txmp->bindm_flags = BINDM_CASEINSENSITIVE; /* default to case insensitive */',
+                '\txmp->bindm_flags = BINDM_CASEINSENSITIVE; /* default to case insensitive */\n'
+                '\tif (zorn_bindfs_inherit_devvp) {\n'
+                '\t\txmp->bindm_flags |= BINDM_INHERIT_DEVVP;\n'
+                '\t}',
+            )
+            bv_body = checked_replace(
+                bv_body,
+                '\tMAC_PERFORM(mount_label_associate, cred, vnode_mount(lowerrootvp), vfs_mntlabel(mp));',
+                '\t{\n'
+                '\t\tmount_t label_mp = vnode_mount(lowerrootvp);\n'
+                '\t\tif ((xmp->bindm_flags & BINDM_INHERIT_DEVVP) && mp->mnt_vnodecovered != NULLVP) {\n'
+                '\t\t\tmount_t cov = vnode_mount(mp->mnt_vnodecovered);\n'
+                '\t\t\tint depth = 0;\n'
+                '\t\t\tlabel_mp = cov != NULL ? cov : label_mp;\n'
+                '\t\t\twhile (cov != NULL && depth++ < 4) {\n'
+                '\t\t\t\tif (cov->mnt_flag & MNT_ROOTFS) {\n'
+                '\t\t\t\t\tlabel_mp = cov;\n'
+                '\t\t\t\t\tbreak;\n'
+                '\t\t\t\t}\n'
+                '\t\t\t\tcov = cov->mnt_vnodecovered != NULLVP ? vnode_mount(cov->mnt_vnodecovered) : NULL;\n'
+                '\t\t\t}\n'
+                '\t\t}\n'
+                '\t\tMAC_PERFORM(mount_label_associate, cred, label_mp, vfs_mntlabel(mp));\n'
+                '\t}',
+            )
+            bv_body = checked_replace(
+                bv_body,
+                'struct vfsops bindfs_vfsops = {',
+                'vnode_t\n'
+                'bindfs_boot_lower_devvp(mount_t mp)\n'
+                '{\n'
+                '\tstruct bind_mount *xmp;\n'
+                '\tvnode_t vp;\n\n'
+                '\tif (mp == NULL || mp->mnt_op != &bindfs_vfsops) {\n'
+                '\t\treturn NULLVP;\n'
+                '\t}\n'
+                '\txmp = MOUNTTOBINDMOUNT(mp);\n'
+                '\tif (xmp == NULL || !(xmp->bindm_flags & BINDM_INHERIT_DEVVP)) {\n'
+                '\t\treturn NULLVP;\n'
+                '\t}\n'
+                '\tif (mp->mnt_vnodecovered != NULLVP) {\n'
+                '\t\tmount_t cov = vnode_mount(mp->mnt_vnodecovered);\n'
+                '\t\tint depth = 0;\n'
+                '\t\twhile (cov != NULL && depth++ < 4) {\n'
+                '\t\t\tif (cov->mnt_flag & MNT_ROOTFS) {\n'
+                '\t\t\t\tvp = cov->mnt_devvp;\n'
+                '\t\t\t\tif ((vp != NULLVP) && (vnode_get(vp) == 0)) {\n'
+                '\t\t\t\t\treturn vp;\n'
+                '\t\t\t\t}\n'
+                '\t\t\t\tbreak;\n'
+                '\t\t\t}\n'
+                '\t\t\tcov = cov->mnt_vnodecovered != NULLVP ? vnode_mount(cov->mnt_vnodecovered) : NULL;\n'
+                '\t\t}\n'
+                '\t}\n'
+                '\tif (xmp->bindm_lowerrootvp != NULLVP &&\n'
+                '\t    vnode_mount(xmp->bindm_lowerrootvp) != NULL) {\n'
+                '\t\tvp = vnode_mount(xmp->bindm_lowerrootvp)->mnt_devvp;\n'
+                '\t\tif ((vp != NULLVP) && (vnode_get(vp) == 0)) {\n'
+                '\t\t\treturn vp;\n'
+                '\t\t}\n'
+                '\t}\n'
+                '\treturn NULLVP;\n'
+                '}\n\n'
+                'struct vfsops bindfs_vfsops = {',
+            )
+            new_source.write_text(bv_body)
+            cmd.extend(['-iquote', str(original.parent)])
+        if obj.name == 'kpi_vfs.o':
+            kv_body = checked_replace(
+                original.read_text(),
+                'vnode_t\nvfs_devvp(mount_t mp)\n{\n\tvnode_t vp = mp->mnt_devvp;\n\n\tif ((vp != NULLVP) && (vnode_get(vp) == 0)) {\n\t\treturn vp;\n\t}\n\n\treturn NULLVP;\n}',
+                'extern vnode_t bindfs_boot_lower_devvp(mount_t mp);\n\n'
+                'vnode_t\nvfs_devvp(mount_t mp)\n{\n\tvnode_t vp = mp->mnt_devvp;\n\n\tif ((vp != NULLVP) && (vnode_get(vp) == 0)) {\n\t\treturn vp;\n\t}\n\n\treturn bindfs_boot_lower_devvp(mp);\n}',
+            )
+            new_source.write_text(kv_body)
+            cmd.extend(['-iquote', str(original.parent)])
+        if obj.name == 'bind_vnops.o':
+            bvn_body = checked_replace(
+                original.read_text(),
+                '\t\tkret = ubc_upl_map(upl, &ioaddr);\n'
+                '\t\tif (KERN_SUCCESS != kret) {\n'
+                '\t\t\tpanic("bindfs_pagein: ubc_upl_map() failed with (%d)", kret);\n'
+                '\t\t}',
+                '\t\tkret = ubc_upl_map(upl, &ioaddr);\n'
+                '\t\tif (KERN_SUCCESS != kret) {\n'
+                '\t\t\tprintf("bindfs_pagein: ubc_upl_map() failed with (%d) size=%zu off=%lld\\n",\n'
+                '\t\t\t    kret, (size_t)ap->a_size, (long long)ap->a_f_offset);\n'
+                '\t\t\terror = (kret == KERN_NO_SPACE) ? ENOMEM : EIO;\n'
+                '\t\t\tuio_free(auio);\n'
+                '\t\t\tgoto exit_no_unmap;\n'
+                '\t\t}',
+            )
+            new_source.write_text(bvn_body)
+            cmd.extend(['-iquote', str(original.parent)])
+        if obj.name == 'vm_map_store.o':
+            vms_body = checked_replace(
+                original.read_text(),
+                '\tif (chunk == NULL) {\n'
+                '\t\tchunk = vmgo_chunk_alloc_anywhere(map, slab, range, vmk_flags,\n'
+                '\t\t    granule, mask);\n'
+                '\t}\n'
+                '\tif (__improbable(chunk == NULL)) {\n'
+                '\t\treturn KERN_NO_SPACE;\n'
+                '\t}',
+                '\tif (chunk == NULL) {\n'
+                '\t\tchunk = vmgo_chunk_alloc_anywhere(map, slab, range, vmk_flags,\n'
+                '\t\t    granule, mask);\n'
+                '\t}\n'
+                '\tif (__improbable(chunk == NULL)) {\n'
+                '\t\treturn (map->pmap == kernel_pmap) ? KERN_NOT_SUPPORTED : KERN_NO_SPACE;\n'
+                '\t}',
+            )
+            vms_body = checked_replace(
+                vms_body,
+                '#if VMGO_SMALL_CONFIG\n'
+                '\t\t/*\n'
+                '\t\t * On smaller kernel address spaces, data mappings larger than\n'
+                '\t\t * VMGO_MAX_KDATA_SIZE can lead to VA exhaustion, so we must relax\n'
+                '\t\t * guard-objects.\n'
+                '\t\t */\n'
+                '\t\tif (size > VMGO_MAX_KDATA_SIZE &&\n'
+                '\t\t    (vmk_flags.vmkf_range_id == KMEM_RANGE_ID_DATA_SHARED ||\n'
+                '\t\t    vmk_flags.vmkf_range_id == KMEM_RANGE_ID_DATA_PRIVATE)) {\n'
+                '\t\t\treturn true;\n'
+                '\t\t}\n'
+                '#endif /* VMGO_SMALL_CONFIG */',
+                '\t\t/*\n'
+                '\t\t * K80 MiniIOSurface maps 2-16 MiB surfaces in KMEM_RANGE_ID_DATA_SHARED;\n'
+                '\t\t * bypass multi-slot guard-object chunks above 256 KiB to prevent VA exhaustion.\n'
+                '\t\t */\n'
+                '\t\tif (size > KiB(256) &&\n'
+                '\t\t    (vmk_flags.vmkf_range_id == KMEM_RANGE_ID_DATA_SHARED ||\n'
+                '\t\t    vmk_flags.vmkf_range_id == KMEM_RANGE_ID_DATA_PRIVATE)) {\n'
+                '\t\t\treturn true;\n'
+                '\t\t}',
+            )
+            new_source.write_text(vms_body)
+            cmd.extend(['-iquote', str(original.parent)])
+        if obj.name == '1398-ZornUiSceneService269.o':
+            cad_body = checked_replace(
+                original.read_text(),
+                '#include <libkern/c++/OSData.h>',
+                '#include <libkern/c++/OSData.h>\nextern "C" uint64_t zorn26_platform_trial_remaining_us(void);',
+            )
+            cad_body = checked_replace(
+                cad_body,
+                '        const uint64_t activeDeadlineUs = clientMayOwn ?\n'
+                '            Sync401::BootLimitUs - 8000000 : deadlineNs / 1000;',
+                '        uint64_t activeDeadlineUs = clientMayOwn ?\n'
+                '            Sync401::BootLimitUs - 8000000 : deadlineNs / 1000;\n'
+                '        if (clientMayOwn) {\n'
+                '            const uint64_t remUs = zorn26_platform_trial_remaining_us();\n'
+                '            if (remUs > 6000000) {\n'
+                '                const uint64_t trialDeadlineUs = port.nowUs() + remUs;\n'
+                '                if (trialDeadlineUs > activeDeadlineUs)\n'
+                '                    activeDeadlineUs = trialDeadlineUs;\n'
+                '            }\n'
+                '        }',
+            )
+            new_source.write_text(cad_body)
+            cmd.extend(['-iquote', str(original.parent)])
+        if obj.name == '1095-MiniIOSurface.cpo':
+            v560_src = obj.parent.parent / 'source' / 'MiniIOSurface.cpp'
+            mi_src = v560_src if v560_src.is_file() else original
+            mi_body = mi_src.read_text()
+            mi_body = checked_replace(
+                mi_body,
+                'static void\n'
+                'describeComponents(struct minisurf_plane * plane, uint32_t format)\n'
+                '{\n'
+                '\t/* in memory order; names: 1 alpha, 2 red, 3 green, 4 blue */\n'
+                '\tstatic const uint8_t bgra[4] = { 4, 3, 2, 1 };\n'
+                '\tstatic const uint8_t rgba[4] = { 2, 3, 4, 1 };\n'
+                '\tconst uint8_t * names;\n'
+                '\n'
+                '\tif (format == FOURCC(\'B\', \'G\', \'R\', \'A\')) {\n'
+                '\t\tnames = bgra;\n'
+                '\t} else if (format == FOURCC(\'R\', \'G\', \'B\', \'A\')) {\n'
+                '\t\tnames = rgba;\n'
+                '\t} else {\n'
+                '\t\treturn;\n'
+                '\t}\n'
+                '\tplane->componentCount = 4;\n'
+                '\tfor (unsigned i = 0; i < 4; i++) {\n'
+                '\t\tplane->componentBitDepth[i] = 8;\n'
+                '\t\tplane->componentBitOffset[i] = (uint8_t) (8 * i);\n'
+                '\t\tplane->componentName[i] = names[i];\n'
+                '\t\tplane->componentType[i] = 1;            /* unsigned integer */\n'
+                '\t\tplane->componentRange[i] = 1;           /* full range */\n'
+                '\t}\n'
+                '}',
+                'static void\n'
+                'parsePlaneComponents(OSDictionary * pd, struct minisurf_plane * p)\n'
+                '{\n'
+                '\tif (pd == NULL) {\n'
+                '\t\treturn;\n'
+                '\t}\n'
+                '\tconst char * keys[5] = {\n'
+                '\t\t"IOSurfacePlaneComponentBitDepths",\n'
+                '\t\t"IOSurfacePlaneComponentBitOffsets",\n'
+                '\t\t"IOSurfacePlaneComponentNames",\n'
+                '\t\t"IOSurfacePlaneComponentTypes",\n'
+                '\t\t"IOSurfacePlaneComponentRanges",\n'
+                '\t};\n'
+                '\tuint8_t * targets[5] = {\n'
+                '\t\tp->componentBitDepth,\n'
+                '\t\tp->componentBitOffset,\n'
+                '\t\tp->componentName,\n'
+                '\t\tp->componentType,\n'
+                '\t\tp->componentRange,\n'
+                '\t};\n'
+                '\tuint32_t maxCount = 0;\n'
+                '\tfor (unsigned k = 0; k < 5; k++) {\n'
+                '\t\tOSArray * arr = OSDynamicCast(OSArray, pd->getObject(keys[k]));\n'
+                '\t\tif (arr == NULL) {\n'
+                '\t\t\tcontinue;\n'
+                '\t\t}\n'
+                '\t\tuint32_t count = arr->getCount();\n'
+                '\t\tif (count > 4) {\n'
+                '\t\t\tcount = 4;\n'
+                '\t\t}\n'
+                '\t\tif (count > maxCount) {\n'
+                '\t\t\tmaxCount = count;\n'
+                '\t\t}\n'
+                '\t\tfor (uint32_t j = 0; j < count; j++) {\n'
+                '\t\t\tOSNumber * num = OSDynamicCast(OSNumber, arr->getObject(j));\n'
+                '\t\t\tif (num != NULL) {\n'
+                '\t\t\t\ttargets[k][j] = (uint8_t) num->unsigned8BitValue();\n'
+                '\t\t\t}\n'
+                '\t\t}\n'
+                '\t}\n'
+                '\tif (maxCount != 0) {\n'
+                '\t\tp->componentCount = (uint8_t) maxCount;\n'
+                '\t}\n'
+                '}\n'
+                '\n'
+                'static void\n'
+                'describeComponentsPlane(struct minisurf_plane * plane, uint32_t format, uint32_t planeIdx)\n'
+                '{\n'
+                '\t/* in memory order; names: 1 alpha, 2 red, 3 green, 4 blue */\n'
+                '\tstatic const uint8_t bgra[4] = { 4, 3, 2, 1 };\n'
+                '\tstatic const uint8_t rgba[4] = { 2, 3, 4, 1 };\n'
+                '\tstatic const uint8_t bgr10[4] = { 4, 3, 2, 0 };\n'
+                '\tif ((format == FOURCC(\'B\', \'G\', \'R\', \'A\') || format == FOURCC(\'R\', \'G\', \'B\', \'A\')) && planeIdx == 0) {\n'
+                '\t\tconst uint8_t * names = (format == FOURCC(\'B\', \'G\', \'R\', \'A\')) ? bgra : rgba;\n'
+                '\t\tplane->componentCount = 4;\n'
+                '\t\tfor (unsigned i = 0; i < 4; i++) {\n'
+                '\t\t\tplane->componentBitDepth[i] = 8;\n'
+                '\t\t\tplane->componentBitOffset[i] = (uint8_t) (8 * i);\n'
+                '\t\t\tplane->componentName[i] = names[i];\n'
+                '\t\t\tplane->componentType[i] = 1;    /* unsigned integer */\n'
+                '\t\t\tplane->componentRange[i] = 1;   /* full range */\n'
+                '\t\t}\n'
+                '\t} else if ((format == FOURCC(\'w\', \'3\', \'0\', \'r\') || format == FOURCC(\'w\', \'3\', \'0\', \'R\')) && planeIdx == 0) {\n'
+                '\t\tplane->componentCount = 3;\n'
+                '\t\tfor (unsigned i = 0; i < 3; i++) {\n'
+                '\t\t\tplane->componentBitDepth[i] = 10;\n'
+                '\t\t\tplane->componentBitOffset[i] = (uint8_t) (10 * i);\n'
+                '\t\t\tplane->componentName[i] = bgr10[i];\n'
+                '\t\t\tplane->componentType[i] = 1;\n'
+                '\t\t\tplane->componentRange[i] = 3;   /* wide range */\n'
+                '\t\t}\n'
+                '\t} else if (format == FOURCC(\'l\', \'1\', \'0\', \'r\') && planeIdx == 0) {\n'
+                '\t\tplane->componentCount = 4;\n'
+                '\t\tfor (unsigned i = 0; i < 4; i++) {\n'
+                '\t\t\tplane->componentBitDepth[i] = (i == 3) ? 2 : 10;\n'
+                '\t\t\tplane->componentBitOffset[i] = (uint8_t) (10 * i);\n'
+                '\t\t\tplane->componentName[i] = bgra[i];\n'
+                '\t\t\tplane->componentType[i] = 1;\n'
+                '\t\t\tplane->componentRange[i] = 1;\n'
+                '\t\t}\n'
+                '\t} else if (format == FOURCC(\'b\', \'3\', \'a\', \'8\')) {\n'
+                '\t\tif (planeIdx == 0) {\n'
+                '\t\t\tplane->componentCount = 3;\n'
+                '\t\t\tfor (unsigned i = 0; i < 3; i++) {\n'
+                '\t\t\t\tplane->componentBitDepth[i] = 10;\n'
+                '\t\t\t\tplane->componentBitOffset[i] = (uint8_t) (10 * i);\n'
+                '\t\t\t\tplane->componentName[i] = bgr10[i];\n'
+                '\t\t\t\tplane->componentType[i] = 1;\n'
+                '\t\t\t\tplane->componentRange[i] = 3; /* wide range */\n'
+                '\t\t\t}\n'
+                '\t\t} else if (planeIdx == 1) {\n'
+                '\t\t\tplane->componentCount = 1;\n'
+                '\t\t\tplane->componentBitDepth[0] = 8;\n'
+                '\t\t\tplane->componentBitOffset[0] = 0;\n'
+                '\t\t\tplane->componentName[0] = 1; /* alpha */\n'
+                '\t\t\tplane->componentType[0] = 1;\n'
+                '\t\t\tplane->componentRange[0] = 1;\n'
+                '\t\t}\n'
+                '\t}\n'
+                '}\n'
+                '\n'
+                'static void\n'
+                'describeComponents(struct minisurf_plane * plane, uint32_t format)\n'
+                '{\n'
+                '\tdescribeComponentsPlane(plane, format, 0);\n'
+                '}',
+            )
+            mi_body = checked_replace(
+                mi_body,
+                '\t\t\tp->bytesPerElement = (uint16_t) dictNumber(pd, "IOSurfacePlaneBytesPerElement", bpe ? bpe : 1);\n'
+                '\t\t\tp->elementWidth = (uint8_t) pew;\n'
+                '\t\t\tp->elementHeight = (uint8_t) peh;\n'
+                '\t\t\tp->bytesPerRow = dictNumber(pd, "IOSurfacePlaneBytesPerRow", 0);\n'
+                '\t\t\tif (p->bytesPerRow == 0) {\n'
+                '\t\t\t\tp->bytesPerRow = alignUp((uint64_t) ((p->width + pew - 1) / pew) * p->bytesPerElement, MINISURF_ROW_ALIGN);\n'
+                '\t\t\t}\n'
+                '\t\t\tp->size = dictNumber(pd, "IOSurfacePlaneSize", 0);\n'
+                '\t\t\tif (p->size == 0) {\n'
+                '\t\t\t\tp->size = p->bytesPerRow * ((p->height + peh - 1) / peh);\n'
+                '\t\t\t}\n'
+                '\t\t\tp->offset = dictNumber(pd, "IOSurfacePlaneOffset", dictNumber(pd, "IOSurfacePlaneBase", (uint32_t) needed));\n'
+                '\t\t\tp->extendedPixels[0] = dictNumber(pd, "IOSurfacePlaneExtendedPixelsOnLeft", 0);\n'
+                '\t\t\tp->extendedPixels[1] = dictNumber(pd, "IOSurfacePlaneExtendedPixelsOnRight", 0);\n'
+                '\t\t\tp->extendedPixels[2] = dictNumber(pd, "IOSurfacePlaneExtendedPixelsOnTop", 0);\n'
+                '\t\t\tp->extendedPixels[3] = dictNumber(pd, "IOSurfacePlaneExtendedPixelsOnBottom", 0);\n'
+                '\t\t\tif ((uint64_t) p->offset + p->size > needed) {\n'
+                '\t\t\t\tneeded = (uint64_t) p->offset + p->size;\n'
+                '\t\t\t}\n'
+                '\t\t}\n'
+                '\t} else if (biplanarLayout(format, &hsub, &vsub, &wide) && width != 0 && height != 0) {',
+                '\t\t\tconst uint32_t defBpe = (format == \'b3a8\') ? (i == 0 ? 4u : 1u) : (bpe ? bpe : 1u);\n'
+                '\t\t\tp->bytesPerElement = (uint16_t) dictNumber(pd, "IOSurfacePlaneBytesPerElement", defBpe);\n'
+                '\t\t\tp->elementWidth = (uint8_t) pew;\n'
+                '\t\t\tp->elementHeight = (uint8_t) peh;\n'
+                '\t\t\tp->bytesPerRow = dictNumber(pd, "IOSurfacePlaneBytesPerRow", 0);\n'
+                '\t\t\tif (p->bytesPerRow == 0) {\n'
+                '\t\t\t\tp->bytesPerRow = alignUp((uint64_t) ((p->width + pew - 1) / pew) * p->bytesPerElement, MINISURF_ROW_ALIGN);\n'
+                '\t\t\t}\n'
+                '\t\t\tp->size = dictNumber(pd, "IOSurfacePlaneSize", 0);\n'
+                '\t\t\tif (p->size == 0) {\n'
+                '\t\t\t\tp->size = p->bytesPerRow * ((p->height + peh - 1) / peh);\n'
+                '\t\t\t}\n'
+                '\t\t\tp->offset = dictNumber(pd, "IOSurfacePlaneOffset", dictNumber(pd, "IOSurfacePlaneBase", (uint32_t) needed));\n'
+                '\t\t\tp->extendedPixels[0] = dictNumber(pd, "IOSurfacePlaneExtendedPixelsOnLeft", 0);\n'
+                '\t\t\tp->extendedPixels[1] = dictNumber(pd, "IOSurfacePlaneExtendedPixelsOnRight", 0);\n'
+                '\t\t\tp->extendedPixels[2] = dictNumber(pd, "IOSurfacePlaneExtendedPixelsOnTop", 0);\n'
+                '\t\t\tp->extendedPixels[3] = dictNumber(pd, "IOSurfacePlaneExtendedPixelsOnBottom", 0);\n'
+                '\t\t\tparsePlaneComponents(pd, p);\n'
+                '\t\t\tif ((uint64_t) p->offset + p->size > needed) {\n'
+                '\t\t\t\tneeded = (uint64_t) p->offset + p->size;\n'
+                '\t\t\t}\n'
+                '\t\t}\n'
+                '\t} else if (biplanarLayout(format, &hsub, &vsub, &wide) && width != 0 && height != 0) {',
+            )
+            mi_body = checked_replace(
+                mi_body,
+                '\t\tc->offset = y->size;\n'
+                '\t\tneeded = (uint64_t) c->offset + c->size;\n'
+                '\t}',
+                '\t\tc->offset = y->size;\n'
+                '\t\tneeded = (uint64_t) c->offset + c->size;\n'
+                '\t} else if (format == \'b3a8\' && width != 0 && height != 0) {\n'
+                '\t\tstruct minisurf_plane * p0 = &s->planes[0], * p1 = &s->planes[1];\n'
+                '\n'
+                '\t\tplaneCount = 2;\n'
+                '\t\tp0->width = width;\n'
+                '\t\tp0->height = height;\n'
+                '\t\tp0->bytesPerElement = 4;\n'
+                '\t\tp0->elementWidth = p0->elementHeight = 1;\n'
+                '\t\tp0->bytesPerRow = alignUp((uint64_t) width * 4, MINISURF_ROW_ALIGN);\n'
+                '\t\tp0->size = p0->bytesPerRow * height;\n'
+                '\t\tp0->offset = 0;\n'
+                '\t\tp1->width = width;\n'
+                '\t\tp1->height = height;\n'
+                '\t\tp1->bytesPerElement = 1;\n'
+                '\t\tp1->elementWidth = p1->elementHeight = 1;\n'
+                '\t\tp1->bytesPerRow = alignUp((uint64_t) width, MINISURF_ROW_ALIGN);\n'
+                '\t\tp1->size = p1->bytesPerRow * height;\n'
+                '\t\tp1->offset = p0->size;\n'
+                '\t\tneeded = (uint64_t) p1->offset + p1->size;\n'
+                '\t}',
+            )
+            mi_body = checked_replace(
+                mi_body,
+                '\t\ts->planes[0].elementWidth = (uint8_t) ew;\n'
+                '\t\ts->planes[0].elementHeight = (uint8_t) eh;\n'
+                '\t\ts->planes[0].size = (uint32_t) needed;\n'
+                '\t\tdescribeComponents(&s->planes[0], format);\n'
+                '\t}',
+                '\t\ts->planes[0].elementWidth = (uint8_t) ew;\n'
+                '\t\ts->planes[0].elementHeight = (uint8_t) eh;\n'
+                '\t\ts->planes[0].size = (uint32_t) needed;\n'
+                '\t\tdescribeComponentsPlane(&s->planes[0], format, 0);\n'
+                '\t} else {\n'
+                '\t\tfor (uint32_t i = 0; i < planeCount; i++) {\n'
+                '\t\t\tif (s->planes[i].componentCount == 0) {\n'
+                '\t\t\t\tdescribeComponentsPlane(&s->planes[i], format, i);\n'
+                '\t\t\t}\n'
+                '\t\t}\n'
+                '\t}',
+            )
+            mi_body = checked_replace(
+                mi_body,
+                '\tif (s->memory == NULL) {\n'
+                '\t\tIOLog("MiniIOSurface: no memory for %u bytes (%u surfaces, %llu MB in use)\\n", alloc, gSurfaceCount,\n'
+                '\t\t    gSurfaceBytes >> 20);\n'
+                '\t\ts->release();\n'
+                '\t\t*error = kIOReturnNoMemory;\n'
+                '\t\treturn NULL;\n'
+                '\t}',
+                '\tif (s->memory == NULL) {\n'
+                '\t\tIOLog("MiniIOSurface: no memory for %u bytes (%u surfaces, %llu MB in use)\\n", alloc, gSurfaceCount,\n'
+                '\t\t    gSurfaceBytes >> 20);\n'
+                '\t\tprintf("MiniIOSurface: no memory for %u bytes (%u surfaces, %llu MB in use)\\n", alloc, gSurfaceCount,\n'
+                '\t\t    gSurfaceBytes >> 20);\n'
+                '\t\ts->release();\n'
+                '\t\t*error = kIOReturnNoMemory;\n'
+                '\t\treturn NULL;\n'
+                '\t}',
+            )
+            mi_body = checked_replace(
+                mi_body,
+                '\tif (props->getObject("IOSurfaceAddressRanges") != NULL) {\n'
+                '\t\tIOLog("MiniIOSurface: wrapping client memory in pieces is not supported\\n");\n'
+                '\t\t*error = kIOReturnUnsupported;\n'
+                '\t\treturn NULL;\n'
+                '\t}',
+                '\tif (props->getObject("IOSurfaceAddressRanges") != NULL) {\n'
+                '\t\tIOLog("MiniIOSurface: wrapping client memory in pieces is not supported\\n");\n'
+                '\t\tprintf("MiniIOSurface: wrapping client memory in pieces unsupported\\n");\n'
+                '\t\t*error = kIOReturnUnsupported;\n'
+                '\t\treturn NULL;\n'
+                '\t}',
+            )
+            mi_body = checked_replace(
+                mi_body,
+                '\tif (args->scalarInputCount >= 1 && args->scalarInput[0] != 0) {\n'
+                '\t\tIOLog("MiniIOSurface: child surfaces are not supported (parent %llu)\\n", args->scalarInput[0]);\n'
+                '\t\treturn kIOReturnUnsupported;\n'
+                '\t}',
+                '\tif (args->scalarInputCount >= 1 && args->scalarInput[0] != 0) {\n'
+                '\t\tchar pn[32] = "?";\n'
+                '\t\tproc_selfname(pn, sizeof(pn));\n'
+                '\t\tIOLog("MiniIOSurface: child surfaces are not supported (parent %llu)\\n", args->scalarInput[0]);\n'
+                '\t\tprintf("MiniIOSurface: %s[%d] UNIMPL child parent=%llu\\n", pn, proc_selfpid(), args->scalarInput[0]);\n'
+                '\t\treturn kIOReturnUnsupported;\n'
+                '\t}',
+            )
+            mi_body = checked_replace(
+                mi_body,
+                '\tif (s == NULL) {\n'
+                '\t\tIOLog("MiniIOSurface: create failed 0x%x: %ux%u format 0x%x alloc %u\\n", ret,\n'
+                '\t\t    dictNumber(props, "IOSurfaceWidth", 0), dictNumber(props, "IOSurfaceHeight", 0),\n'
+                '\t\t    dictNumber(props, "IOSurfacePixelFormat", 0), dictNumber(props, "IOSurfaceAllocSize", 0));\n'
+                '\t\tprops->release();\n'
+                '\t\treturn ret;\n'
+                '\t}',
+                '\tif (s == NULL) {\n'
+                '\t\tchar pn[32] = "?";\n'
+                '\t\tproc_selfname(pn, sizeof(pn));\n'
+                '\t\tIOLog("MiniIOSurface: create failed 0x%x: %ux%u format 0x%x alloc %u\\n", ret,\n'
+                '\t\t    dictNumber(props, "IOSurfaceWidth", 0), dictNumber(props, "IOSurfaceHeight", 0),\n'
+                '\t\t    dictNumber(props, "IOSurfacePixelFormat", 0), dictNumber(props, "IOSurfaceAllocSize", 0));\n'
+                '\t\tprintf("MiniIOSurface: %s[%d] create FAILED 0x%x %ux%u fmt=0x%x alloc=%u\\n", pn, proc_selfpid(), ret,\n'
+                '\t\t    dictNumber(props, "IOSurfaceWidth", 0), dictNumber(props, "IOSurfaceHeight", 0),\n'
+                '\t\t    dictNumber(props, "IOSurfacePixelFormat", 0), dictNumber(props, "IOSurfaceAllocSize", 0));\n'
+                '\t\tprops->release();\n'
+                '\t\treturn ret;\n'
+                '\t}',
+            )
+            mi_body = checked_replace(
+                mi_body,
+                '\t\t\ttraceLine("MiniIOSurface: %s asks for a surface with%s\\n", procname, line);\n'
+                '\t\t}\n'
+                '\t}\n'
+                '\tprops->release();',
+                '\t\t\ttraceLine("MiniIOSurface: %s asks for a surface with%s\\n", procname, line);\n'
+                '\t\t}\n'
+                '\t}\n'
+                '\tprops->release();',
+            )
+            mi_body = checked_replace(
+                mi_body,
+                '\tif (selector < 128 && !(gSurfaceLogged[selector / 64] & (1ULL << (selector % 64)))) {\n'
+                '\t\tgSurfaceLogged[selector / 64] |= 1ULL << (selector % 64);\n'
+                '\t\tIOLog("MiniIOSurface: selector %u not implemented (scalars %u in, %u out; structure %u in, %u out)\\n", selector,\n'
+                '\t\t    args->scalarInputCount, args->scalarOutputCount, args->structureInputSize, args->structureOutputSize);\n'
+                '\t}',
+                '\tif (selector < 128 && !(gSurfaceLogged[selector / 64] & (1ULL << (selector % 64)))) {\n'
+                '\t\tchar pn[32] = "?";\n'
+                '\t\tproc_selfname(pn, sizeof(pn));\n'
+                '\t\tgSurfaceLogged[selector / 64] |= 1ULL << (selector % 64);\n'
+                '\t\tIOLog("MiniIOSurface: selector %u not implemented (scalars %u in, %u out; structure %u in, %u out)\\n", selector,\n'
+                '\t\t    args->scalarInputCount, args->scalarOutputCount, args->structureInputSize, args->structureOutputSize);\n'
+                '\t\tprintf("MiniIOSurface: %s[%d] UNIMPL sel=%u sc=%u/%u st=%u/%u\\n", pn, proc_selfpid(), selector,\n'
+                '\t\t    args->scalarInputCount, args->scalarOutputCount, args->structureInputSize, args->structureOutputSize);\n'
+                '\t} else {\n'
+                '\t\tchar pn[32] = "?";\n'
+                '\t\tproc_selfname(pn, sizeof(pn));\n'
+                '\t\tstatic uint32_t wkUnimpl = 0;\n'
+                '\t\tif (strncmp(pn, "com.apple.WebKit", 16) == 0 && __atomic_fetch_add(&wkUnimpl, 1u, __ATOMIC_RELAXED) < 16u) {\n'
+                '\t\t\tprintf("MiniIOSurface[WK]: %s[%d] UNIMPL sel=%u sc=%u/%u st=%u/%u\\n", pn, proc_selfpid(), selector,\n'
+                '\t\t\t    args->scalarInputCount, args->scalarOutputCount, args->structureInputSize, args->structureOutputSize);\n'
+                '\t\t}\n'
+                '\t}',
+            )
+            new_source.write_text(mi_body)
+            cmd.extend(['-iquote', str(v560_src.parent), '-iquote', str(original.parent)])
         if obj.name == '0703-kern_exec.o':
             inputs = (obj, Path(str(obj) + '.command.json'), original)
             expected = ('e5352a63cdf58e48886c0f931a24531e5a93a1804135d32bf36573ef8686ac9d',
@@ -1744,6 +2291,20 @@ extern "C" IOReturn zorn_adreno_init_pool(size_t bytes)
                 shutil.copyfile(BUILD['REPO'] / 'native/wifi/ZornWpaSupplicantMount26.inc', wpa_mount_inc)
                 includes += f'#include "{wpa_mount_inc}"\n'
                 calls += '\t\tzorn26_wpa_supplicant_prepare(p);\n'
+            if args.zorn_upstream_turnip:
+                turnip_mount_inc = source / 'ZornTurnipMount26.inc'
+                shutil.copyfile(BUILD['REPO'] / 'native/gpu-owned/ZornTurnipMount26.inc', turnip_mount_inc)
+                if args.zorn_wifi:
+                    includes += '#define ZORN_TURNIP_LOG_WIFI 1\n'
+                includes += f'#include "{turnip_mount_inc}"\n'
+                calls += '\t\tzorn26_turnip_overlay_prepare(p);\n'
+            if args.zorn_upstream_metal:
+                metal_mount_inc = source / 'ZornMetalMount26.inc'
+                shutil.copyfile(BUILD['REPO'] / 'native/gpu-owned/ZornMetalMount26.inc', metal_mount_inc)
+                if args.zorn_wifi:
+                    includes += '#define ZORN_METAL_LOG_WIFI 1\n'
+                includes += f'#include "{metal_mount_inc}"\n'
+                calls += '\t\tzorn26_metal_overlay_prepare(p);\n'
             body = checked_replace(original.read_text(), 'static int\nexec_activate_image(struct image_params *imgp)\n{',
                                    includes + '\nstatic int\nexec_activate_image(struct image_params *imgp)\n{')
             extra_exec = ''
@@ -2354,6 +2915,15 @@ static void zorn26_hide_placeholders_reset_once(struct proc *p) {
                 contents += '\nbool zorn26_platform_recovery_ready(void)\n{\n'
                 contents += '    return __atomic_load_n(&recovery_ready, __ATOMIC_ACQUIRE) &&\n'
                 contents += '        __builtin_arm_rsr64("CNTPCT_EL0") < finish_counter;\n}\n'
+                contents += '\nuint64_t zorn26_platform_trial_remaining_us(void)\n{\n'
+                contents += '    if (!__atomic_load_n(&recovery_ready, __ATOMIC_ACQUIRE))\n'
+                contents += '        return 0;\n'
+                contents += '    const uint64_t now = __builtin_arm_rsr64("CNTPCT_EL0");\n'
+                contents += '    const uint64_t hz = __builtin_arm_rsr64("CNTFRQ_EL0");\n'
+                contents += '    if (now >= finish_counter || hz < 1000000)\n'
+                contents += '        return 0;\n'
+                contents += '    const uint64_t rem = finish_counter - now;\n'
+                contents += '    return (rem / hz) * 1000000ull + ((rem % hz) * 1000000ull) / hz;\n}\n'
             new_source.write_text(contents)
             cmd.extend(['-iquote', str(original.parent)])
         if args.root_overlay and obj.name == '1231-ZornHfsRoot26.cpo':
@@ -2482,6 +3052,21 @@ static void zorn26_hide_placeholders_reset_once(struct proc *p) {
                 BUILD['write_json'](override, {'version': 0, 'use-external-names': False, 'roots': roots})
                 cmd.extend(['-ivfsoverlay', str(override), '-iquote', str(identity_dir)])
         target = output / obj.name
+        archive_old = str(BUILD['REPO'] / 'out/zorn/ios26-feasibility-20261107')
+        archive_new = str(WORKSPACE / 'out/zorn/archive-from-device-repo-20261113')
+        if Path(archive_new).is_dir() and not Path(archive_old).exists():
+            cmd = [arg.replace(archive_old, archive_new) for arg in cmd]
+            for i, arg in enumerate(cmd):
+                if i == 0 or cmd[i - 1] != '-ivfsoverlay':
+                    continue
+                src_vfs = Path(arg)
+                if not src_vfs.is_file():
+                    continue
+                vtxt = src_vfs.read_text()
+                if archive_old in vtxt:
+                    dst_vfs = output / f'{obj.name}.{i}.archive.vfs.json'
+                    dst_vfs.write_text(vtxt.replace(archive_old, archive_new))
+                    cmd[i] = str(dst_vfs)
         RELEASE['new_output_paths'](cmd, target)
         BUILD['write_json'](Path(str(target) + '.command.json'), dict(arguments=cmd, cwd=recipe['cwd']))
         RELEASE['checked'](cmd, cwd=recipe['cwd'], log=target.with_suffix('.log'))
@@ -2516,12 +3101,25 @@ static void zorn26_hide_placeholders_reset_once(struct proc *p) {
             for obj in [root_table_object, *root_policy_objects]:
                 stream.write(str(obj) + '\n')
     if args.zorn_wifi:
-        wifi_objs = sorted(Path('/Volumes/macData/projects/ios-zorn/out/zorn/ath12k-wifi-objs').glob('*.o'))
+        wifi_obj_dir = WORKSPACE / 'out/zorn/ath12k-wifi-objs'
+        wifi_objs = sorted(wifi_obj_dir.glob('*.o'))
         if not wifi_objs:
-            raise ValueError('Missing Ath12kWifi objects in /Volumes/macData/projects/ios-zorn/out/zorn/ath12k-wifi-objs')
+            raise ValueError(f'Missing Ath12kWifi objects in {wifi_obj_dir}')
         with new_list.open('a') as stream:
             for obj in wifi_objs:
                 stream.write(str(obj) + '\n')
+    if args.zorn_upstream_turnip:
+        turnip_obj = Path(os.environ.get('ZORN_TURNIP_OBJ', WORKSPACE / 'out/zorn/turnip-upstream/ZornTurnipData.o'))
+        if not turnip_obj.is_file():
+            raise ValueError(f'Missing Turnip data object: {turnip_obj}')
+        with new_list.open('a') as stream:
+            stream.write(str(turnip_obj) + '\n')
+    if args.zorn_upstream_metal:
+        metal_obj = Path(os.environ.get('ZORN_METAL_OBJ', WORKSPACE / 'out/zorn/adreno-metal-upstream/ZornMetalBundleData.o'))
+        if not metal_obj.is_file():
+            raise ValueError(f'Missing Metal bundle data object: {metal_obj}')
+        with new_list.open('a') as stream:
+            stream.write(str(metal_obj) + '\n')
     link = [replacements.get(arg, arg) for arg in link]
     link[list_index] = str(new_list)
     kernel = output / 'kernel.macho'

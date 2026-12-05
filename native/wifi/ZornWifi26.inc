@@ -22,6 +22,11 @@
 #include <kern/clock.h>
 #include <kern/thread.h>
 #include <string.h>
+#ifdef ZORN_WIFI_DIAG
+#include <sys/msgbuf.h>
+#include "ZornClientFailure261.h"
+#include "ZornApplicationObservation26.h"
+#endif
 #include "ZornBuildEpoch26.h"
 
 extern "C" {
@@ -32,6 +37,24 @@ char PE_builtin_boot_args[] =
 void _disable_preemption(void);
 void _enable_preemption(void);
 IOReturn zorn_adreno_init_pool(size_t bytes);
+extern volatile uint32_t zorn_direct_io_coherent;
+#ifdef ZORN_WIFI_DIAG
+extern unsigned int vm_page_free_count;
+extern unsigned int vm_page_wire_count;
+extern unsigned int vm_page_active_count;
+extern unsigned int vm_page_inactive_count;
+extern uint32_t zorn26_retained_ramblock_observation(uint64_t *);
+extern void zorn26_vm_completed_totals264(uint64_t *);
+extern void zorn26_native_gpu_irq_observation(uint32_t (&)[4]);
+extern volatile uint32_t native_adreno_pool_mib;
+extern volatile uint32_t native_adreno_pool_status;
+extern volatile uint32_t native_adreno_pool_wc;
+extern volatile uint32_t native_adreno_pool_stats[8];
+extern volatile uint32_t zorn_direct_coherent_skips[4];
+extern volatile uint32_t zorn_direct_wc_audit[6];
+extern volatile uint32_t zorn_direct_wc_distrusted;
+extern volatile uint64_t zorn_direct_submit_cost[12];
+#endif
 extern const uint8_t zorn_wifi_fw_amss_start[];
 extern const uint8_t zorn_wifi_fw_amss_end[];
 extern const uint8_t zorn_wifi_fw_m3_start[];
@@ -1182,6 +1205,165 @@ static void runAth12kStack(volatile uint32_t *barVa, uint32_t barBytes, volatile
                 zorn_wifi_log_push(msg);
             }
         }
+#ifdef ZORN_WIFI_DIAG
+        static uint64_t nextSysDbgMs = 0;
+        if (netStarted && now >= nextSysDbgMs) {
+            nextSysDbgMs = now + 5000ull;
+            uint64_t vm264[4]{};
+            zorn26_vm_completed_totals264(vm264);
+            uint64_t rbReads = 0;
+            (void)zorn26_retained_ramblock_observation(&rbReads);
+            uint32_t girq[4]{};
+            zorn26_native_gpu_irq_observation(girq);
+            char smsg[160];
+            snprintf(smsg, sizeof smsg,
+                "SYSDBG vm=%llx/%llx/%llx/%llx rb=%llx girq=%x/%x/%x/%x mem=%u/%u/%u/%uM",
+                (unsigned long long)vm264[0], (unsigned long long)vm264[1],
+                (unsigned long long)vm264[2], (unsigned long long)vm264[3],
+                (unsigned long long)rbReads,
+                girq[0], girq[1], girq[2], girq[3],
+                vm_page_free_count >> 6, vm_page_active_count >> 6,
+                vm_page_inactive_count >> 6, vm_page_wire_count >> 6);
+            zorn_wifi_log_push(smsg);
+            ZornClientFailure261 cf{};
+            static uint32_t cfRound = 0;
+            const uint32_t baseRound = cfRound++;
+            const int hasCf = zorn_failure_snapshot261(baseRound * 3u, &cf);
+            char gmsg[160];
+            snprintf(gmsg, sizeof gmsg,
+                "GPUDBG cf=%d p=%u f=%x c=%u r=%u rej=%u:%u:%u:%x:%u:%u:%u fail=%u:%u:%u:%x:%u:%u:%u cls=%u:%x",
+                hasCf, cf.pid, cf.flags, cf.calls, cf.records,
+                cf.reject.sequence, cf.reject.stage, cf.reject.reason, cf.reject.raw, cf.reject.method, cf.reject.detail0, cf.reject.detail1,
+                cf.failure.sequence, cf.failure.stage, cf.failure.reason, cf.failure.raw, cf.failure.method, cf.failure.detail0, cf.failure.detail1,
+                cf.closeStage, cf.closeRaw);
+            zorn_wifi_log_push(gmsg);
+            if (hasCf && cf.failure.sequence != 0) {
+                for (uint32_t k = 1u; k < 4u; ++k) {
+                    ZornClientFailure261 cf2{};
+                    if (zorn_failure_snapshot261((baseRound + k) * 3u, &cf2) &&
+                        cf2.id && cf2.id != cf.id && cf2.failure.sequence != 0) {
+                        char fmsg[160];
+                        snprintf(fmsg, sizeof fmsg,
+                            "GPUDBG_F p=%u f=%x c=%u fail=%u:%u:%u:%x:%u:%u:%u cls=%u:%x",
+                            cf2.pid, cf2.flags, cf2.calls,
+                            cf2.failure.sequence, cf2.failure.stage, cf2.failure.reason, cf2.failure.raw,
+                            cf2.failure.method, cf2.failure.detail0, cf2.failure.detail1,
+                            cf2.closeStage, cf2.closeRaw);
+                        zorn_wifi_log_push(fmsg);
+                    }
+                }
+            }
+            ZornApplicationObservation26 obs{};
+            const int hasObs = zorn26_application_snapshot(&obs);
+            uint32_t dp[16]{};
+            const int hasDp = zorn26_present_snapshot245(dp) ? 1 : 0;
+            char gmsg2[160];
+            snprintf(gmsg2, sizeof gmsg2,
+                "GPUDBG2 app=%d/%u/%x/%u/%u/%x ses=%u/%u nr=%u/%u/%u/%x/%x dp=%d/%u/%u/%u/%u/%u",
+                hasObs, obs.pid, obs.flags, obs.calls, obs.method, obs.raw,
+                obs.sessions, obs.sessionRejected,
+                obs.nativeReturn225.sequence, obs.nativeReturn225.method, obs.nativeReturn225.stage,
+                obs.nativeReturn225.runRaw, obs.nativeReturn225.externalRaw,
+                hasDp, dp[0], dp[2], dp[4], dp[11], dp[12]);
+            zorn_wifi_log_push(gmsg2);
+            clock_sec_t calSec = 0;
+            clock_usec_t calUsec = 0;
+            clock_get_calendar_microtime(&calSec, &calUsec);
+            char pmsg[160];
+            snprintf(pmsg, sizeof pmsg,
+                "POOLDBG mib=%u st=%x wc=%x s=%u/%u/%u/%u/%u/%u/%u/%u cal=%llu",
+                native_adreno_pool_mib, native_adreno_pool_status, native_adreno_pool_wc,
+                native_adreno_pool_stats[0], native_adreno_pool_stats[1],
+                native_adreno_pool_stats[2], native_adreno_pool_stats[3],
+                native_adreno_pool_stats[4], native_adreno_pool_stats[5],
+                native_adreno_pool_stats[6], native_adreno_pool_stats[7],
+                (unsigned long long)calSec);
+            zorn_wifi_log_push(pmsg);
+            char cmsg[160];
+            snprintf(cmsg, sizeof cmsg,
+                "COHDBG coh=%u sk=%u/%u/%u/%u wc=%u/%u/%u/%u cost=%llu:%llu/%llu:%llu/%llu:%llu/%llu:%llu",
+                zorn_direct_io_coherent,
+                zorn_direct_coherent_skips[0], zorn_direct_coherent_skips[1],
+                zorn_direct_coherent_skips[2], zorn_direct_coherent_skips[3],
+                zorn_direct_wc_audit[0], zorn_direct_wc_audit[2], zorn_direct_wc_audit[5], zorn_direct_wc_distrusted,
+                (unsigned long long)(zorn_direct_submit_cost[0] ? zorn_direct_submit_cost[1] / zorn_direct_submit_cost[0] : 0ull),
+                (unsigned long long)zorn_direct_submit_cost[2],
+                (unsigned long long)(zorn_direct_submit_cost[3] ? zorn_direct_submit_cost[4] / zorn_direct_submit_cost[3] : 0ull),
+                (unsigned long long)zorn_direct_submit_cost[5],
+                (unsigned long long)(zorn_direct_submit_cost[6] ? zorn_direct_submit_cost[7] / zorn_direct_submit_cost[6] : 0ull),
+                (unsigned long long)zorn_direct_submit_cost[8],
+                (unsigned long long)(zorn_direct_submit_cost[9] ? zorn_direct_submit_cost[10] / zorn_direct_submit_cost[9] : 0ull),
+                (unsigned long long)zorn_direct_submit_cost[11]);
+            zorn_wifi_log_push(cmsg);
+        }
+        static uint64_t nextDmesgMs = 0;
+        static int lastMsgX = -1;
+        static char dline[150];
+        static unsigned dlen = 0;
+        if (netStarted && now >= nextDmesgMs) {
+            nextDmesgMs = now + 1000ull;
+            if (msgbufp && msgbufp->msg_bufc && msgbufp->msg_size > 0 && msgbufp->msg_size <= 1048576) {
+                const int msz = msgbufp->msg_size;
+                const int curX = msgbufp->msg_bufx;
+                if (curX >= 0 && curX < msz) {
+                    if (lastMsgX < 0 || lastMsgX >= msz) {
+                        lastMsgX = curX;
+                    } else if (lastMsgX != curX) {
+                        int avail = (curX >= lastMsgX) ? (curX - lastMsgX) : (msz - lastMsgX + curX);
+                        if (avail > 8192) {
+                            lastMsgX = (curX + msz - 8192) % msz;
+                            avail = 8192;
+                            dlen = 0;
+                        }
+                        unsigned emitted = 0;
+                        while (lastMsgX != curX && avail > 0 && emitted < 16u) {
+                            const char c = msgbufp->msg_bufc[lastMsgX];
+                            lastMsgX = (lastMsgX + 1) % msz;
+                            --avail;
+                            if (c == '\r' || c == '\n') {
+                                if (dlen > 0) {
+                                    dline[dlen] = '\0';
+                                    auto hasSub = [](const char *s, const char *sub) -> bool {
+                                        for (; *s; ++s) {
+                                            const char *a = s, *b = sub;
+                                            while (*a && *b && *a == *b) { ++a; ++b; }
+                                            if (!*b) return true;
+                                        }
+                                        return false;
+                                    };
+                                    const bool noisy =
+                                        strncmp(dline, "K80 ", 4) == 0 ||
+                                        hasSub(dline, "tcp ") ||
+                                        hasSub(dline, "tcp_") ||
+                                        hasSub(dline, "so_gencnt") ||
+                                        hasSub(dline, "rtt:") ||
+                                        hasSub(dline, "flowctl:") ||
+                                        hasSub(dline, "SYN ") ||
+                                        hasSub(dline, "bpf") ||
+                                        hasSub(dline, "rtrequest") ||
+                                        hasSub(dline, "wifi-net:") ||
+                                        hasSub(dline, "wifictl:") ||
+                                        hasSub(dline, "triggered unnest") ||
+                                        hasSub(dline, "Corpse released");
+                                    if (!noisy) {
+                                        char out[160];
+                                        snprintf(out, sizeof out, "DMESG: %.145s", dline);
+                                        zorn_wifi_log_push(out);
+                                        ++emitted;
+                                    }
+                                    dlen = 0;
+                                }
+                            } else if ((unsigned char)c >= 32 && (unsigned char)c < 127) {
+                                if (dlen + 1 < sizeof dline) {
+                                    dline[dlen++] = c;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+#endif
         const int bssCnt = nw_wifi_bss_count();
         if (bssCnt > lastLoggedBss) {
             lastLoggedBss = bssCnt;
@@ -1224,6 +1406,7 @@ static void zorn26_wifi_schedule() {
     if (!__atomic_compare_exchange_n(&zorn_wifi26::gScheduled, &zero, 1u, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE))
         return;
     (void)zorn_adreno_init_pool(512u * 1024u * 1024u);
+    zorn_direct_io_coherent = 2u; // NativeAdrenoCoherenceReadWrite (SM8650 adreno_smmu dma-coherent)
     clock_sec_t bootCalSec = 0;
     clock_usec_t bootCalUsec = 0;
     clock_get_calendar_microtime(&bootCalSec, &bootCalUsec);

@@ -1,5 +1,29 @@
 # K80 iOS 26 主线
 
+## 上游 AdrenoMetal 与 Turnip 集成（r163..r178）
+
+在已验证的 WCN7850 Wi-Fi 与持久 HFSX Data 基线上，接入同级 `UniXNU/drivers/AdrenoMetal`（`metal2vulkan` 及其 15 项上游补丁）与 `Turnip` 用户态驱动（`arm64e-apple-ios26.0`，ABI v1）：
+
+1. **构建与覆盖挂载**：
+   - 新增 `scripts/build-zorn-turnip-upstream.py` 与 `scripts/build-zorn-metal-upstream.py` 编译并链接上游 `libvulkan_freedreno.dylib`、`NativeAdrenoMetal` 及其内核数据对象；新增 `patches/gpu/ios26-upstream-metal/0001-k80-shared-memory-wc-fallback.patch` 保留 K80 `NativeAdrenoMemory` write-combined 共享内存回落。
+   - 新增 `native/gpu-owned/ZornTurnipMount26.inc` 与 `native/gpu-owned/ZornMetalMount26.inc`，配合 `patches/storage/ios26-unixnu-ramblock/build-writable.py` 的 `--zorn-upstream-turnip`、`--zorn-upstream-metal` 及 `bind_vfsops.o` / `bind_vnops.o` / `kpi_vfs.o`，在只读系统根上的 `NativeAdrenoMetal.bundle` 覆盖挂载新版用户态包并清理旧 `P3` MobileGestalt 缓存。
+   - 补全 `native/ios26/metal/NativeAdrenoMetalPlugin.mm` 的问题日志输出（`/private/var/tmp/k80-metal-problems.log`）与 CoreAnimation 兼容偏好，以及 `native/wifi/ZornWifi26.inc` 在 `--zorn-diag` 下的 `SYSDBG`/`GPUDBG`/`POOLDBG`/`COHDBG` 诊断流。
+2. **内存映射、显示色域与 60 Hz 截止对齐**：
+   - `build-writable.py` 在 `vm_map_store.o` 为 `kernel_pmap` 添加 guard-object chunk 耗尽时返回 `KERN_NOT_SUPPORTED` 及大于 `KiB(256)` 的 `DATA_SHARED`/`DATA_PRIVATE` 绕过路径，并在 `bind_vnops.o`（`bindfs_pagein`）将 `KERN_NO_SPACE` 转为 `ENOMEM` 而非 panic；在 `1095-MiniIOSurface.cpo` 统一保留 `w30r`/`l10r`/`w30R`/`b3a8` 到 `BGRA` 的转换及平面组件描述。
+   - `pack-trial.py` 新增 `--display-gamut`（配合 `uefi-zorn/scripts/make-zorn-payload.py`），在 ADT 中将 `/product/artwork-display-gamut` 设为 `sRGB` 以匹配 8-bit `BGRA` 帧缓冲。
+   - `1302-ZornPlatformTrial26.o` 导出 `zorn26_platform_trial_remaining_us()` 并在 `1398-ZornUiSceneService269.o` 延长 `activeDeadlineUs`，消除 `t = 287.77s` 提前 47 秒降回 1 Hz 的现象。
+3. **离线构建与实机结果**：
+
+```sh
+python3 -B UniXNU-zorn/scripts/build-zorn-turnip-upstream.py
+python3 -B UniXNU-zorn/scripts/build-zorn-metal-upstream.py
+```
+
+- `r177-upstream-metal` 实机验证：桌面与液态玻璃流畅，WCN7850 Wi-Fi 关联与多任务后台上滑切换正常，Safari 浏览并滑动 `https://www.apple.com/` 未再触发 `A problem repeatedly occurred` 或 `com.apple.WebKit.GPU` 崩溃，`k80-metal-problems.log` 零错误。
+- `r178-upstream-metal` 实机验证：`MiniIOSurface` `0xe00002bd`（`kIOReturnNoMemory`）分配失败由 `r177` 的 97 次降为 **0 次**，`CADS571` 全程 160 条采样窗口（`0..159`，`132.44s..292.75s`）均保持 `0x80000002`（60 Hz，仅在看门狗复位前最后约 4.5 秒按既有排空收尾逻辑切回 `P::Inherited` 1 Hz）；硬件视频解码（Iris VideoToolbox）仍待后续接入。
+
+---
+
 **已完成 `hfs-nopersona-lsd-r20..r36` HFSX 持久化 Data + 原生系统 App 里程碑：47 个完整可执行原厂 iOS 26.6.2 系统 App（总计 1.1 GB）已安装并注册，恢复 295B `com.apple.migration.plist` 后消除 DataMigration 进度条，操作者实机确认进入桌面并显示全部系统 App。**
 - 关键内核兼容修复（`patches/storage/ios26-unixnu-ramblock/build-writable.py`、`ZornHideAppPlaceholders26.inc`、`ZornNativeStagedApps26.inc`）：
   1. `vfs_attrlist.o` 为 `pid > 1`（排除 `mount_hfs`/`fsck_hfs`/`newfs_hfs`）在 `/` 与 `/private/var` 上将 `ATTR_VOL_FSTYPENAME` 伪装为 `"apfs"`，清除 `MIInstallerErrorDomain Code=166` 与 `Code=233`。
