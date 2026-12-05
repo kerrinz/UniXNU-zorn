@@ -1,0 +1,13 @@
+--- a/crates/metal2vulkan-runtime/src/floor.rs
++++ b/crates/metal2vulkan-runtime/src/floor.rs
+@@ -1550,7 +1550,9 @@ pub(crate) fn choose(
+     };
+     match (
+         first(PRIVATE_MEMORY),
+-        first(SHARED_MEMORY),
++        first(SHARED_MEMORY).or_else(|| {
++            first(vk::MemoryPropertyFlags::HOST_VISIBLE | vk::MemoryPropertyFlags::HOST_COHERENT)
++        }),
+         first(RING_MEMORY),
+     ) {
+         (Some(private), Some(shared), Some(ring)) => Ok(MemoryTypes {
