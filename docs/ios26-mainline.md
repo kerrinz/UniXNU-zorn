@@ -1,5 +1,21 @@
 # K80 iOS 26 主线
 
+## 扬声器音频、系统 App 与锁屏动态壁纸主线（r245）
+
+在已验证的上游 AdrenoMetal／Turnip GPU 与 WCN7850 Wi-Fi 基线上，完成 SM8650 硬件扬声器音频、锁屏动态壁纸、48/48 原厂系统 App 迁移竞态根治以及 `QcomIris` 视频驱动引入：
+
+1. **硬件扬声器音频与音量控制（`drivers/ZornAudio/`、`native/audio/`、`scripts/build-zorn-audio.py`）**：
+   - 接入 SM8650 ADSP（`ZornModemRead26.inc` 按需加载 ADSP 固件）、Glink／GPR、AudioReach 拓扑与双 CS35L43 I2C 功放驱动，内核端实机稳定就绪（`AUDIO26 st=12 err=0`）。
+   - 新增 CoreAudio 用户态 HAL 插件 `ZornAudio.driver`（`native/audio/ZornAudioPlugIn.c`、`ZornAudioMount26.inc`）并配合 `pack-trial.py --zorn-audio-adt`（在 `uefi-zorn/scripts/make-zorn-payload.py` 中仅注入 `/product/audio` 与 `acoustic-id = 0x1f55`，不注入 `/product/product-id`），控制中心音量条、物理音量按键与铃声播放均已实机验证正常。
+   - **硬件保护上限**：用户态 HAL（`kMaxGain = 0.30f`）与内核混音限幅（`ZORN_AUDIO_MAX_SAMPLE_S16 = ±9830`）双重强制输出 `≤ 30%` 满量程。
+2. **48/48 原厂系统 App 迁移竞态修复（`ZornNativeStagedApps26.inc`、`ZornHideAppPlaceholders26.inc`）**：
+   - 根因定位：`SystemAppMigrator` 将每个 `.app` 从 `/private/var/staged_system_apps` 移入 `PromiseStaging/` 时，旧版占位符隐藏逻辑立刻隐藏 `/System/Library/AppPlaceholders/<Name>.app`，导致 `installd` 首次扫描时找不到对应占位符并触发嵌套 bundle 签名失败（`0xe8008001`／`-67055`）。
+   - 根治方案：在 `ZornNativeStagedApps26.inc` 记录当次启动暂存位图 `zorn26_staged_this_boot_mask` 并导出 `zorn26_app_placeholder_visible_this_boot()`；`ZornHideAppPlaceholders26.inc` 在 `MigrationInfo.plist` 生成前保持本次暂存 App 的占位符可见，迁移完成后立即恢复隐藏，兼顾首次安装与二次启动防删。同步在首次暂存前清理 `/private/var/db/diagnostics/{Persist,Special,Signpost}` 与残留暂存目录，并跳过已安装 App。
+   - `r245` 实机核验：首次启动完成后 Recovery 只读核对 48／48 个系统 App 全部安装至 `/private/var/containers/Bundle/Application`，`MigrationInfo.plist` 存在（397 B），HFSX 剩余空间 879.8 MiB；二次正常启动（Boot 2）直接跳过暂存（`nstg=3/0/0/0/0`），Wi-Fi、声音、系统 App 与锁屏动态壁纸全部正常。
+3. **锁屏动态壁纸、GPU 补丁与 QcomIris 视频驱动**：
+   - 新增 `native/ios26/ZornPosterInit26.c`（`scripts/build-zorn-poster-init.py`）并通过 `ZornMetalMount26.inc` 覆盖注入 `libzornposter26.dylib`，同时将 `PosterBoard`／`SpringBoard`／`Wallpaper` 加入 `NativeAdrenoMetalPlugin.mm` 客户端白名单并增加 `patches/gpu/ios26-upstream-metal/0002-k80-unaligned-buffer-copy-staging.patch`；实机 `r245` 确认 20 个 poster 扩展与 `MercuryPoster` 锁屏动态壁纸正常渲染。
+   - 引入 `drivers/QcomIris/`（GPL-2.0）、`native/video/platform/`（SM8650 VideoCC／Apps SMMU／`ZornIrisDevice26.cpp`）及 `scripts/build-qcom-iris.py`，主机单元测试（`drivers/QcomIris/tools/check.sh`）全部通过。
+
 ## 上游 AdrenoMetal 与 Turnip 集成（r163..r178）
 
 在已验证的 WCN7850 Wi-Fi 与持久 HFSX Data 基线上，接入同级 `UniXNU/drivers/AdrenoMetal`（`metal2vulkan` 及其 15 项上游补丁）与 `Turnip` 用户态驱动（`arm64e-apple-ios26.0`，ABI v1）：

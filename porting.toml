@@ -5,7 +5,7 @@ schema_version = 1
 name = "zorn"
 soc = "SM8650"
 os_profile = "ipados-17.7.11-21H461"
-summary = "Redmi K80 iOS26 mainline. v572 sustained 2-TE. iPadOS17 GPU retired."
+summary = "Redmi K80 iOS26 mainline (r245): 48/48 stock apps, dynamic wallpaper, WCN7850 Wi-Fi, AdrenoMetal/Turnip GPU, ADSP/CS35L43 speaker audio (<=30% cap)."
 
 [[area]]
 id = "configuration"
@@ -127,7 +127,7 @@ paths = ["native/ufs-read/**","patches/storage/ios26-apfs-volume/**","patches/st
 inputs = ["Actual UFS capacity/GPT evidence, SHNGROOT manifest and owner policy, original APFS/IOStorageFamily, immutable seed and retained Data marker."]
 configuration = ["OS/SystemOS read-only. After owner stock reflash:slotA/OrangeFox, dedicated64GiB unixnu, exact GUID b279731f-ccad-4ef5-a8b7-e7440cd08de3 andLBA47271680..64048895. New8GiB Data window:unixnu-relative16GiB/2097217 blocks; same seedUUID C7D77FF3-6437-4C4A-8E05-E8E239AC1641, fresh metadata cookie1535636492. Old192GiB/cookie2dde8229 evidence is historical."]
 procedure = ["Verify window/seed/marker and reject out-of-range access; preserve existing initialization and observe APFS mount and cross-boot retention."]
-findings = ["23G90 HFSX persistent Data (r20..r42, r151..r178): APFS spoof, clonefile/VNOP_LINK, installd persona, placeholder hiding, WRITE/SYNC(10), disabled-jobs, kern_exec CA_DISABLE_*, hfs_journal 128KiB cap, OSKext guards, 512MiB GPU pool, ZornBuildEpoch26, --zorn-upstream-metal overlay + VMGO>256KiB bypass (0 OOM), --display-gamut sRGB, MiniIOSurface BGRA, VerifiedRoot 974f043d support and repo-relative paths."]
+findings = ["23G90 HFSX persistent Data (r20..r245): APFS spoof, clonefile/VNOP_LINK, installd persona, race-free placeholder visibility (zorn26_staged_this_boot_mask until MigrationInfo.plist) fixing 0xe8008001 for 48/48 stock apps (Boot2 nstg=3/0/0/0/0), diagnostics cleanup, ZornModemRead26, ZornWallpaperLog26, hfs_journal 128KiB cap, OSKext guards, 512MiB GPU pool, --zorn-upstream-metal + VMGO bypass, --display-gamut sRGB, --zorn-audio-adt."]
 completion = ["Read-only system identity, bounded Data reads/writes, retained metadata and refusal/recovery errors remain traceable."]
 limits = ["Android boot/switching, power-loss and storage stress unqualified. Dedicated 64GiB unixnu retains 17 Data 8GiB and 26 Data 4GiB. Writable 23G90 APFS remains pending."]
 next_action = ["Keep verified HFSX baseline and journal/OSKext/GPU-pool guards while advancing writable 23G90 APFS."]
@@ -163,11 +163,11 @@ result = "Short-write completion passed 11 host cases and 16KiB arm64e link/pack
 id = "display"
 status = "implemented"
 components = ["GopFramebuffer"]
-paths = ["native/clock/**","native/firmware/**","native/video/**","native/ios26-video/**","scripts/check-iris-*.py","scripts/iris_*","native/display/**","scripts/*display*","scripts/*brightness*","docs/evidence/brightness-*","patches/ios26/userland/**","scripts/*posterboard*","tests/ios26-posterboard-*.c.in","scripts/zorn_ios26_CPU_presenter_trial.py","scripts/zorn_ios26_lockscreen_no_home_trial.py","scripts/zorn_ios26_no_home_adt.py","scripts/zorn_ios26_presenter_console_mode_trial.py","scripts/zorn_ios26_presenter_known_image_trial.py","scripts/zorn_ios26_presenter_refusal_trial.py","scripts/zorn_ios26_presenter_result_trial.py"]
+paths = ["native/clock/**","native/firmware/**","native/video/**","native/ios26-video/**","drivers/QcomIris/**","scripts/build-qcom-iris.py","scripts/build-zorn-poster-init.py","scripts/check-iris-*.py","scripts/iris_*","native/display/**","scripts/*display*","scripts/*brightness*","docs/evidence/brightness-*","patches/ios26/userland/**","scripts/*posterboard*","tests/ios26-posterboard-*.c.in","scripts/zorn_ios26_CPU_presenter_trial.py","scripts/zorn_ios26_lockscreen_no_home_trial.py","scripts/zorn_ios26_no_home_adt.py","scripts/zorn_ios26_presenter_console_mode_trial.py","scripts/zorn_ios26_presenter_known_image_trial.py","scripts/zorn_ios26_presenter_refusal_trial.py","scripts/zorn_ios26_presenter_result_trial.py"]
 inputs = ["GOP framebuffer0xFC400000,1440x3200,5760row bytes,32bpp; O11 DSI panel and DCS0x51/0x52."]
 configuration = ["CPU presentation/display-mode3; brightness-mode3 fixes XNU panel value64 and reads it back. Optional v19 retirement/vsync observation retains old log fields."]
 procedure = ["Bind actual linked display objects, menu and fresh log; qualify screen appearance independently of transfer counters."]
-findings = ["Historical mode3 retained; iOS26 startup-dim10 lowers boot DBV/10 to raw 15..64; v572 held 2-TE (60-61 scans/window) 552.84s; display/video source manifests scrubbed to repo-relative paths."]
+findings = ["v572 held 2-TE 552.84s; startup-dim10 sets DBV/10. r245 verified dynamic Lock Screen wallpaper (ZornPosterInit26, 20 poster extensions, MercuryPoster); added drivers/QcomIris + native/video/platform SM8650 video/SMMU driver (all host tests pass)."]
 completion = ["Correct stride/pixels, observed system output and bounded brightness readback; continuous presentation and recovery require separate tests."]
 limits = ["Single camera frames do not qualify the full observation window. Equal counters do not prove per-request pairing; independent relaxed timestamps are not consistent event pairs. Value64 is not calibrated nits/percent."]
 next_action = ["Verify sustained presentation; qualify the Iris probe and connect firmware, SMMU, HFI and HEVC decode."]
@@ -253,7 +253,7 @@ paths = ["patches/gpu/**","scripts/prepare-ios26-physical-review.py","patches/gp
 inputs = ["Cached K80 Adreno750v2/gen7-9-1 profile, fixed stock AQE/SQE/GMU/ZAP and KGSL hashes; pinned OEM and Xiaomi14/OnePlusAce5 partial references."]
 configuration = ["CPU presentation remains selected. A default-off CPU-owned backing preflight is now integrated in main device sources; one canonical compatibility full build and bounded CPU-owned-memory device trial pass. The GPU frontend and hardware activation are not selected."]
 procedure = ["Verify stock provenance and firmware requirements, explicit stopped ownership, Gen7 rings and per-command startup semantics before platform power/security/memory integration."]
-findings = ["v572 held 2-TE 552.84s. r163..r178 integrated upstream AdrenoMetal+metal2vulkan+Turnip with sRGB gamut, 60Hz trial deadline extension (160/160 CADS571 at 0x80000002) and VMGO bypass (0 MiniIOSurface OOMs); Safari/multitasking work; GPU scripts/manifests scrubbed to repo-relative paths."]
+findings = ["v572 held 2-TE 552.84s. r163..r245 integrated upstream AdrenoMetal+metal2vulkan+Turnip (0002 unaligned buffer-copy staging), sRGB gamut, 60Hz deadline, VMGO bypass, PosterBoard/SpringBoard/Wallpaper Metal allowlist and libzornposter26 overlay."]
 completion = ["Firmware authentication, owned mappings, power/clock transitions, command submission, fences, recovery and actual rendering require matching K80 device evidence and native Darwin23 ABI/link audits."]
 limits = ["FT3683 scroll on 308, clean-checkout 26 reproducibility, Iris decode and long-term stability remain open; pre-reset drain restores 1Hz ~4.5s before reboot. Sampled checks stay non-exhaustive."]
 next_action = ["Keep 60Hz through reset if desired and integrate Iris VideoToolbox decode."]
@@ -362,17 +362,21 @@ evidence = []
 
 [[area]]
 id = "audio"
-status = "planned"
+status = "implemented"
 components = []
-paths = ["docs/review-2026-10-27-official-porting.md","native/audio/**"]
+paths = ["docs/review-2026-10-27-official-porting.md","native/audio/**","drivers/ZornAudio/**","scripts/build-zorn-audio.py"]
 inputs = ["Actual DSP, codec, amplifier, clocks, firmware and board routes remain required."]
 configuration = ["Original Apple audio bundles may be retained for boot dependencies; no K80 audio endpoint is claimed."]
 procedure = ["Qualify hardware/firmware, clocks and output/input routing before playback/record tests."]
-findings = ["No speaker/ADSP playback or capture driver is loaded. On 23G90 (r52/r53), audiomxd loaded ZornNullAudio.driver (Thunderbolt transport, stereo out + mono in) and enumerated kDevice/kOutStream/kVolume through DBRNG, while Control Center slider remained fixed at 100% (SetVolume not yet invoked by SpringBoard/mediaremoted)."]
+findings = ["23G90 r245 verified SM8650 ADSP/Glink/AudioReach + dual CS35L43 I2C speaker playback (AUDIO26 st=12 err=0) via ZornAudio.driver HAL and /product/audio ADT (acoustic-id=0x1f55): ringtones, Control Center slider and hardware volume keys work with <=30% clamp (kMaxGain=0.30, +-9830)."]
 completion = ["Device-backed endpoints, playback, recording, volume and error recovery pass separately."]
-limits = ["Hardware audio, speakers and DSP power management remain unimplemented; virtual null-sink HAL Volume HUD routing is still in progress."]
-next_action = ["Trace mediaremoted/audiomxd volume IPC for the silent virtual HAL HUD; keep hardware speaker/ADSP planned."]
-evidence = []
+limits = ["Microphone capture, earpiece/headset routing and DSP sleep/power-collapse remain pending; output intentionally capped at <=30% for speaker safety."]
+next_action = ["Add microphone capture and ADSP power management while preserving the <=30% speaker protection cap."]
+
+[[area.evidence]]
+kind = "source"
+reference = "drivers/ZornAudio/ZornAudioProbe26.cpp"
+result = "SM8650 ADSP/Glink/AudioReach + CS35L43 speaker playback (<=30% +-9830 clamp) and ZornAudio.driver HAL verified on r245 Boot1/Boot2 (AUDIO26 st=12 err=0, AUDIODBG loads=1)."
 
 [[area]]
 id = "power"

@@ -112,7 +112,9 @@ static bool listed(){
     const char *process=getprogname();
     if(!process || !*process){trace(13);return false;}
     if(!strcmp(process,"backboardd") || !strcmp(process,"SBRendererService") ||
-       !strcmp(process,"com.apple.WebKit.GPU"))return true;
+       !strcmp(process,"com.apple.WebKit.GPU") || !strcmp(process,"PosterBoard") ||
+       !strcmp(process,"SpringBoard") || strstr(process,"Poster") ||
+       strstr(process,"Wallpaper"))return true;
     char path[1024];if(!adjacent("../NativeAdrenoMetal.clients",path,sizeof(path))){trace(10);return false;}
     FILE *file=fopen(path,"r");if(!file){trace(11,errno);return false;}
     char data[1024]{};const size_t bytes=fread(data,1,sizeof(data)-1,file);

@@ -1,0 +1,212 @@
+--- a/crates/metal2vulkan-runtime/src/blit.rs
++++ b/crates/metal2vulkan-runtime/src/blit.rs
+@@ -552,8 +552,15 @@
+             layout,
+         };
+         let side = Side::of(texture).with_option(option)?;
+-        let Some(copy) = buffer_copy(&side, at, size, lies, into_image)? else {
+-            return Ok(());
++        let copy = match buffer_copy(&side, at, size, lies, into_image) {
++            Ok(Some(copy)) => copy,
++            Ok(None) => return Ok(()),
++            Err(Error::Unsupported(Gap::BufferCopyAlignment { .. })) => {
++                return self.buffer_copy_via_staging(
++                    texture, &side, at, size, buffer, layout, into_image,
++                );
++            }
++            Err(err) => return Err(err),
+         };
+         if copy.slabs.is_none() {
+             self.building().count(Metric::OverlappingCopiesRefused);
+@@ -561,6 +568,191 @@
+             return Err(Error::Unsupported(Gap::OverlappingCopy { pixel_format }));
+         }
+         self.record_buffer_copies(texture, buffer, &[copy], into_image)
++    }
++
++    /// Stages a buffer-to/from-texture copy whose buffer offset or strides fail
++    /// `Gap::BufferCopyAlignment` (for example 4-byte aligned ASTC offsets) through an aligned
++    /// transient GPU staging buffer.
++    #[allow(clippy::too_many_arguments)]
++    fn buffer_copy_via_staging(
++        &mut self,
++        texture: &Texture,
++        side: &Side<'_>,
++        at: TexturePlace,
++        size: [u32; 3],
++        buffer: &Buffer,
++        layout: BufferLayout,
++        into_image: bool,
++    ) -> Result<(), Error> {
++        let d = side.descriptor;
++        let Some(unit) = side.unit else {
++            return Err(Error::Unsupported(Gap::TextureBytes {
++                pixel_format: d.pixel_format,
++            }));
++        };
++        let mut norm = size;
++        if norm[1] == 0
++            && matches!(
++                d.texture_type,
++                TextureType::Type1D | TextureType::Type1DArray
++            )
++        {
++            norm[1] = 1;
++        }
++        if norm[2] == 0 && d.texture_type != TextureType::Type3D {
++            norm[2] = 1;
++        }
++        let region = Region {
++            origin: at.origin,
++            size: norm,
++        };
++        let Some(placed) = place(d, side.base, unit.block, region, at.level, at.slice)? else {
++            return Ok(());
++        };
++        let [bw, bh] = unit.block;
++        let bytes = u64::from(unit.bytes);
++        let row = u64::from(placed.size[0].div_ceil(bw)) * bytes;
++        let rows = u64::from(placed.size[1].div_ceil(bh));
++        let images = u64::from(placed.size[2]);
++        let align = match unit.aspect {
++            vk::ImageAspectFlags::COLOR => bytes,
++            _ => 4,
++        };
++        let refused = || {
++            Error::Refused(Refusal::BufferCopyLayout {
++                offset: layout.offset,
++                bytes_per_row: layout.bytes_per_row,
++                bytes_per_image: layout.bytes_per_image,
++                len: buffer.length(),
++            })
++        };
++        let image_span = match rows {
++            1 => Some(row),
++            _ if layout.bytes_per_row < row => return Err(refused()),
++            _ => (rows - 1)
++                .checked_mul(layout.bytes_per_row)
++                .and_then(|span| span.checked_add(row)),
++        };
++        let orig_total_span = match (images, image_span) {
++            (_, None) => None,
++            (1, span) => span,
++            (_, Some(image_span)) if layout.bytes_per_image < image_span => return Err(refused()),
++            (_, Some(image_span)) => (images - 1)
++                .checked_mul(layout.bytes_per_image)
++                .and_then(|span| span.checked_add(image_span)),
++        }
++        .filter(|span| {
++            span.checked_add(layout.offset)
++                .is_some_and(|end| end <= buffer.length())
++        })
++        .ok_or_else(refused)?;
++
++        let stride_aligned = (rows == 1 || layout.bytes_per_row % bytes == 0)
++            && (images == 1 || layout.bytes_per_image % align == 0);
++        let row_length_ok = rows == 1
++            || u32::try_from(layout.bytes_per_row / bytes)
++                .ok()
++                .and_then(|elements| elements.checked_mul(bw))
++                .is_some();
++
++        let device = self.building().device.clone();
++        if stride_aligned && row_length_ok {
++            let block = device.take_block(crate::MemoryClass::Private, orig_total_span)?;
++            let staging = device.new_buffer(block.id, 0, orig_total_span, None)?;
++            drop(block);
++            let staged_layout = BufferLayout {
++                offset: 0,
++                bytes_per_row: layout.bytes_per_row,
++                bytes_per_image: layout.bytes_per_image,
++            };
++            let (vk_buf, base) = staging.device_range();
++            let staged_lies = Lies {
++                buffer: vk_buf,
++                base,
++                len: staging.length(),
++                layout: staged_layout,
++            };
++            let Some(staged_copy) = buffer_copy(side, at, norm, staged_lies, into_image)? else {
++                return Ok(());
++            };
++            let tight_readback = !into_image
++                && (rows == 1 || layout.bytes_per_row == row)
++                && (images == 1 || layout.bytes_per_image == image_span.unwrap_or(0));
++            if into_image {
++                self.copy_from_buffer_to_buffer(buffer, layout.offset, &staging, 0, orig_total_span)?;
++                return self.record_buffer_copies(texture, &staging, &[staged_copy], true);
++            }
++            self.record_buffer_copies(texture, &staging, &[staged_copy], false)?;
++            if tight_readback {
++                return self.copy_from_buffer_to_buffer(
++                    &staging,
++                    0,
++                    buffer,
++                    layout.offset,
++                    orig_total_span,
++                );
++            }
++            for img in 0..images {
++                let img_off = img * layout.bytes_per_image;
++                for r in 0..rows {
++                    let row_off = img_off + r * layout.bytes_per_row;
++                    self.copy_from_buffer_to_buffer(
++                        &staging,
++                        row_off,
++                        buffer,
++                        layout.offset + row_off,
++                        row,
++                    )?;
++                }
++            }
++            return Ok(());
++        }
++
++        let step = align.max(bytes);
++        let packed_bpr = row.checked_next_multiple_of(step).ok_or_else(refused)?;
++        let packed_bpi = packed_bpr.checked_mul(rows).ok_or_else(refused)?;
++        let staged_total = packed_bpi.checked_mul(images).ok_or_else(refused)?;
++        let block = device.take_block(crate::MemoryClass::Private, staged_total)?;
++        let staging = device.new_buffer(block.id, 0, staged_total, None)?;
++        drop(block);
++        let staged_layout = BufferLayout {
++            offset: 0,
++            bytes_per_row: packed_bpr,
++            bytes_per_image: packed_bpi,
++        };
++        let (vk_buf, base) = staging.device_range();
++        let staged_lies = Lies {
++            buffer: vk_buf,
++            base,
++            len: staging.length(),
++            layout: staged_layout,
++        };
++        let Some(staged_copy) = buffer_copy(side, at, norm, staged_lies, into_image)? else {
++            return Ok(());
++        };
++        let copy_rows = |enc: &mut Self, to_stage: bool| -> Result<(), Error> {
++            for img in 0..images {
++                for r in 0..rows {
++                    let orig_off = layout.offset
++                        + img * layout.bytes_per_image
++                        + r * layout.bytes_per_row;
++                    let stage_off = img * packed_bpi + r * packed_bpr;
++                    if to_stage {
++                        enc.copy_from_buffer_to_buffer(buffer, orig_off, &staging, stage_off, row)?;
++                    } else {
++                        enc.copy_from_buffer_to_buffer(&staging, stage_off, buffer, orig_off, row)?;
++                    }
++                }
++            }
++            Ok(())
++        };
++        if into_image {
++            copy_rows(self, true)?;
++            self.record_buffer_copies(texture, &staging, &[staged_copy], true)
++        } else {
++            self.record_buffer_copies(texture, &staging, &[staged_copy], false)?;
++            copy_rows(self, false)
++        }
+     }
+ 
+     /// Records `copies` between `texture` and `buffer`, checked, between two barriers: the first

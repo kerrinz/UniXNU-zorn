@@ -11,6 +11,10 @@ extern const unsigned char zorn_metal_buildjson_start[];
 extern const unsigned char zorn_metal_buildjson_end[];
 extern const unsigned char zorn_metal_coderes_start[];
 extern const unsigned char zorn_metal_coderes_end[];
+#ifdef ZORN_POSTER_INIT
+extern const unsigned char zorn_poster_dylib_start[];
+extern const unsigned char zorn_poster_dylib_end[];
+#endif
 
 extern int zorn_bindfs_inherit_devvp;
 volatile int32_t zorn_metal_mount_status = -1;
@@ -99,6 +103,7 @@ zorn26_metal_overlay_prepare(proc_t p)
 	int mg1 = -1, mg2 = -1;
 	/* Reclaim any previous HFSX copy before mounting ramfs over /private/var/zorn/gpu. */
 	(void)zorn26_metal_unlink(p, (user_addr_t)scratch, "/private/var/zorn/gpu/libvulkan_freedreno.dylib");
+	(void)zorn26_metal_unlink(p, (user_addr_t)scratch, "/private/var/zorn/gpu/libzornposter26.dylib");
 	(void)zorn26_metal_unlink(p, (user_addr_t)scratch, "/private/var/zorn/gpu/.turnip-sha256");
 	/* Reclaim huge regenerable coresymbolicationd cache (~571 MB) to clear VeryLowDisk. */
 	(void)zorn26_metal_unlink(p, (user_addr_t)scratch, "/private/var/root/Library/Caches/com.apple.coresymbolicationd/23G90");
@@ -195,6 +200,12 @@ zorn26_metal_overlay_prepare(proc_t p)
 	    zorn_metal_buildjson_start, buildjson_len, 0644);
 	if (!err) err = zorn26_metal_write_file(p, ctx, "/private/var/zorn/gpu/_CodeSignature/CodeResources",
 	    zorn_metal_coderes_start, coderes_len, 0644);
+#ifdef ZORN_POSTER_INIT
+	if (!err && zorn_poster_dylib_end > zorn_poster_dylib_start) {
+		err = zorn26_metal_write_file(p, ctx, "/private/var/zorn/gpu/libzornposter26.dylib",
+		    zorn_poster_dylib_start, (size_t)(zorn_poster_dylib_end - zorn_poster_dylib_start), 0755);
+	}
+#endif
 	if (err) {
 		zorn_metal_mount_status = 3500 + err;
 		goto out;
