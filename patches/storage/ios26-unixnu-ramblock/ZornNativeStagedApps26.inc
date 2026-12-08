@@ -92,6 +92,16 @@ volatile int native_staged_apps_mib = 0;
 volatile int native_staged_apps_failed = 0;
 volatile int native_staged_apps_error = 0;
 static uint64_t native_staged_apps_bytes;
+static uint64_t zorn26_installed_apps_mask = 0;
+static uint64_t zorn26_staged_this_boot_mask = 0;
+bool
+zorn26_app_placeholder_visible_this_boot(const char *name)
+{
+	uint64_t mask = __atomic_load_n(&zorn26_staged_this_boot_mask, __ATOMIC_ACQUIRE);
+	if (!mask || !name)
+		return false;
+	return (zorn26_staging_bundle_bit(name) & mask) != 0;
+}
 char native_staged_apps_path[96];   /* the file being copied, for the boot log */
 #define NATIVE_STAGED_APPS_OWNER 501
 static void
@@ -231,6 +241,10 @@ native_staged_apps_dir(proc_t p, user_addr_t scratch, vnode_t dir, char *path, s
 			}
 			const uint64_t bit = root ? zorn26_staging_bundle_bit(name) : 0;
 			if (root && !bit) continue;
+			if (root && (bit & zorn26_installed_apps_mask)) {
+				directories |= bit;
+				continue;
+			}
 			if (base + 1 + strlen(name) >= path_size) {
 				native_staged_apps_fail(ENAMETOOLONG);
 				continue;
@@ -251,6 +265,7 @@ native_staged_apps_dir(proc_t p, user_addr_t scratch, vnode_t dir, char *path, s
 						vnode_t existing = NULLVP;
 						if (vnode_lookup(path, VNODE_LOOKUP_NOFOLLOW, &existing, ctx) == 0) {
 							vnode_put(existing);
+							__atomic_fetch_or(&zorn26_staged_this_boot_mask, bit, __ATOMIC_RELEASE);
 							directories |= bit;
 							vnode_put(child);
 							path[base] = '\0';
@@ -267,6 +282,7 @@ native_staged_apps_dir(proc_t p, user_addr_t scratch, vnode_t dir, char *path, s
 						pending->at[pending->count++] = pending->used;
 						pending->used += (uint32_t)length;
 						native_staged_apps_dirs++;
+						if (bit) __atomic_fetch_or(&zorn26_staged_this_boot_mask, bit, __ATOMIC_RELEASE);
 						directories |= bit;
 					}
 				} else if (root) {
@@ -394,6 +410,132 @@ zorn26_commit_staged_apps(vfs_context_t ctx)
     return error;
 }
 
+static uint64_t
+zorn26_scan_installed_apps(vfs_context_t ctx)
+{
+    uint64_t mask = 0;
+    vnode_t apps_dir = NULLVP;
+    if (vnode_lookup("/private/var/containers/Bundle/Application", VNODE_LOOKUP_NOFOLLOW, &apps_dir, ctx) != 0)
+        return 0;
+    if (vnode_vtype(apps_dir) != VDIR || VNOP_OPEN(apps_dir, FREAD, ctx) != 0) {
+        vnode_put(apps_dir);
+        return 0;
+    }
+    const uint32_t buf_sz = 4096;
+    uint8_t *outer = kalloc_data(buf_sz, Z_WAITOK);
+    uint8_t *inner = kalloc_data(buf_sz, Z_WAITOK);
+    if (outer && inner) {
+        off_t off = 0;
+        for (int eof = 0; !eof;) {
+            uio_t uio = uio_create(1, off, UIO_SYSSPACE, UIO_READ);
+            if (!uio) break;
+            uio_addiov(uio, CAST_USER_ADDR_T(outer), buf_sz);
+            int cnt = 0;
+            int err = vnode_readdir64(apps_dir, uio, VNODE_READDIR_EXTENDED, &eof, &cnt, ctx);
+            uint32_t filled = buf_sz - (uint32_t)uio_resid(uio);
+            off = uio_offset(uio);
+            uio_free(uio);
+            if (err || !filled) break;
+            for (uint32_t at = 0; at + offsetof(struct direntry, d_name) < filled;) {
+                struct direntry *de = (struct direntry *)(outer + at);
+                if (!de->d_reclen || at + de->d_reclen > filled) break;
+                at += de->d_reclen;
+                if (!de->d_ino || !strcmp(de->d_name, ".") || !strcmp(de->d_name, "..")) continue;
+                vnode_t uuid_vp = NULLVP;
+                if (vnode_lookupat(de->d_name, VNODE_LOOKUP_NOFOLLOW | VNODE_LOOKUP_NOCROSSMOUNT, &uuid_vp, ctx, apps_dir) != 0)
+                    continue;
+                if (vnode_vtype(uuid_vp) == VDIR && VNOP_OPEN(uuid_vp, FREAD, ctx) == 0) {
+                    off_t ioff = 0;
+                    for (int ieof = 0; !ieof;) {
+                        uio_t iuio = uio_create(1, ioff, UIO_SYSSPACE, UIO_READ);
+                        if (!iuio) break;
+                        uio_addiov(iuio, CAST_USER_ADDR_T(inner), buf_sz);
+                        int icnt = 0;
+                        int ierr = vnode_readdir64(uuid_vp, iuio, VNODE_READDIR_EXTENDED, &ieof, &icnt, ctx);
+                        uint32_t ifilled = buf_sz - (uint32_t)uio_resid(iuio);
+                        ioff = uio_offset(iuio);
+                        uio_free(iuio);
+                        if (ierr || !ifilled) break;
+                        for (uint32_t iat = 0; iat + offsetof(struct direntry, d_name) < ifilled;) {
+                            struct direntry *ide = (struct direntry *)(inner + iat);
+                            if (!ide->d_reclen || iat + ide->d_reclen > ifilled) break;
+                            iat += ide->d_reclen;
+                            if (!ide->d_ino || !strcmp(ide->d_name, ".") || !strcmp(ide->d_name, "..")) continue;
+                            mask |= zorn26_staging_bundle_bit(ide->d_name);
+                        }
+                    }
+                    VNOP_CLOSE(uuid_vp, FREAD, ctx);
+                }
+                vnode_put(uuid_vp);
+            }
+        }
+    }
+    if (inner) kfree_data(inner, buf_sz);
+    if (outer) kfree_data(outer, buf_sz);
+    VNOP_CLOSE(apps_dir, FREAD, ctx);
+    vnode_put(apps_dir);
+    return mask;
+}
+
+static void
+zorn26_clean_dir_contents(proc_t p, user_addr_t scratch, const char *dir_path, int depth, vfs_context_t ctx)
+{
+    if (depth > 12) return;
+    const uint32_t buf_sz = 4096;
+    uint8_t *buf = kalloc_data(buf_sz, Z_WAITOK);
+    char *child_path = kalloc_data(MAXPATHLEN, Z_WAITOK);
+    if (!buf || !child_path) {
+        if (child_path) kfree_data(child_path, MAXPATHLEN);
+        if (buf) kfree_data(buf, buf_sz);
+        return;
+    }
+    for (int pass = 0; pass < 4096; ++pass) {
+        vnode_t dvp = NULLVP;
+        if (vnode_lookup(dir_path, VNODE_LOOKUP_NOFOLLOW, &dvp, ctx) != 0) break;
+        if (vnode_vtype(dvp) != VDIR || VNOP_OPEN(dvp, FREAD, ctx) != 0) {
+            vnode_put(dvp);
+            break;
+        }
+        uio_t uio = uio_create(1, 0, UIO_SYSSPACE, UIO_READ);
+        uint32_t filled = 0;
+        if (uio) {
+            uio_addiov(uio, CAST_USER_ADDR_T(buf), buf_sz);
+            int eof = 0, cnt = 0;
+            int err = vnode_readdir64(dvp, uio, VNODE_READDIR_EXTENDED, &eof, &cnt, ctx);
+            if (!err) filled = buf_sz - (uint32_t)uio_resid(uio);
+            uio_free(uio);
+        }
+        VNOP_CLOSE(dvp, FREAD, ctx);
+        vnode_put(dvp);
+        int removed = 0;
+        for (uint32_t at = 0; at + offsetof(struct direntry, d_name) < filled;) {
+            struct direntry *de = (struct direntry *)(buf + at);
+            if (!de->d_reclen || at + de->d_reclen > filled) break;
+            at += de->d_reclen;
+            if (!de->d_ino || !strcmp(de->d_name, ".") || !strcmp(de->d_name, "..")) continue;
+            int n = snprintf(child_path, MAXPATHLEN, "%s/%s", dir_path, de->d_name);
+            if (n <= 0 || n >= MAXPATHLEN) continue;
+            if (de->d_type == DT_DIR) {
+                zorn26_clean_dir_contents(p, scratch, child_path, depth + 1, ctx);
+                if (copyout(child_path, scratch + 0xa00, (size_t)n + 1) == 0) {
+                    struct rmdir_args req = {.path = scratch + 0xa00};
+                    int32_t res = 0;
+                    if (rmdir(p, &req, &res) == 0) removed++;
+                }
+            } else {
+                if (copyout(child_path, scratch + 0xa00, (size_t)n + 1) == 0) {
+                    struct unlink_args req = {.path = scratch + 0xa00};
+                    int32_t res = 0;
+                    if (unlink(p, &req, &res) == 0) removed++;
+                }
+            }
+        }
+        if (!removed) break;
+    }
+    kfree_data(child_path, MAXPATHLEN);
+    kfree_data(buf, buf_sz);
+}
+
 static int
 zorn26_native_staged_prepare(proc_t p)
 {
@@ -436,10 +578,16 @@ zorn26_native_staged_prepare(proc_t p)
     if (!buffer || !path) {
         error = ENOMEM;
     } else {
+        zorn26_clean_dir_contents(p, scratch, "/private/var/db/diagnostics/Persist", 0, ctx);
+        zorn26_clean_dir_contents(p, scratch, "/private/var/db/diagnostics/Special", 0, ctx);
+        zorn26_clean_dir_contents(p, scratch, "/private/var/db/diagnostics/Signpost", 0, ctx);
+        zorn26_installed_apps_mask = zorn26_scan_installed_apps(ctx);
         strlcpy(path, "/private/var/staged_system_apps", MAXPATHLEN);
         error = native_staged_apps_mkdir(p, scratch, path);
-        if (!error)
+        if (!error) {
+            zorn26_clean_dir_contents(p, scratch, path, 0, ctx);
             native_staged_apps_walk(p, scratch, source, path, MAXPATHLEN, buffer, chunk, ctx);
+        }
         if (!error && native_staged_apps_failed)
             error = native_staged_apps_error;
         if (!error)
@@ -450,8 +598,9 @@ zorn26_native_staged_prepare(proc_t p)
     mach_vm_deallocate_kernel(map, scratch, scratch_size);
     vnode_put(source);
     zorn26_finish_native_staging(error, 2);
-    printf("K80 native staged apps stage=%d files=%d MiB=%d failed=%d error=%d\n",
+    printf("K80 native staged apps stage=%d files=%d MiB=%d failed=%d error=%d smask=0x%llx\n",
            native_staged_apps_stage, native_staged_apps_files, native_staged_apps_mib,
-           native_staged_apps_failed, native_staged_apps_error);
+           native_staged_apps_failed, native_staged_apps_error,
+           (unsigned long long)zorn26_staged_this_boot_mask);
     return error;
 }

@@ -8,7 +8,7 @@ UniXNU device repository for the Redmi K80 (`zorn`, SM8650-AB, 12 GB + 256 GB). 
 
 On iOS 26.6.2, v572 sustained ordinary presentation at 2‑TE for 552.84 seconds after the operator cue. Each of 552 consecutive windows recorded 60–61 display interface scans. The operator reported stable responsiveness and returned to TWRP. Physical UI FPS and full Metal and touch acceptance remain open. [Device receipt](docs/evidence/k80-gpu-v572-manual-end-device-2026-11-22.json)
 
-On persistent HFSX Data (`hfs-nopersona-lsd-r20..r36`), all 47 full executable stock iOS 26.6.2 system apps (1.1 GiB) install and persist with `skipsetup`, and `r36` boots directly to the Lock Screen and Home Screen with stock apps visible (operator-confirmed; debug-trace and background daemon lag cleanup pending). [iOS 26 mainline](docs/ios26-mainline.md)
+On persistent HFSX Data (`hfs-nopersona-lsd-r245-apps-wp`), all 48 stock iOS 26.6.2 system apps install and persist across boots (`MigrationInfo.plist`, Boot 2 `nstg=3/0/0/0/0`) alongside dynamic Lock Screen wallpaper (`ZornPosterInit26`), WCN7850 Wi-Fi, upstream AdrenoMetal/Turnip GPU, and SM8650 ADSP/Glink/AudioReach + dual CS35L43 speaker audio with CoreAudio HAL volume slider & hardware button control (`<= 30%` speaker safety clamp; operator-confirmed). [iOS 26 mainline](docs/ios26-mainline.md)
 
 ## Repository layout
 
@@ -23,4 +23,4 @@ Start with the [iOS 26 build and evidence guide](docs/build-and-debug.md) and [d
 
 The target is `92988a43` / `zorn` / slot A with dedicated 64 GiB `unixnu` storage. Device runs require a fresh exact manifest, independent watchdog, Recovery identity and full BCB readback. Android, the retained iPadOS system and Data have explicit protected windows. [Storage map and safeguards](docs/storage-unixnu64.md)
 
-Most new code uses [BSD-2-Clause-Patent](LICENSE). PMGR retains its [MIT license](native/pmgr/LICENSE.MIT); the Linux-derived Iris video queue retains [GPL-2.0-only](native/video/upstream/GPL-2.0). Apple images, vendor binaries, private keys and generated boot images stay in the local workspace.
+Most new code uses [BSD-2-Clause-Patent](LICENSE). PMGR retains its [MIT license](native/pmgr/LICENSE.MIT); the Linux-derived Iris video queue and `drivers/QcomIris/` retain [GPL-2.0-only](drivers/QcomIris/LICENSE). Apple images, vendor binaries, private keys and generated boot images stay in the local workspace.

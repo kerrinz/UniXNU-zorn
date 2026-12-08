@@ -46,6 +46,7 @@ PATCHES = [
 ]
 K80_METAL_PATCHES = [
     REPO / 'patches/gpu/ios26-upstream-metal/0001-k80-shared-memory-wc-fallback.patch',
+    REPO / 'patches/gpu/ios26-upstream-metal/0002-k80-unaligned-buffer-copy-staging.patch',
 ]
 ALL_PATCHES = PATCHES + K80_METAL_PATCHES
 

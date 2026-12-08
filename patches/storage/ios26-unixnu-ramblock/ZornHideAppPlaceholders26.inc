@@ -23,6 +23,17 @@ zorn_is_hidden_app_placeholder(vnode_t vp)
 	const char *name = vnode_getname(vp);
 	if (!name)
 		return false;
+	extern bool zorn26_app_placeholder_visible_this_boot(const char *name) __attribute__((weak_import));
+	if (zorn26_app_placeholder_visible_this_boot && zorn26_app_placeholder_visible_this_boot(name)) {
+		vnode_t mivp = NULLVP;
+		if (vnode_lookup("/private/var/installd/Library/MobileInstallation/MigrationInfo.plist",
+		    VNODE_LOOKUP_NOFOLLOW, &mivp, vfs_context_current()) == 0) {
+			vnode_put(mivp);
+		} else {
+			vnode_putname(name);
+			return false;
+		}
+	}
 	char staged[256];
 	int n = snprintf(staged, sizeof(staged), "/private/var/staged_system_apps/%s", name);
 	vnode_putname(name);

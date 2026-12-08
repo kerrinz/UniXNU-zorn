@@ -168,6 +168,18 @@ def modify_native_output(text, include):
         '\tzorn26_boot_output_finish(&zornBootOutput,*retval,error);')
 
 
+def modify_wallpaper_output(text, include):
+    text = checked_replace(text, '#include "ZornSBOutAdapter26.inc"',
+        '#include "ZornSBOutAdapter26.inc"\n' + f'#include "{include}"')
+    hook = '\tzorn26_log_prepare(&context,fp,uio,&zornLog);'
+    text = checked_replace(text, hook, hook + '\n'
+        '\tZornWallpaperWrite26 zornWpLog;\n'
+        '\tzorn26_wp_prepare(fd,uio,&zornWpLog);')
+    hook = '\tzorn26_sbout_finish(&zornScope.write,*retval,error);'
+    return checked_replace(text, hook, hook + '\n'
+        '\tzorn26_wp_finish(&zornWpLog,*retval,error);')
+
+
 def modify_stock_vfs(text):
     inc = HERE / 'ZornStockMigrationVfs26.inc'
     text = checked_replace(text, '/*\n * Duplicate files.  Source must be a file',
@@ -527,6 +539,8 @@ def main():
                         help='record bounded usermanagerd filesystem query outcomes in CDC')
     parser.add_argument('--trace-native-boot-output', action='store_true',
                         help='sample original usermanagerd/keybagd stdout/stderr in two independent CDC slots')
+    parser.add_argument('--trace-wallpaper-output', action='store_true',
+                        help='forward SpringBoard, PosterBoard, and wallpaper extension stderr to CDC WIFILOG')
     parser.add_argument('--trace-native-fs-control', action='store_true',
                         help='record original usermanagerd/keybagd fsctl outcomes instead of stdout')
     parser.add_argument('--startup-dim10', action='store_true',
@@ -564,11 +578,19 @@ def main():
                         help='union-mount updated upstream libvulkan_freedreno.dylib over NativeAdrenoMetal.bundle')
     parser.add_argument('--zorn-upstream-metal', action='store_true',
                         help='union-mount full upstream NativeAdrenoMetal.bundle over NativeAdrenoMetal.bundle via ramfs')
+    parser.add_argument('--zorn-poster-init', action='store_true',
+                        help='inject signed libzornposter26.dylib into PosterBoard to trigger initial lock-screen poster creation')
+    parser.add_argument('--zorn-iris', action='store_true',
+                        help='enable K80 SM8650 QcomIris VPU33 hardware video decoder and AppleVideoToolboxParavirtualizationDriver')
+    parser.add_argument('--zorn-audio', action='store_true',
+                        help='enable K80 SM8650 read-only Smart PA GENI I2C and ADSP/AudioReach SPF probe')
     parser.add_argument('--zorn-diag', action='store_true',
                         help='enable periodic SYSDBG/GPUDBG/POOLDBG and DMESG streaming over WIFILOG')
     args = parser.parse_args()
     if args.zorn_upstream_turnip and args.zorn_upstream_metal:
         parser.error('--zorn-upstream-turnip and --zorn-upstream-metal are mutually exclusive')
+    if args.zorn_poster_init and not args.zorn_upstream_metal:
+        parser.error('--zorn-poster-init requires --zorn-upstream-metal')
     for name, value in vars(args).items():
         if isinstance(value, Path):
             setattr(args, name, value.resolve())
@@ -1230,6 +1252,135 @@ static unsigned zorn_gpu_serial_next265''')
             if (n > 0 && unsigned(n) < cap) return unsigned(n);
         }
         return cadencePacket571(line, cap, completed);''')
+    if args.zorn_iris:
+        iris_decls = '''extern "C" {
+void zorn26_iris_schedule(void);
+extern volatile int32_t zorn_iris_stats[24];
+extern char zorn_iris_fw_version[128];
+extern volatile uint32_t zorn_vtpv_stats[4];
+extern volatile uint32_t vt_paravirt_stage, vt_paravirt_opens, vt_paravirt_messages;
+extern volatile uint32_t vt_host_frames_in, vt_host_frames_out, vt_host_errors;
+}
+'''
+        owner_source = checked_replace(owner_source,
+            'extern "C" void zorn26_boot_stage328(unsigned stage);',
+            iris_decls + 'extern "C" void zorn26_boot_stage328(unsigned stage);')
+        hook = '    const auto root = owner->bindRoot(index, start, bytes);'
+        owner_source = checked_replace(owner_source, hook,
+            '    zorn26_iris_schedule();\n' + hook)
+        owner_source = checked_replace(owner_source,
+            '        return cadencePacket571(line, cap, completed);',
+            '''        static uint32_t lastIrisSig = 0xdeadbeefu;
+        const uint32_t curIrisSig =
+            (uint32_t(zorn_iris_stats[0]) & 0xffu) ^
+            (uint32_t(zorn_iris_stats[5]) << 8) ^
+            (uint32_t(zorn_iris_stats[18]) << 12) ^
+            (uint32_t(zorn_iris_stats[8]) << 24) ^
+            (uint32_t(zorn_iris_stats[9]) << 28) ^
+            (vt_paravirt_stage << 16) ^
+            (vt_paravirt_opens << 20) ^
+            vt_paravirt_messages ^ vt_host_frames_out ^ vt_host_errors;
+        if (curIrisSig != lastIrisSig) {
+            lastIrisSig = curIrisSig;
+            const int n = snprintf(line, cap,
+                "K80 IRIS26 st=%d err=%d mmu=%x irq=%d/%d core=%d/%x sr=%d/%d fw=%d cc=%x scm=%d/%d si=%d ctrl=%x vt=%u/%u/%u f=%u/%u/%u ver=%s\\r\\n",
+                (int)zorn_iris_stats[0], (int)zorn_iris_stats[1], (unsigned)zorn_iris_stats[2],
+                (int)zorn_iris_stats[3], (int)zorn_iris_stats[4],
+                (int)zorn_iris_stats[5], (unsigned)zorn_iris_stats[6],
+                (int)zorn_iris_stats[8], (int)zorn_iris_stats[9],
+                (int)zorn_iris_stats[10], (unsigned)zorn_iris_stats[11],
+                (int)zorn_iris_stats[12], (int)zorn_iris_stats[13],
+                (int)zorn_iris_stats[18], (unsigned)zorn_iris_stats[19],
+                (unsigned)vt_paravirt_stage, (unsigned)vt_paravirt_opens, (unsigned)vt_paravirt_messages,
+                (unsigned)vt_host_frames_in, (unsigned)vt_host_frames_out, (unsigned)vt_host_errors,
+                zorn_iris_fw_version[0] ? zorn_iris_fw_version : "-");
+            if (n > 0 && unsigned(n) < cap) return unsigned(n);
+        }
+        return cadencePacket571(line, cap, completed);''')
+    if args.zorn_audio:
+        audio_decls = '''extern "C" {
+void zorn26_audio_schedule(void);
+extern volatile int32_t zorn_audio_stats[16];
+extern volatile int32_t zorn_audio_svc_stats[8];
+extern volatile int32_t native_adsp_stats[16];
+extern volatile uint32_t zorn_audio_ar_diag[9];
+extern char native_adsp_text[96];
+void houji_adsp_glink_fifo(uint32_t out[4]);
+const void *zorn_audio_diag(void);
+}
+'''
+        owner_source = checked_replace(owner_source,
+            'extern "C" void zorn26_boot_stage328(unsigned stage);',
+            audio_decls + 'extern "C" void zorn26_boot_stage328(unsigned stage);')
+        hook = '    const auto root = owner->bindRoot(index, start, bytes);'
+        owner_source = checked_replace(owner_source, hook,
+            '    zorn26_audio_schedule();\n' + hook)
+        owner_source = checked_replace(owner_source,
+            '        return cadencePacket571(line, cap, completed);',
+            '''        static uint32_t lastAudioSig = 0xdeadbeefu;
+        const uint32_t pingPacked = zorn_audio_ar_diag[6];
+        const uint32_t pingOk = pingPacked & 0xffffu;
+        const uint32_t pingFail = pingPacked >> 16;
+        const uint32_t pingSig = ((pingFail <= 4u ? pingFail : (4u + (pingFail >> 3))) << 16) ^
+                                 (pingOk <= 4u ? pingOk : (4u + (pingOk >> 4)));
+        const uint32_t curAudioSig =
+            (uint32_t(zorn_audio_stats[0]) & 0xffu) ^
+            uint32_t(zorn_audio_stats[1]) ^
+            (uint32_t(zorn_audio_stats[3]) << 8) ^
+            (uint32_t(zorn_audio_stats[9]) << 12) ^
+            (uint32_t(zorn_audio_stats[11]) << 18) ^
+            (uint32_t(zorn_audio_stats[12]) << 20) ^
+            ((uint32_t(zorn_audio_stats[13]) >> 8) << 22) ^
+            uint32_t(zorn_audio_stats[4] ^ zorn_audio_stats[5] ^ zorn_audio_stats[6] ^ zorn_audio_stats[7]) ^
+            uint32_t((zorn_audio_svc_stats[0] << 1) ^ (zorn_audio_svc_stats[1] << 4) ^ (zorn_audio_svc_stats[3] << 7) ^ (zorn_audio_svc_stats[6] << 10)) ^
+            (uint32_t(zorn_audio_svc_stats[7]) << 16) ^
+            (zorn_audio_ar_diag[7] << 20) ^
+            (pingSig << 3);
+        if (curAudioSig != lastAudioSig) {
+            lastAudioSig = curAudioSig;
+            uint32_t fifo[4] = { 0, 0, 0, 0 };
+            houji_adsp_glink_fifo(fifo);
+            const int n = snprintf(line, cap,
+                "K80 AUDIO26 st=%d err=%x se=%x pa=%x id6c=%x id6d=%x id34=%x id35=%x mod=%d adsp=%d/%d/%d gl=%d spf=%d/%d i2ce=%x svc=%d/%d/%d/%d/%d/%d glink=%d/%d/%d/%x/%x/%x ar=%u/%x/%u/%x/%x/%u/%u ping=%u/%u alive=%u fifo=%x/%x/%x/%x txt=%.32s\\r\\n",
+                (int)zorn_audio_stats[0], (unsigned)zorn_audio_stats[1], (unsigned)zorn_audio_stats[2],
+                (unsigned)zorn_audio_stats[3], (unsigned)zorn_audio_stats[4], (unsigned)zorn_audio_stats[5],
+                (unsigned)zorn_audio_stats[6], (unsigned)zorn_audio_stats[7], (int)zorn_audio_stats[8],
+                (int)zorn_audio_stats[9], (int)zorn_audio_stats[10], (int)zorn_audio_stats[15],
+                (int)zorn_audio_stats[11], (int)zorn_audio_stats[12], (int)zorn_audio_stats[13],
+                (unsigned)zorn_audio_stats[14],
+                (int)zorn_audio_svc_stats[0], (int)zorn_audio_svc_stats[1], (int)zorn_audio_svc_stats[2],
+                (int)zorn_audio_svc_stats[3], (int)zorn_audio_svc_stats[6], (int)zorn_audio_svc_stats[7],
+                (int)native_adsp_stats[2], (int)native_adsp_stats[9], (int)native_adsp_stats[10],
+                (unsigned)native_adsp_stats[11], (unsigned)native_adsp_stats[3], (unsigned)native_adsp_stats[15],
+                (unsigned)zorn_audio_ar_diag[0], (unsigned)zorn_audio_ar_diag[1], (unsigned)zorn_audio_ar_diag[2],
+                (unsigned)zorn_audio_ar_diag[3], (unsigned)zorn_audio_ar_diag[4], (unsigned)zorn_audio_ar_diag[5],
+                (unsigned)zorn_audio_ar_diag[7],
+                (unsigned)pingOk, (unsigned)pingFail, (unsigned)zorn_audio_ar_diag[8],
+                (unsigned)fifo[0], (unsigned)fifo[1], (unsigned)fifo[2], (unsigned)fifo[3],
+                native_adsp_text[0] ? native_adsp_text : "-");
+            if (n > 0 && unsigned(n) < cap) return unsigned(n);
+        }
+        {
+            static uint32_t lastDiagSig = 0xdeadbeefu;
+            const volatile uint32_t *d = reinterpret_cast<const volatile uint32_t *>(zorn_audio_diag());
+            if (d) {
+                // ZornAudioDiag layout: [0]=count, [1]=loads, [2..33]=selector[32], [34..65]=where[32],
+                // [66]=volume_milli, [67]=volume_sets, [68]=mix_peak, [69..70]=ahead, [71]=io_frames, [72]=writes
+                const uint32_t cnt = d[0], loads = d[1], volm = d[66], vols = d[67], mpk = d[68], wr = d[72], seen = d[73];
+                const uint32_t sio = d[75], isset = d[76], setp = d[77];
+                const uint32_t sp_o = d[78], sp_s = d[79], sp_r = d[80], sp_sz = d[81];
+                const uint32_t sig = (cnt << 16) ^ (loads << 12) ^ (vols << 4) ^ (wr >> 6) ^ volm ^ (seen << 20) ^ (sio << 8) ^ (isset << 2) ^ (setp << 6) ^ sp_s ^ (mpk >> 4);
+                if (sig != lastDiagSig && (loads || cnt || vols || wr || seen || sio || isset || setp)) {
+                    lastDiagSig = sig;
+                    const int n = snprintf(line, cap,
+                        "K80 AUDIODBG loads=%u unk=%u vol=%u/%u pk=%u wr=%u seen=%x sio=%u is=%u sp=%u(%u:%x:%x:%u) u=%x/%x,%x/%x,%x/%x,%x/%x\\r\\n",
+                        loads, cnt, volm, vols, mpk, wr, seen, sio, isset, setp, sp_o, sp_s, sp_r, sp_sz,
+                        d[2], d[34], d[3], d[35], d[4], d[36], d[5], d[37]);
+                    if (n > 0 && unsigned(n) < cap) return unsigned(n);
+                }
+            }
+        }
+        return cadencePacket571(line, cap, completed);''')
     if args.startup_dim10:
         display = BUILD['REPO'] / 'native/display'
         for name in ('ZornDsiBrightness.h', 'ZornStartupBrightness26.inc'):
@@ -1387,7 +1538,7 @@ extern "C" bool zorn26_wait_persistent_start_gpu(unsigned timeoutMs)
     names = {'NativeRamBlock.cpo': driver, '1230-ZornUfsOwner26.cpo': owner,
              'MiniAppleKeyStore.cpo': source / 'MiniAppleKeyStore.cpp'}
     keystore_output = None
-    if args.trace_native_boot_output:
+    if args.trace_native_boot_output or args.trace_wallpaper_output:
         names['0748-sys_generic.o'] = source / 'sys_generic.c'
     if not args.isolated_migration:
         names['1233-ZornUfsCore26.cpo'] = source / 'ZornUfsCore26.cpp'
@@ -1441,7 +1592,7 @@ extern "C" bool zorn26_wait_persistent_start_gpu(unsigned timeoutMs)
     if args.k80_qtb_provider or args.k80_platform_uuid:
         names['IOPlatformExpert.cpo'] = source / 'IOPlatformExpert.cpp'
         sdk_recipe_pins['IOPlatformExpert.cpo'] = QTB_PLATFORM_PINS
-    if args.trace_stock_persona:
+    if args.trace_stock_persona or args.hfs_hide_app_placeholders:
         names['sys_persona.o'] = source / 'sys_persona.c'
     if args.trace_stock_keystore:
         names['MiniAppleKeyStore.cpo'] = source / 'MiniAppleKeyStore.cpp'
@@ -1492,7 +1643,13 @@ extern "C" bool zorn26_wait_persistent_start_gpu(unsigned timeoutMs)
             inputs = (obj, Path(str(obj) + '.command.json'), original)
             if tuple(BUILD['file_pin'](p)['sha256'] for p in inputs) != NATIVE_OUTPUT_PINS:
                 raise ValueError('The archived native output source, recipe, or object changed')
-            new_source.write_text(modify_native_output(original.read_text(), source / 'ZornNativeBootOutput26.inc'))
+            body = original.read_text()
+            if args.trace_native_boot_output:
+                body = modify_native_output(body, source / 'ZornNativeBootOutput26.inc')
+            if args.trace_wallpaper_output:
+                shutil.copyfile(HERE / 'ZornWallpaperLog26.inc', source / 'ZornWallpaperLog26.inc')
+                body = modify_wallpaper_output(body, source / 'ZornWallpaperLog26.inc')
+            new_source.write_text(body)
             cmd.extend(['-iquote', str(original.parent)])
         if obj.name == 'kern_event.o':
             ke_body = checked_replace(
@@ -1823,6 +1980,137 @@ extern "C" IOReturn zorn_adreno_init_pool(size_t bytes)
                 'vnode_t\nvfs_devvp(mount_t mp)\n{\n\tvnode_t vp = mp->mnt_devvp;\n\n\tif ((vp != NULLVP) && (vnode_get(vp) == 0)) {\n\t\treturn vp;\n\t}\n\n\treturn NULLVP;\n}',
                 'extern vnode_t bindfs_boot_lower_devvp(mount_t mp);\n\n'
                 'vnode_t\nvfs_devvp(mount_t mp)\n{\n\tvnode_t vp = mp->mnt_devvp;\n\n\tif ((vp != NULLVP) && (vnode_get(vp) == 0)) {\n\t\treturn vp;\n\t}\n\n\treturn bindfs_boot_lower_devvp(mp);\n}',
+            )
+            kv_body = checked_replace(
+                kv_body,
+                '#include <sys/xattr.h>\n#include <sys/kdebug.h>',
+                '#include <sys/xattr.h>\n'
+                '#include <pexpert/pexpert.h>\n'
+                '#include <sys/ioccom.h>\n'
+                '#include <sys/kdebug.h>\n\n'
+                '#define NATIVE_DATAPROTECT_XATTR "com.unixnu.dataprotect-class"\n'
+                '#define NATIVE_DATAPROTECT_CLASS_D 4\n\n'
+                'extern void zorn_wifi_log_push(const char *line) __attribute__((weak_import));\n\n'
+                'static int\n'
+                'native_dataprotect_emulated(vnode_t vp)\n'
+                '{\n'
+                '\tstatic int enabled = -1;\n'
+                '\tif (enabled < 0) {\n'
+                '\t\tuint32_t value = 1;\n'
+                '\t\tPE_parse_boot_argn("owner-dataprotect", &value, sizeof(value));\n'
+                '\t\tenabled = (value != 0);\n'
+                '\t}\n'
+                '\tmount_t mp = vnode_mount(vp);\n'
+                '\treturn enabled && mp != NULL && !(vfs_flags(mp) & MNT_CPROTECT) && !vfs_isrdonly(mp) &&\n'
+                '\t       (vnode_isreg(vp) || vnode_isdir(vp));\n'
+                '}\n\n'
+                'static void\n'
+                'native_dataprotect_getattr(vnode_t vp, struct vnode_attr *vap, vfs_context_t ctx)\n'
+                '{\n'
+                '\tuint32_t class = 0;\n'
+                '\tsize_t size = sizeof(class);\n'
+                '\tuio_t uio = uio_create(1, 0, UIO_SYSSPACE, UIO_READ);\n'
+                '\tif (uio == NULL) {\n'
+                '\t\treturn;\n'
+                '\t}\n'
+                '\tuio_addiov(uio, CAST_USER_ADDR_T(&class), sizeof(class));\n'
+                '\tif (vn_getxattr(vp, NATIVE_DATAPROTECT_XATTR, uio, &size, XATTR_NOSECURITY, ctx) != 0 || class == 0 || class > 7) {\n'
+                '\t\tclass = NATIVE_DATAPROTECT_CLASS_D;\n'
+                '\t}\n'
+                '\tuio_free(uio);\n'
+                '\tvap->va_dataprotect_class = class;\n'
+                '\tVATTR_SET_SUPPORTED(vap, va_dataprotect_class);\n'
+                '}\n\n'
+                'static void\n'
+                'native_dataprotect_setattr(vnode_t vp, struct vnode_attr *vap, vfs_context_t ctx)\n'
+                '{\n'
+                '\tuint32_t class = vap->va_dataprotect_class;\n'
+                '\tuio_t uio = uio_create(1, 0, UIO_SYSSPACE, UIO_WRITE);\n'
+                '\tif (uio == NULL) {\n'
+                '\t\treturn;\n'
+                '\t}\n'
+                '\tuio_addiov(uio, CAST_USER_ADDR_T(&class), sizeof(class));\n'
+                '\tif (vn_setxattr(vp, NATIVE_DATAPROTECT_XATTR, uio, XATTR_NOSECURITY, ctx) == 0) {\n'
+                '\t\tVATTR_SET_SUPPORTED(vap, va_dataprotect_class);\n'
+                '\t\tVATTR_CLEAR_ACTIVE(vap, va_dataprotect_class);\n'
+                '\t}\n'
+                '\tuio_free(uio);\n'
+                '}\n\n'
+                'static void\n'
+                'native_vfsj_log(u_long command, int err)\n'
+                '{\n'
+                '\tstatic int j_logged = 0;\n'
+                '\tif (j_logged >= 16 || !zorn_wifi_log_push) {\n'
+                '\t\treturn;\n'
+                '\t}\n'
+                '\tj_logged++;\n'
+                '\tchar pname[24] = { 0 };\n'
+                '\tchar line[96];\n'
+                '\tproc_selfname(pname, sizeof(pname));\n'
+                '\tsnprintf(line, sizeof(line), "VFSJ %s cmd=0x%lx err=%d", pname, command, err);\n'
+                '\tzorn_wifi_log_push(line);\n'
+                '}',
+            )
+            kv_body = checked_replace(
+                kv_body,
+                '\t_err = (*vp->v_op[vnop_getattr_desc.vdesc_offset])(&a);\n'
+                '\tDTRACE_FSINFO(getattr, vnode_t, vp);\n\n'
+                '\treturn _err;\n'
+                '}\n\n'
+                '#if 0\n'
+                '/*\n'
+                '*#\n'
+                '*#% setattr',
+                '\t_err = (*vp->v_op[vnop_getattr_desc.vdesc_offset])(&a);\n'
+                '\tDTRACE_FSINFO(getattr, vnode_t, vp);\n'
+                '\tif (_err == 0 && VATTR_IS_ACTIVE(vap, va_dataprotect_class) && native_dataprotect_emulated(vp)) {\n'
+                '\t\tnative_dataprotect_getattr(vp, vap, ctx);\n'
+                '\t}\n\n'
+                '\treturn _err;\n'
+                '}\n\n'
+                '#if 0\n'
+                '/*\n'
+                '*#\n'
+                '*#% setattr',
+            )
+            kv_body = checked_replace(
+                kv_body,
+                '\t_err = (*vp->v_op[vnop_setattr_desc.vdesc_offset])(&a);\n'
+                '\tDTRACE_FSINFO(setattr, vnode_t, vp);',
+                '\tif (VATTR_IS_ACTIVE(vap, va_dataprotect_class) && native_dataprotect_emulated(vp)) {\n'
+                '\t\tnative_dataprotect_setattr(vp, vap, ctx);\n'
+                '\t\tif (vap->va_active == 0) {\n'
+                '\t\t\treturn 0;\n'
+                '\t\t}\n'
+                '\t}\n'
+                '\t_err = (*vp->v_op[vnop_setattr_desc.vdesc_offset])(&a);\n'
+                '\tDTRACE_FSINFO(setattr, vnode_t, vp);',
+            )
+            kv_body = checked_replace(
+                kv_body,
+                '\t_err = (*vp->v_op[vnop_ioctl_desc.vdesc_offset])(&a);\n'
+                '\tDTRACE_FSINFO(ioctl, vnode_t, vp);\n\n'
+                '\treturn _err;\n'
+                '}\n\n\n'
+                '#if 0\n'
+                '/*\n'
+                '*#\n'
+                '*#% select',
+                '\t_err = (*vp->v_op[vnop_ioctl_desc.vdesc_offset])(&a);\n'
+                '\tDTRACE_FSINFO(ioctl, vnode_t, vp);\n'
+                '\tif ((_err == ENOTTY || _err == ENOTSUP) && native_dataprotect_emulated(vp) &&\n'
+                '\t    IOCGROUP(command) == \'J\') {\n'
+                '\t\tif ((command & 0xff) == 68) {\n'
+                '\t\t\treturn 0;\n'
+                '\t\t}\n'
+                '\t\tnative_vfsj_log(command, _err);\n'
+                '\t}\n\n'
+                '\treturn _err;\n'
+                '}\n\n\n'
+                '#if 0\n'
+                '/*\n'
+                '*#\n'
+                '*#% select',
             )
             new_source.write_text(kv_body)
             cmd.extend(['-iquote', str(original.parent)])
@@ -2279,7 +2567,14 @@ extern "C" IOReturn zorn_adreno_init_pool(size_t bytes)
                 calls += ('\t\terror = zorn26_prepare_session_directories(p);\n'
                           '\t\t__atomic_store_n(&zorn26_session_dir_errno, error, __ATOMIC_RELEASE);\n'
                           '\t\tif (error) goto bad_notrans;\n')
-            if args.zorn_buttons:
+            if args.zorn_audio:
+                hal_bundle_src = BUILD['REPO'].parent / 'out/zorn/ios26-stock-app-scan-inputs-23g90/zorn-audio-hal/ZornAudioBundle26.h'
+                shutil.copyfile(hal_bundle_src, source / 'ZornAudioBundle26.h')
+                hal_mount_inc = source / 'ZornAudioMount26.inc'
+                shutil.copyfile(BUILD['REPO'] / 'native/audio/ZornAudioMount26.inc', hal_mount_inc)
+                includes += f'#include "{hal_mount_inc}"\n'
+                calls += '\t\tzorn26_audio_hal_prepare(p);\n'
+            elif args.zorn_buttons:
                 hal_bundle_src = BUILD['REPO'].parent / 'out/zorn/ios26-stock-app-scan-inputs-23g90/zorn-null-audio-hal/ZornNullAudioBundle26.h'
                 shutil.copyfile(hal_bundle_src, source / 'ZornNullAudioBundle26.h')
                 hal_mount_inc = source / 'ZornNullAudioMount26.inc'
@@ -2303,6 +2598,8 @@ extern "C" IOReturn zorn_adreno_init_pool(size_t bytes)
                 shutil.copyfile(BUILD['REPO'] / 'native/gpu-owned/ZornMetalMount26.inc', metal_mount_inc)
                 if args.zorn_wifi:
                     includes += '#define ZORN_METAL_LOG_WIFI 1\n'
+                if args.zorn_poster_init:
+                    includes += '#define ZORN_POSTER_INIT 1\n'
                 includes += f'#include "{metal_mount_inc}"\n'
                 calls += '\t\tzorn26_metal_overlay_prepare(p);\n'
             body = checked_replace(original.read_text(), 'static int\nexec_activate_image(struct image_params *imgp)\n{',
@@ -2313,6 +2610,34 @@ extern "C" IOReturn zorn_adreno_init_pool(size_t bytes)
             body = checked_replace(body, '\tDTRACE_PROC1(exec, uintptr_t, excpath);',
                 '\tDTRACE_PROC1(exec, uintptr_t, excpath);\n'
                 '\tif (proc_pid(p) == 1 && !strcmp(excpath, "/sbin/launchd.ios")) {\n' + calls + '\t}\n' + extra_exec)
+            if args.zorn_poster_init:
+                body = checked_replace(
+                    body,
+                    '\tif (*p == 0 || imgp->ip_ndp == NULL) {\n'
+                    '\t\treturn false;\n'
+                    '\t}',
+                    '\tif (imgp->ip_ndp == NULL) {\n'
+                    '\t\treturn false;\n'
+                    '\t}',
+                )
+                body = checked_replace(
+                    body,
+                    '\treturn any;\n}\n\n/*\n * dada, boot-arg exec_deny',
+                    '\tif (namelen == 11 && strncmp(name, "PosterBoard", 11) == 0) {\n'
+                    '\t\tstatic const char poster_lib[] = "/System/Library/Extensions/NativeAdrenoMetal.bundle/libzornposter26.dylib";\n'
+                    '\t\tsize_t plen = sizeof(poster_lib) - 1;\n'
+                    '\t\tif (used + 1 + plen < size) {\n'
+                    '\t\t\tif (any) {\n'
+                    '\t\t\t\tenv[used++] = \':\';\n'
+                    '\t\t\t}\n'
+                    '\t\t\tmemcpy(env + used, poster_lib, plen);\n'
+                    '\t\t\tused += plen;\n'
+                    '\t\t\tenv[used] = 0;\n'
+                    '\t\t\tany = true;\n'
+                    '\t\t}\n'
+                    '\t}\n'
+                    '\treturn any;\n}\n\n/*\n * dada, boot-arg exec_deny',
+                )
             if args.hfs_hide_app_placeholders:
                 glass_anchor = '\t/* Save space for envv[] NULL terminator */'
                 glass_inject = (
@@ -2347,22 +2672,50 @@ extern "C" IOReturn zorn_adreno_init_pool(size_t bytes)
 #include <sys/fcntl.h>
 #include <sys/sysproto.h>
 #include <vm/vm_kern.h>
+bool zorn26_migration_boot_active = false;
 static void zorn26_hide_placeholders_reset_once(struct proc *p) {
 	static const char marker[] = "/private/var/.zorn26-placeholders-hidden-v20";
 	static const char *const targets[] = {
 		"/private/var/db/.zorn26-staged-apps-23G90",
 		"/private/var/installd/Library/MobileInstallation/LastBuildInfo.plist",
 		"/private/var/installd/Library/MobileInstallation/MigrationInfo.plist",
+		"/private/var/installd/Library/MobileInstallation/RoleUserMigration.plist",
+		"/private/var/installd/Library/MobileInstallation/BackedUpState/SystemAppInstallState.plist",
 		"/private/var/mobile/Library/SpringBoard/IconState.plist",
 		"/private/var/mobile/Library/Preferences/com.apple.DataMigration.plist",
 		"/private/var/mobile/Library/Preferences/com.apple.migration.plist",
 		"/private/var/mobile/Containers/Data/InternalDaemon/902831BA-D540-4ADD-AB5E-2797E63FB261/Library/Caches/com.apple.LaunchServices-20971545-v2.csstore",
 		"/private/var/mobile/Containers/Data/InternalDaemon/902831BA-D540-4ADD-AB5E-2797E63FB261/Library/Caches/SystemDataOnly-com.apple.LaunchServices-20971545-v2.csstore",
 	};
+	static const char lsd_v5_marker[] = "/private/var/.zorn26-lsd-rebuild-v5";
 	vfs_context_t ctx = vfs_context_current();
 	vnode_t vp = NULLVP;
 	if (vnode_lookup(marker, VNODE_LOOKUP_NOFOLLOW, &vp, ctx) == 0) {
 		vnode_put(vp);
+		vnode_t v5vp = NULLVP;
+		if (vnode_lookup(lsd_v5_marker, VNODE_LOOKUP_NOFOLLOW, &v5vp, ctx) == ENOENT) {
+			zorn26_migration_boot_active = true;
+			vm_map_t v5map = get_task_map(current_task());
+			mach_vm_address_t v5scratch = 0;
+			if (mach_vm_allocate_kernel(v5map, &v5scratch, PAGE_SIZE, VM_MAP_KERNEL_FLAGS_ANYWHERE()) == KERN_SUCCESS) {
+				for (size_t i = 0; i < sizeof(targets) / sizeof(targets[0]); ++i) {
+					size_t len = strlen(targets[i]) + 1;
+					if (len <= PAGE_SIZE && copyout(targets[i], (user_addr_t)v5scratch, len) == 0) {
+						struct unlink_args req = {.path = (user_addr_t)v5scratch};
+						int32_t res = 0;
+						(void)unlink(p, &req, &res);
+					}
+				}
+				mach_vm_deallocate_kernel(v5map, v5scratch, PAGE_SIZE);
+			}
+			vnode_t mkvp = NULLVP;
+			if (vnode_open(lsd_v5_marker, O_CREAT | O_EXCL | O_NOFOLLOW | FWRITE, 0644, 0, &mkvp, ctx) == 0 && mkvp) {
+				(void)vnode_close(mkvp, FWRITE, ctx);
+			}
+			return;
+		} else if (v5vp) {
+			vnode_put(v5vp);
+		}
 		/* Restore com.apple.DataMigration.plist once SystemAppMigrator has completed */
 		static const char dm_plist[] = "/private/var/mobile/Library/Preferences/com.apple.DataMigration.plist";
 		static const char mi_done[] = "/private/var/installd/Library/MobileInstallation/MigrationInfo.plist";
@@ -2487,9 +2840,23 @@ static void zorn26_hide_placeholders_reset_once(struct proc *p) {
 			} else if (dmvp2) {
 				vnode_put(dmvp2);
 			}
+		} else {
+			zorn26_migration_boot_active = true;
+			static const char staged_mk[] = "/private/var/db/.zorn26-staged-apps-23G90";
+			vm_map_t smap = get_task_map(current_task());
+			mach_vm_address_t sscratch = 0;
+			if (mach_vm_allocate_kernel(smap, &sscratch, PAGE_SIZE, VM_MAP_KERNEL_FLAGS_ANYWHERE()) == KERN_SUCCESS) {
+				if (copyout(staged_mk, (user_addr_t)sscratch, sizeof(staged_mk)) == 0) {
+					struct unlink_args req = {.path = (user_addr_t)sscratch};
+					int32_t res = 0;
+					(void)unlink(p, &req, &res);
+				}
+				mach_vm_deallocate_kernel(smap, sscratch, PAGE_SIZE);
+			}
 		}
 		return;
 	}
+	zorn26_migration_boot_active = true;
 	vm_map_t map = get_task_map(current_task());
 	mach_vm_address_t scratch = 0;
 	if (mach_vm_allocate_kernel(map, &scratch, PAGE_SIZE, VM_MAP_KERNEL_FLAGS_ANYWHERE()) == KERN_SUCCESS) {
@@ -2506,6 +2873,10 @@ static void zorn26_hide_placeholders_reset_once(struct proc *p) {
 	vnode_t mvp = NULLVP;
 	if (vnode_open(marker, O_CREAT | O_EXCL | O_NOFOLLOW | FWRITE, 0644, 0, &mvp, ctx) == 0 && mvp) {
 		(void)vnode_close(mvp, FWRITE, ctx);
+	}
+	vnode_t v5init = NULLVP;
+	if (vnode_open(lsd_v5_marker, O_CREAT | O_EXCL | O_NOFOLLOW | FWRITE, 0644, 0, &v5init, ctx) == 0 && v5init) {
+		(void)vnode_close(v5init, FWRITE, ctx);
 	}
 }
 """
@@ -2827,28 +3198,43 @@ static void zorn26_hide_placeholders_reset_once(struct proc *p) {
             new_source.write_text(body)
             cmd.extend(['-iquote', str(original.parent)])
         if obj.name == 'sys_persona.o':
-            trace = HERE/'ZornStockPersona26.inc'
-            entry = '/*\n * Syscall entry point / demux.\n */'
-            body = checked_replace(original.read_text(), entry, f'#include "{trace}"\n\n{entry}')
-            if args.trace_stock_persona_bootstrap:
-                boot_trace = HERE / 'ZornStockPersonaBootstrap26.inc'
-                alloc = 'static int\nkpersona_alloc_syscall('
-                body = checked_replace(body, alloc, f'#include "{boot_trace}"\n\n' + alloc)
-                before = '\tpersona_init_end(persona, error);\n\n\t/*'
-                body = checked_replace(body, before,
-                    '\tpersona_init_end(persona, error);\n\tzorn_stock_persona_allocated(kinfo.persona_type, path != USER_ADDR_NULL);\n\n\t/*')
-            hook = '\tdefault:\n\t\terror = ENOSYS;\n\t\tbreak;\n\t}\n\n\treturn error;'
-            body = checked_replace(body, hook,
-                hook.replace('\treturn error;', '\tzorn_stock_persona_outcome(op, error);\n\treturn error;'))
+            body = original.read_text()
+            if args.trace_stock_persona:
+                trace = HERE/'ZornStockPersona26.inc'
+                entry = '/*\n * Syscall entry point / demux.\n */'
+                body = checked_replace(body, entry, f'#include "{trace}"\n\n{entry}')
+                if args.trace_stock_persona_bootstrap:
+                    boot_trace = HERE / 'ZornStockPersonaBootstrap26.inc'
+                    alloc = 'static int\nkpersona_alloc_syscall('
+                    body = checked_replace(body, alloc, f'#include "{boot_trace}"\n\n' + alloc)
+                    before = '\tpersona_init_end(persona, error);\n\n\t/*'
+                    body = checked_replace(body, before,
+                        '\tpersona_init_end(persona, error);\n\tzorn_stock_persona_allocated(kinfo.persona_type, path != USER_ADDR_NULL);\n\n\t/*')
+                hook = '\tdefault:\n\t\terror = ENOSYS;\n\t\tbreak;\n\t}\n\n\treturn error;'
+                body = checked_replace(body, hook,
+                    hook.replace('\treturn error;', '\tzorn_stock_persona_outcome(op, error);\n\treturn error;'))
             if args.hfs_hide_app_placeholders:
                 pid_anchor = '\tpersona = persona_proc_get(pid);\n\tif (!persona) {'
                 body = checked_replace(body, pid_anchor,
+                    '\textern bool zorn26_migration_boot_active;\n'
                     '\tpersona = persona_proc_get(pid);\n'
                     '\tif (!persona && pid > 1) {\n'
                     '\t\tconst char *cname = proc_best_name(current_proc());\n'
-                    '\t\tif (cname && (strcmp(cname, "installd") == 0 ||\n'
-                    '\t\t    strcmp(cname, "installcoordinationd") == 0)) {\n'
-                    '\t\t\tpersona = persona_lookup(100);\n'
+                    '\t\tif (cname) {\n'
+                    '\t\t\tbool allow =\n'
+                    '\t\t\t    strcmp(cname, "installd") == 0 ||\n'
+                    '\t\t\t    strncmp(cname, "installcoord", 12) == 0 ||\n'
+                    '\t\t\t    strncmp(cname, "MobileInstallation", 18) == 0 ||\n'
+                    '\t\t\t    strcmp(cname, "lsd") == 0 ||\n'
+                    '\t\t\t    strcmp(cname, "containermanagerd_system") == 0;\n'
+                    '\t\t\tif (!allow && zorn26_migration_boot_active &&\n'
+                    '\t\t\t    (strcmp(cname, "containermanagerd") == 0 ||\n'
+                    '\t\t\t     strcmp(cname, "usermanagerd") == 0)) {\n'
+                    '\t\t\t\tallow = true;\n'
+                    '\t\t\t}\n'
+                    '\t\t\tif (allow) {\n'
+                    '\t\t\t\tpersona = persona_lookup(100);\n'
+                    '\t\t\t}\n'
                     '\t\t}\n'
                     '\t}\n'
                     '\tif (!persona) {')
@@ -2990,6 +3376,16 @@ static void zorn26_hide_placeholders_reset_once(struct proc *p) {
                 raise ValueError('Archived locked GPT helper changed')
             if args.populated_migration_overlay:
                 contents = '#define ZORN_POPULATED_MIGRATION_CONTROL 1\n' + contents
+            if args.zorn_audio:
+                for old, new in (
+                    ('namespace { bool writableCommandAllowed(const uint8_t *, uint32_t, uint32_t); }\n',
+                     'namespace { bool writableCommandAllowed(const uint8_t *, uint32_t, uint32_t); bool modemReadCommandAllowed(const uint8_t *, uint32_t, uint32_t); }\n'),
+                    ('!writableCommandAllowed(gHost.virt+kUcdOffset,direction,dataBytes))',
+                     '!writableCommandAllowed(gHost.virt+kUcdOffset,direction,dataBytes) &&\n      !modemReadCommandAllowed(gHost.virt+kUcdOffset,direction,dataBytes))'),
+                    ('namespace ZornUfsCore26 {\n#include "' + str(HERE / 'ZornPersistentRamBlockStore26.inc') + '"\n}',
+                     'namespace ZornUfsCore26 {\n#include "' + str(HERE / 'ZornPersistentRamBlockStore26.inc') + '"\n#include "' + str(HERE / 'ZornModemRead26.inc') + '"\n}'),
+                ):
+                    contents = checked_replace(contents, old, new)
             new_source.write_text(contents)
             cmd.extend(['-I', str(source / 'ramblock')])
         if new_source is not None:
@@ -3095,6 +3491,11 @@ static void zorn26_hide_placeholders_reset_once(struct proc *p) {
         replacements.get(path, path) + '\n'
         for path in listed
         if not (args.zorn_wifi and Path(path).name == 'houji_no_ath12k.o')
+        and not (args.zorn_audio and Path(path).name in (
+            'HoujiFirmware.cpo', '1179-HoujiFirmware.cpo',
+            'HoujiAdsp.cpo', '1180-HoujiAdsp.cpo',
+            '1181-1181-HoujiAdspTransport.cpo', '1181-HoujiAdspTransport.cpo',
+        ))
     ))
     if root_table_object:
         with new_list.open('a') as stream:
@@ -3120,6 +3521,62 @@ static void zorn26_hide_placeholders_reset_once(struct proc *p) {
             raise ValueError(f'Missing Metal bundle data object: {metal_obj}')
         with new_list.open('a') as stream:
             stream.write(str(metal_obj) + '\n')
+    if args.zorn_poster_init:
+        poster_obj = WORKSPACE / 'out/zorn/zorn-poster-init/ZornPosterInitData.o'
+        if not poster_obj.is_file():
+            raise ValueError(f'Missing PosterInit data object: {poster_obj}')
+        with new_list.open('a') as stream:
+            stream.write(str(poster_obj) + '\n')
+    if args.zorn_iris:
+        c_recipe = next(
+            (output / (Path(p).name + '.command.json') for p in replacements.values()
+             if Path(p).name.endswith('.o') and (output / (Path(p).name + '.command.json')).is_file()),
+            None,
+        )
+        cxx_recipe = next(
+            (output / (Path(p).name + '.command.json') for p in replacements.values()
+             if Path(p).name.endswith('.cpo') and (output / (Path(p).name + '.command.json')).is_file()),
+            None,
+        )
+        if not c_recipe or not cxx_recipe:
+            raise ValueError('Missing C/C++ compile recipe in kernel output for --zorn-iris')
+        iris_obj_dir = output / 'qcom-iris-objs'
+        iris_res = subprocess.run(
+            [sys.executable, str(BUILD['REPO'] / 'scripts/build-qcom-iris.py'),
+             str(iris_obj_dir), '--c-recipe', str(c_recipe), '--cxx-recipe', str(cxx_recipe)],
+            check=True, text=True, capture_output=True,
+        )
+        iris_objs = [line[4:].strip() for line in iris_res.stdout.splitlines() if line.startswith('OBJ ')]
+        if not iris_objs:
+            raise ValueError(f'build-qcom-iris.py produced no objects:\n{iris_res.stdout}\n{iris_res.stderr}')
+        with new_list.open('a') as stream:
+            for obj_path in iris_objs:
+                stream.write(obj_path + '\n')
+    if args.zorn_audio:
+        c_recipe = next(
+            (output / (Path(p).name + '.command.json') for p in replacements.values()
+             if Path(p).name.endswith('.o') and (output / (Path(p).name + '.command.json')).is_file()),
+            None,
+        )
+        cxx_recipe = next(
+            (output / (Path(p).name + '.command.json') for p in replacements.values()
+             if Path(p).name.endswith('.cpo') and (output / (Path(p).name + '.command.json')).is_file()),
+            None,
+        )
+        if not c_recipe or not cxx_recipe:
+            raise ValueError('Missing C/C++ compile recipe in kernel output for --zorn-audio')
+        audio_obj_dir = output / 'zorn-audio-objs'
+        audio_res = subprocess.run(
+            [sys.executable, str(BUILD['REPO'] / 'scripts/build-zorn-audio.py'),
+             str(audio_obj_dir), '--c-recipe', str(c_recipe), '--cxx-recipe', str(cxx_recipe)],
+            check=True, text=True, capture_output=True,
+        )
+        audio_objs = [line[4:].strip() for line in audio_res.stdout.splitlines() if line.startswith('OBJ ')]
+        if not audio_objs:
+            raise ValueError(f'build-zorn-audio.py produced no objects:\n{audio_res.stdout}\n{audio_res.stderr}')
+        with new_list.open('a') as stream:
+            for obj_path in audio_objs:
+                stream.write(obj_path + '\n')
     link = [replacements.get(arg, arg) for arg in link]
     link[list_index] = str(new_list)
     kernel = output / 'kernel.macho'
