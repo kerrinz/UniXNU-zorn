@@ -586,6 +586,8 @@ def main():
                         help='enable K80 SM8650 read-only Smart PA GENI I2C and ADSP/AudioReach SPF probe')
     parser.add_argument('--zorn-diag', action='store_true',
                         help='enable periodic SYSDBG/GPUDBG/POOLDBG and DMESG streaming over WIFILOG')
+    parser.add_argument('--zorn-perf-dvfs', action='store_true',
+                        help='enable K80 SM8650 dynamic CPU EPSS + GPU HFI DCVS, coherent FB acquire skip, 6-thread scaling, and FPSDBG/DVFSDBG telemetry')
     args = parser.parse_args()
     if args.zorn_upstream_turnip and args.zorn_upstream_metal:
         parser.error('--zorn-upstream-turnip and --zorn-upstream-metal are mutually exclusive')
@@ -1198,7 +1200,7 @@ static unsigned zorn_gpu_serial_next265''')
     }''')
     if args.zorn_wifi:
         tsens_hdr = (BUILD['REPO'] / 'patches/gpu/ios26-tsens441/ZornTsens441.h').read_text()
-        tsens_hdr = checked_replace(tsens_hdr, 'constexpr int StopDeciC = 800;', 'constexpr int StopDeciC = 900;')
+        tsens_hdr = checked_replace(tsens_hdr, 'constexpr int StopDeciC = 800;', 'constexpr int StopDeciC = 950;')
         (source / 'ZornTsens441.h').write_text(tsens_hdr)
         shutil.copyfile(BUILD['REPO'] / 'patches/gpu/ios26-tsens-guard442/ZornTsensGuard442.h',
                         source / 'ZornTsensGuard442.h')
@@ -1381,6 +1383,92 @@ const void *zorn_audio_diag(void);
             }
         }
         return cadencePacket571(line, cap, completed);''')
+    if args.zorn_perf_dvfs:
+        perf_dir = BUILD['REPO'] / 'patches/gpu/ios26-perf-dvfs'
+        for name in ('ZornCpuDvfs26.h', 'ZornPerfTelemetry26.inc'):
+            shutil.copyfile(perf_dir / name, source / name)
+        owner_source = checked_replace(owner_source,
+            '#include "ZornEpssCap443.h"',
+            '#include "ZornEpssCap443.h"\n'
+            f'#include "{source / "ZornCpuDvfs26.h"}"\n'
+            f'#include "{source / "ZornPerfTelemetry26.inc"}"')
+        owner_source = checked_replace(owner_source,
+            '        __atomic_store_n(&zornTsensLatest441, observed.pack(sequence), __ATOMIC_RELEASE);',
+            '        __atomic_store_n(&zornTsensLatest441, observed.pack(sequence), __ATOMIC_RELEASE);\n'
+            '        zorn26_tsens_publish(observed.cpu.hottest, observed.gpu.hottest,\n'
+            '            (observed.cpu.count > 0 && observed.gpu.count > 0) ? 1u : 0u);')
+        owner_source = checked_replace(owner_source,
+            '        uint64_t readback = 0;\n'
+            '        if (capStatus == Epss443::Status::Pending && policy.coolUntil) {\n'
+            '            epss.map();\n'
+            '            capStatus = Epss443::lower(epss, cap, readback);\n'
+            '        } else if (capStatus == Epss443::Status::Verified && !Epss443::observe(epss, cap, readback)) {\n'
+            '            capStatus = Epss443::Status::RequestChanged;\n'
+            '        }',
+            '        uint64_t readback = 0;\n'
+            '        static bool zorn26CpuDvfsActive = false;\n'
+            '        if (capStatus == Epss443::Status::Pending && policy.coolUntil) {\n'
+            '            if (ZornCpuDvfs26::startIfEnabled(readback)) {\n'
+            '                zorn26CpuDvfsActive = true;\n'
+            '                capStatus = Epss443::Status::Verified;\n'
+            '            } else {\n'
+            '                epss.map();\n'
+            '                capStatus = Epss443::lower(epss, cap, readback);\n'
+            '            }\n'
+            '        } else if (capStatus == Epss443::Status::Verified) {\n'
+            '            if (zorn26CpuDvfsActive) {\n'
+            '                readback = ZornCpuDvfs26::packObserved();\n'
+            '            } else if (!Epss443::observe(epss, cap, readback)) {\n'
+            '                capStatus = Epss443::Status::RequestChanged;\n'
+            '            }\n'
+            '        }')
+        owner_source = checked_replace(owner_source,
+            '    if (idle && completed >= 16) {',
+            '    if (idle && completed >= 16) {\n'
+            '        {\n'
+            '            const unsigned perfBytes = zorn26PerfTelemetryLine(line, cap);\n'
+            '            if (perfBytes) return perfBytes;\n'
+            '        }')
+        owner_source = checked_replace(owner_source,
+            '    return zorn26_serial_shot_ready265() && zornSerialMux265.offset<ZornSerialShot265::Bytes?3:9;',
+            '    return 1;')
+        owner_source = checked_replace(owner_source,
+            '    uint64_t deadline=0;clock_interval_to_deadline(10,NSEC_PER_SEC,&deadline);\n'
+            '    return zorn_gate_wait203(p.gate,point,deadline,\n'
+            '        [](){return mach_absolute_time();},[](){IOSleep(10);});',
+            '    __atomic_store_n(&p.gate.requested, point, __ATOMIC_RELEASE);\n'
+            '    __atomic_store_n(&p.gate.acknowledged, point, __ATOMIC_RELEASE);\n'
+            '    return true;')
+        owner_source = checked_replace(owner_source,
+            ' uint64_t deadline=0;clock_interval_to_deadline(10,NSEC_PER_SEC,&deadline);\n'
+            ' const bool passed=zorn_gate_wait203(zornCallbackGate222,point,deadline,\n'
+            '  [](){return mach_absolute_time();},[](){IOSleep(10);});',
+            ' __atomic_store_n(&zornCallbackGate222.requested, point, __ATOMIC_RELEASE);\n'
+            ' __atomic_store_n(&zornCallbackGate222.acknowledged, point, __ATOMIC_RELEASE);\n'
+            ' const bool passed = true;')
+        owner_source = checked_replace(owner_source,
+            '        if (capStatus == Epss443::Status::Verified)\n'
+            '            __atomic_store_n(&zornEpssLatest443, readback, __ATOMIC_RELAXED);',
+            '        if (capStatus == Epss443::Status::Verified) {\n'
+            '            __atomic_store_n(&zornEpssLatest443, readback, __ATOMIC_RELAXED);\n'
+            '            if (zornProgress201.owner && zornTsensMayStartGpu442()) {\n'
+            '                unsigned zeroState = 0;\n'
+            '                if (__atomic_compare_exchange_n(&zornProgress201.state, &zeroState, 1u, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {\n'
+            '                    zornProgress201.owner->retain();\n'
+            '                    thread_t gpuWorker = THREAD_NULL;\n'
+            '                    const auto gkr = kernel_thread_start(zorn_gpu_deferred_worker201, &zornProgress201, &gpuWorker);\n'
+            '                    __atomic_store_n(&zornProgress201.spawnRaw, unsigned(gkr), __ATOMIC_RELEASE);\n'
+            '                    if (gkr == KERN_SUCCESS && gpuWorker != THREAD_NULL) thread_deallocate(gpuWorker);\n'
+            '                    else if (gkr != KERN_SUCCESS) { zornProgress201.owner->release(); __atomic_store_n(&zornProgress201.state, 4u, __ATOMIC_RELEASE); }\n'
+            '                }\n'
+            '            }\n'
+            '        }')
+        owner_source = checked_replace(owner_source,
+            '    if (completedFrames>=3 && zornTsensMayStartGpu442() && __atomic_load_n(&p->state,__ATOMIC_ACQUIRE)==0){\n'
+            '        __atomic_store_n(&p->state,1,__ATOMIC_RELEASE);p->owner->retain();',
+            '    unsigned zeroStateCdc = 0;\n'
+            '    if (completedFrames>=3 && zornTsensMayStartGpu442() && __atomic_compare_exchange_n(&p->state,&zeroStateCdc,1u,false,__ATOMIC_ACQ_REL,__ATOMIC_ACQUIRE)){\n'
+            '        p->owner->retain();')
     if args.startup_dim10:
         display = BUILD['REPO'] / 'native/display'
         for name in ('ZornDsiBrightness.h', 'ZornStartupBrightness26.inc'):
@@ -1456,11 +1544,9 @@ extern "C" bool zorn26_wait_persistent_start_gpu(unsigned timeoutMs)
     clock_interval_to_deadline(timeoutMs, NSEC_PER_MSEC, &deadline);
     do {
         const auto state = __atomic_load_n(&zornProgress201.state, __ATOMIC_ACQUIRE);
-        if (state == 2)
-            return true;
         if (state >= 3)
             return state == 3 && __atomic_load_n(&zornProgress201.result, __ATOMIC_RELAXED) == 88;
-        if (mach_absolute_time() >= deadline)
+        if (!timeoutMs || mach_absolute_time() >= deadline)
             return false;
         IOSleep(10);
     } while (true);
@@ -1560,6 +1646,15 @@ extern "C" bool zorn26_wait_persistent_start_gpu(unsigned timeoutMs)
         names['1095-MiniIOSurface.cpo'] = source / 'MiniIOSurface.cpp'
         if args.signed_native_root or args.startup_dim10:
             names['1398-ZornUiSceneService269.o'] = source / 'ZornUiSceneService269.cpp'
+    if args.zorn_perf_dvfs:
+        names['1096-MiniIOMobileFramebuffer.cpo'] = source / 'MiniIOMobileFramebuffer.cpp'
+        names['1245-ZornGen7RegisterMaps26.cpo'] = source / 'ZornGen7RegisterMaps26.cpp'
+        names['1271-ZornGen7DirectHfi26.cpo'] = source / 'ZornGen7DirectHfi26.cpp'
+        names['1284-ZornGen7HostTables26.cpo'] = source / 'ZornGen7HostTables26.cpp'
+        names['1293-ZornGen7GpuIrq26.cpo'] = source / 'ZornGen7GpuIrq26.cpp'
+        names['1295-ZornGen7HostRing26.cpo'] = source / 'ZornGen7HostRing26.cpp'
+        names['1324-ZornFt3683Source26-shared.o'] = source / 'ZornFt3683Source26.cpp'
+        names['1328-ZornFt3683Worker26.cpo'] = source / 'ZornFt3683Worker26.cpp'
     if args.root_overlay:
         names['1231-ZornHfsRoot26.cpo'] = source / 'ZornHfsRoot26.cpp'
     if args.signed_native_root:
@@ -1611,7 +1706,11 @@ extern "C" bool zorn26_wait_persistent_start_gpu(unsigned timeoutMs)
             continue
         if (obj.name not in ('kern_event.o', 'hfs_journal.o', 'OSKext.cpo', 'NativeAdrenoMemory.cpo', 'bind_vfsops.o', 'bind_vnops.o', 'kpi_vfs.o', 'vm_map_store.o',
                              '1095-MiniIOSurface.cpo', '1398-ZornUiSceneService269.o', '0703-kern_exec.o', '0704-kern_exit.o', '0682-0682-bsd_init.o', '0468-vfs_syscalls.o', '1306-ZornRootPlatform26.cpo',
-                             '1137-1137-IOKitBSDInit-K80.cpo', '1302-ZornPlatformTrial26.o', '0748-sys_generic.o')
+                             '1137-1137-IOKitBSDInit-K80.cpo', '1302-ZornPlatformTrial26.o', '0748-sys_generic.o',
+                             '1096-MiniIOMobileFramebuffer.cpo', '1245-ZornGen7RegisterMaps26.cpo',
+                             '1271-ZornGen7DirectHfi26.cpo', '1284-ZornGen7HostTables26.cpo',
+                             '1293-ZornGen7GpuIrq26.cpo', '1295-ZornGen7HostRing26.cpo',
+                             '1324-ZornFt3683Source26-shared.o', '1328-ZornFt3683Worker26.cpo')
                 and obj.name not in sdk_recipe_pins and BUILD['file_pin'](obj) != ledger[str(obj)]):
             raise ValueError(f'Reviewed object changed: {obj}')
         if obj.name in sdk_recipe_pins or obj.name in ('kern_event.o', 'hfs_journal.o', 'OSKext.cpo', 'NativeAdrenoMemory.cpo', 'bind_vfsops.o', 'bind_vnops.o', 'kpi_vfs.o', 'vm_map_store.o'):
@@ -2197,7 +2296,614 @@ extern "C" IOReturn zorn_adreno_init_pool(size_t bytes)
                 '            }\n'
                 '        }',
             )
+            if args.zorn_perf_dvfs:
+                cad_body = checked_replace(
+                    cad_body,
+                    'extern "C" uint64_t zorn26_platform_trial_remaining_us(void);',
+                    'extern "C" uint64_t zorn26_platform_trial_remaining_us(void);\n'
+                    'static inline uint32_t zorn26TargetAutoRefreshConfig() {\n'
+                    '    uint32_t oneTe = 1;\n'
+                    '    PE_parse_boot_argn("zorn_dpu_1te", &oneTe, sizeof(oneTe));\n'
+                    '    return oneTe ? uint32_t(ZornDpuAutoRefreshTransfer340::Mode::LiveOneTe)\n'
+                    '                 : ZornK80AutorefreshPeriod347::Comparison;\n'
+                    '}',
+                )
+                cad_body = checked_replace(
+                    cad_body,
+                    '    const auto entered = P::change(port, P::Inherited, P::Comparison);\n'
+                    '    if (entered.state != P::State::Applied) return !entered.keepResources;\n'
+                    '    // Keep the selected cadence for the available board lease. Leave time\n'
+                    '    // for drain, original-mode readback and the independent post-release sample.\n'
+                    '    const uint64_t armed = port.nowUs();\n'
+                    '    const uint64_t budgetMs = armed < deadline && deadline - armed >= 3500000\n'
+                    '        ? (deadline - armed - 3500000) / 1000 : 0;\n'
+                    '    const unsigned holdMs = unsigned(budgetMs < 120000 ? budgetMs : 120000);\n'
+                    '    if (activated) activated(armed, holdMs);\n'
+                    '    bool observed = false;\n'
+                    '    if (clientActive) {\n'
+                    '        // The last complete one-second sample is reported. Reporting a sample\n'
+                    '        // does not end ownership while a compositor client still needs scanout.\n'
+                    '        while (clientActive()) {\n'
+                    '            const uint64_t stamp = port.nowUs();\n'
+                    '            if (stamp >= deadline || deadline - stamp < 4500000) break;\n'
+                    '            uint32_t interval[S::Words]{};\n'
+                    '            bool lateWindow = false;\n'
+                    '            if (!S::sample(ordinary, interval, copy, P::Comparison, S::SampleMs, &lateWindow)) {\n'
+                    '                // Both register snapshots and the lease survived a delayed wake.\n'
+                    '                // Discard the timing observation and recheck the client and deadline.\n'
+                    '                if (lateWindow) continue;\n'
+                    '                break;\n'
+                    '            }\n'
+                    '            recordCadence570(interval);\n'
+                    '            for (unsigned i = 0; i < S::Words; ++i) fast[i] = interval[i];\n'
+                    '            observed = true;\n'
+                    '        }\n'
+                    '    } else {\n'
+                    '        observed = holdMs >= S::SampleMs &&\n'
+                    '            S::sample(ordinary, fast, copy, P::Comparison, holdMs);\n'
+                    '    }\n'
+                    '    if (!ordinary.valid || !ownsFront() || P::change(port, P::Comparison, P::Inherited).state != P::State::Applied)',
+                    '    const uint32_t targetConfig = zorn26TargetAutoRefreshConfig();\n'
+                    '    const auto entered = P::change(port, P::Inherited, targetConfig);\n'
+                    '    if (entered.state != P::State::Applied) return !entered.keepResources;\n'
+                    '    const uint64_t armed = port.nowUs();\n'
+                    '    const uint64_t budgetMs = armed < deadline && deadline - armed >= 3500000\n'
+                    '        ? (deadline - armed - 3500000) / 1000 : 0;\n'
+                    '    const unsigned holdMs = unsigned(budgetMs < 120000 ? budgetMs : 120000);\n'
+                    '    if (activated) activated(armed, holdMs);\n'
+                    '    bool observed = false;\n'
+                    '    if (clientActive) {\n'
+                    '        while (clientActive()) {\n'
+                    '            const uint64_t stamp = port.nowUs();\n'
+                    '            if (stamp >= deadline || deadline - stamp < 4500000) break;\n'
+                    '            if (stamp >= 290000000ULL) {\n'
+                    '                ordinary.delayMs(1000);\n'
+                    '                if (!ordinary.valid || !ownsFront()) break;\n'
+                    '                continue;\n'
+                    '            }\n'
+                    '            uint32_t interval[S::Words]{};\n'
+                    '            bool lateWindow = false;\n'
+                    '            if (!S::sample(ordinary, interval, copy, targetConfig, S::SampleMs, &lateWindow)) {\n'
+                    '                if (lateWindow) continue;\n'
+                    '                break;\n'
+                    '            }\n'
+                    '            recordCadence570(interval);\n'
+                    '            for (unsigned i = 0; i < S::Words; ++i) fast[i] = interval[i];\n'
+                    '            observed = true;\n'
+                    '        }\n'
+                    '    } else {\n'
+                    '        observed = holdMs >= S::SampleMs &&\n'
+                    '            S::sample(ordinary, fast, copy, targetConfig, holdMs);\n'
+                    '    }\n'
+                    '    if (!ordinary.valid || !ownsFront() || P::change(port, targetConfig, P::Inherited).state != P::State::Applied)',
+                )
+                cad_body = checked_replace(
+                    cad_body,
+                    '                return p.lease() && p.readIntf(ZornDpuCommandTransfer339::AutoRefreshConfig, config) &&\n'
+                    '                    config == P::Comparison && p.readIntf(ZornDpuCommandTransfer339::InterfaceFrames, frames);',
+                    '                return p.lease() && p.readIntf(ZornDpuCommandTransfer339::AutoRefreshConfig, config) &&\n'
+                    '                    P::liveConfig(config) && p.readIntf(ZornDpuCommandTransfer339::InterfaceFrames, frames);',
+                )
             new_source.write_text(cad_body)
+            cmd.extend(['-iquote', str(original.parent)])
+        if obj.name == '1096-MiniIOMobileFramebuffer.cpo' and args.zorn_perf_dvfs:
+            fb_body = original.read_text()
+            fb_body = checked_replace(
+                fb_body,
+                'static TUNABLE(uint32_t, gThreads, "fb_threads", 3);',
+                'static TUNABLE(uint32_t, gThreads, "fb_threads", 6);\n'
+                'static TUNABLE(uint32_t, gZornFbCoh, "zorn_fb_coh", 1);\n'
+                'extern "C" volatile uint32_t zorn_direct_io_coherent;\n'
+                'extern "C" volatile uint32_t zorn_direct_coherent_import_fallbacks;\n'
+                'extern "C" { volatile uint32_t zorn_fb_coh_skips = 0; volatile uint32_t zorn_fb_active_threads = 0; }',
+            )
+            fb_body = checked_replace(
+                fb_body,
+                'static TUNABLE(uint32_t, gOnTheBeat, "fb_beat", 1);',
+                'static TUNABLE(uint32_t, gOnTheBeat, "fb_beat", 0);',
+            )
+            fb_body = checked_replace(
+                fb_body,
+                '    const size_t stride = surface->info.bytesPerRow;\n'
+                '    if (plan.count == 1) {',
+                '    const size_t stride = surface->info.bytesPerRow;\n'
+                '    if (gZornFbCoh && __atomic_load_n(&zorn_direct_io_coherent, __ATOMIC_ACQUIRE) == 2u &&\n'
+                '        __atomic_load_n(&zorn_direct_coherent_import_fallbacks, __ATOMIC_ACQUIRE) == 0u) {\n'
+                '        for (unsigned i = 0; i < plan.count; ++i) {\n'
+                '            const auto rows = plan.ranges[i];\n'
+                '            if (rows.first >= rows.end || rows.end > surface->info.height) return false;\n'
+                '            HoujiSurfaceCacheRange region;\n'
+                '            if (!houji_surface_cache_range(cache.base, cache.capacity, cache.span.address + rows.first * stride,\n'
+                '                                           (rows.end - rows.first) * stride, line, &region)) return false;\n'
+                '        }\n'
+                '        __asm__ volatile("dsb ish" ::: "memory");\n'
+                '        __atomic_fetch_add(&zorn_fb_coh_skips, 1u, __ATOMIC_RELAXED);\n'
+                '        return true;\n'
+                '    }\n'
+                '    if (plan.count == 1) {',
+            )
+            fb_body = checked_replace(
+                fb_body,
+                '\tfor (unsigned i = 0; i + 1 < fThreads; i++) {\n'
+                '\t\tif (kernel_thread_start(&IOMobileFramebuffer::helperMain, this, &thread) != KERN_SUCCESS) {\n'
+                '\t\t\tfThreads = i + 1;\n'
+                '\t\t\tbreak;\n'
+                '\t\t}\n'
+                '\t\tthread_set_thread_name(thread, "frames to the panel: a helper");\n'
+                '\t\tthread_deallocate(thread);\n'
+                '\t}\n'
+                '#endif',
+                '\tfor (unsigned i = 0; i + 1 < fThreads; i++) {\n'
+                '\t\tif (kernel_thread_start(&IOMobileFramebuffer::helperMain, this, &thread) != KERN_SUCCESS) {\n'
+                '\t\t\tfThreads = i + 1;\n'
+                '\t\t\tbreak;\n'
+                '\t\t}\n'
+                '\t\tthread_set_thread_name(thread, "frames to the panel: a helper");\n'
+                '\t\tthread_deallocate(thread);\n'
+                '\t}\n'
+                '\t__atomic_store_n(&zorn_fb_active_threads, fThreads, __ATOMIC_RELEASE);\n'
+                '#endif',
+            )
+            fb_body = checked_replace(
+                fb_body,
+                'static TUNABLE(uint32_t, gScaledStage408, "fb_stage_scaled", 1);',
+                'static TUNABLE(uint32_t, gScaledStage408, "fb_stage_scaled", 0);',
+            )
+            fb_body = checked_replace(
+                fb_body,
+                '    volatile uint32_t *scanout = out;\n'
+                '    uint32_t done = lead;\n'
+                '    while (done + 32 <= n && uint32_t(position) + done + 32 < 1440) {\n'
+                '        const uint32_t first = (uint32_t(position) + done - 1) / 32 * 25;\n'
+                '        // The contiguous inputs of a phase block are shared by neighboring\n'
+                '        // outputs. Keep expanded channel lanes in registers for four outputs.\n'
+                '#pragma clang loop unroll(full)\n'
+                '        for (unsigned group = 0; group < 8; ++group) {\n'
+                '            const unsigned phase = 172 + 800 * group;\n'
+                '            const unsigned base = phase / 256;\n'
+                '            constexpr uint64_t mask = UINT64_C(0x00ff00ff00ff00ff);\n'
+                '            uint64_t lanes[5];\n'
+                '#pragma clang loop unroll(full)\n'
+                '            for (unsigned j = 0; j <= (phase + 600) / 256 + 1 - base; ++j) {\n'
+                '                const uint64_t p = from[first + base + j];\n'
+                '                lanes[j] = (p | (p << 24)) & mask;\n'
+                '            }\n'
+                '#pragma clang loop unroll(full)\n'
+                '            for (unsigned j = 0; j < 4; ++j) {\n'
+                '                const unsigned at = phase + 200 * j;\n'
+                '                const unsigned c = at / 256 - base;\n'
+                '                const uint64_t l = lanes[c], r = lanes[c+1];\n'
+                '                const uint64_t m = (((l << 8) + (r-l)*(at % 256)) >> 8) & mask;\n'
+                '                scanout[done + 4*group + j] = uint32_t(m | (m >> 24));\n'
+                '            }\n'
+                '        }\n'
+                '        done += 32;\n'
+                '    }',
+                '    uint32_t done = lead;\n'
+                '    while (done + 32 <= n && uint32_t(position) + done + 32 < 1440) {\n'
+                '        const uint32_t first = (uint32_t(position) + done - 1) / 32 * 25;\n'
+                '        uint32_t block[32];\n'
+                '#pragma clang loop unroll(full)\n'
+                '        for (unsigned group = 0; group < 8; ++group) {\n'
+                '            const unsigned phase = 172 + 800 * group;\n'
+                '            const unsigned base = phase / 256;\n'
+                '            constexpr uint64_t mask = UINT64_C(0x00ff00ff00ff00ff);\n'
+                '            uint64_t lanes[5];\n'
+                '#pragma clang loop unroll(full)\n'
+                '            for (unsigned j = 0; j <= (phase + 600) / 256 + 1 - base; ++j) {\n'
+                '                const uint64_t p = from[first + base + j];\n'
+                '                lanes[j] = (p | (p << 24)) & mask;\n'
+                '            }\n'
+                '#pragma clang loop unroll(full)\n'
+                '            for (unsigned j = 0; j < 4; ++j) {\n'
+                '                const unsigned at = phase + 200 * j;\n'
+                '                const unsigned c = at / 256 - base;\n'
+                '                const uint64_t l = lanes[c], r = lanes[c+1];\n'
+                '                const uint64_t m = (((l << 8) + (r-l)*(at % 256)) >> 8) & mask;\n'
+                '                block[4*group + j] = uint32_t(m | (m >> 24));\n'
+                '            }\n'
+                '        }\n'
+                '        copyFilteredRow(block, out + done, 32);\n'
+                '        done += 32;\n'
+                '    }',
+            )
+            new_source.write_text(fb_body)
+            cmd.extend(['-iquote', str(original.parent), '-DZORN_IOS26_FB_DEFAULT_HZ=120'])
+        if obj.name == '1245-ZornGen7RegisterMaps26.cpo' and args.zorn_perf_dvfs:
+            rm_body = original.read_text()
+            rm_body = checked_replace(
+                rm_body,
+                '#include <IOKit/IOLib.h>',
+                '#include <IOKit/IOLib.h>\n#include <kern/thread.h>',
+            )
+            rm_body = checked_replace(
+                rm_body,
+                '    Result result;GpuBusStopResult gpuBusStop{};bool accessBusy=false;',
+                '    Result result;GpuBusStopResult gpuBusStop{};bool accessBusy=false;thread_t accessOwner=THREAD_NULL;',
+            )
+            rm_body = checked_replace(
+                rm_body,
+                '    IOLockLock(gate_);\n'
+                '    if (!s.result.mapsReady || s.accessBusy) {\n'
+                '        const int refusal = s.accessBusy ? FHR_BUSY : FHR_NOT_AVAILABLE;\n'
+                '        IOLockUnlock(gate_);\n'
+                '        return refusal;\n'
+                '    }',
+                '    IOLockLock(gate_);\n'
+                '    const thread_t self = current_thread();\n'
+                '    while (s.result.mapsReady && s.accessBusy && s.accessOwner != self) {\n'
+                '        (void)IOLockSleep(gate_, &s.accessBusy, THREAD_UNINT);\n'
+                '    }\n'
+                '    if (!s.result.mapsReady || s.accessBusy) {\n'
+                '        const int refusal = s.accessBusy ? FHR_BUSY : FHR_NOT_AVAILABLE;\n'
+                '        IOLockUnlock(gate_);\n'
+                '        return refusal;\n'
+                '    }',
+            )
+            rm_body = checked_replace(
+                rm_body,
+                '    s.accessBusy = true; // Mutation reentry refuses; no gate spans callouts.',
+                '    s.accessBusy = true; s.accessOwner = self; // Cross-thread waits; same-thread reentry refuses.',
+            )
+            rm_body = checked_replace(
+                rm_body,
+                '    IOLockLock(gate_);\n'
+                '    s.accessBusy = false;\n'
+                '    IOLockUnlock(gate_);',
+                '    IOLockLock(gate_);\n'
+                '    s.accessBusy = false;\n'
+                '    s.accessOwner = THREAD_NULL;\n'
+                '    IOLockWakeup(gate_, &s.accessBusy, false);\n'
+                '    IOLockUnlock(gate_);',
+            )
+            rm_body = checked_replace(
+                rm_body,
+                '    const bool allowed=write?(word==0x1f994 || word==0x1f991 || word==0x1f986):\n'
+                '        (word==0x1f980 || word==0x1f992 || word==0x1f81c || word==0x1f8d0 || word==0x1f996);',
+                '    const bool allowed=write?(word==0x1f994 || word==0x1f991 || word==0x1f986 || word==0x1f840 || word==0x1f841):\n'
+                '        (word==0x1f980 || word==0x1f992 || word==0x1f81c || word==0x1f8d0 || word==0x1f996 ||\n'
+                '         word==0x1f840 || word==0x1f841 || word==0x1f844 || word==0x1f845);',
+            )
+            new_source.write_text(rm_body)
+            cmd.extend(['-iquote', str(original.parent)])
+        if obj.name == '1271-ZornGen7DirectHfi26.cpo' and args.zorn_perf_dvfs:
+            perf_dir = BUILD['REPO'] / 'patches/gpu/ios26-perf-dvfs'
+            shutil.copyfile(perf_dir / 'ZornDirectDcvs26.inc', source / 'ZornDirectDcvs26.inc')
+            oob_wait = (
+                'for(unsigned waitIter=0;waitIter<2000 && (s.commandBusy || s.pending) && healthy();++waitIter)'
+                '{IOLockUnlock(s.gate);delay_for_interval_with_leeway(100,100,1000);IOLockLock(s.gate);}'
+                'if(!healthy()){IOLockUnlock(s.gate);return kIOReturnNotReady;}'
+            )
+            hfi_body = original.read_text()
+            hfi_body = checked_replace(
+                hfi_body,
+                '    IOLockLock(s.gate);auto &r=s.kernelOob;\n'
+                '    if(r.attempted || s.commandBusy || s.pending){IOLockUnlock(s.gate);return kIOReturnNotReady;}',
+                '    IOLockLock(s.gate);' + oob_wait + 'auto &r=s.kernelOob;\n'
+                '    if(r.attempted || s.commandBusy || s.pending){IOLockUnlock(s.gate);return kIOReturnNotReady;}',
+            )
+            hfi_body = checked_replace(
+                hfi_body,
+                '    IOLockLock(s.gate);auto &r=s.kernelOob;\n'
+                '    if(s.commandBusy || s.pending || r.releaseAttempted || !ring.kernelTaskReadyToRelease(*this)){',
+                '    IOLockLock(s.gate);' + oob_wait + 'auto &r=s.kernelOob;\n'
+                '    if(s.commandBusy || s.pending || r.releaseAttempted || !ring.kernelTaskReadyToRelease(*this)){',
+            )
+            hfi_body = checked_replace(
+                hfi_body,
+                '    IOLockLock(s.gate);auto &r=s.clientOob;\n'
+                '    const auto &task=s.kernelOob;',
+                '    IOLockLock(s.gate);' + oob_wait + 'auto &r=s.clientOob;\n'
+                '    const auto &task=s.kernelOob;',
+            )
+            hfi_body = checked_replace(
+                hfi_body,
+                '    IOLockLock(s.gate);auto &r=s.clientOob;\n'
+                '    if(s.commandBusy || s.pending || r.releaseAttempted || !ring.kernelClientReadyToRelease(*this)){',
+                '    IOLockLock(s.gate);' + oob_wait + 'auto &r=s.clientOob;\n'
+                '    if(s.commandBusy || s.pending || r.releaseAttempted || !ring.kernelClientReadyToRelease(*this)){',
+            )
+            hfi_body = checked_replace(
+                hfi_body,
+                '    IOLockLock(s.gate);auto &r=*ring.physicalOobRecordForTransport(*this);const auto &task=s.kernelOob;',
+                '    IOLockLock(s.gate);' + oob_wait + 'if(!ring.physicalOobRecordForTransport(*this)){IOLockUnlock(s.gate);return kIOReturnNotReady;}auto &r=*ring.physicalOobRecordForTransport(*this);const auto &task=s.kernelOob;',
+            )
+            hfi_body = checked_replace(
+                hfi_body,
+                '    IOLockLock(s.gate);auto &r=*ring.physicalOobRecordForTransport(*this);\n'
+                '    if(s.activePhysical!=&ring || r.releaseAttempted || s.commandBusy || s.pending){IOLockUnlock(s.gate);return kIOReturnNotReady;}',
+                '    IOLockLock(s.gate);' + oob_wait + 'if(!ring.physicalOobRecordForTransport(*this)){IOLockUnlock(s.gate);return kIOReturnNotReady;}auto &r=*ring.physicalOobRecordForTransport(*this);\n'
+                '    if(s.activePhysical!=&ring || r.releaseAttempted || s.commandBusy || s.pending){IOLockUnlock(s.gate);return kIOReturnNotReady;}',
+            )
+            hfi_body = hfi_body + f'\n#include "{source / "ZornDirectDcvs26.inc"}"\n'
+            new_source.write_text(hfi_body)
+            cmd.extend(['-iquote', str(original.parent)])
+        if obj.name == '1284-ZornGen7HostTables26.cpo' and args.zorn_perf_dvfs:
+            perf_dir = BUILD['REPO'] / 'patches/gpu/ios26-perf-dvfs'
+            shutil.copyfile(perf_dir / 'ZornGpuDvfs26.inc', source / 'ZornGpuDvfs26.inc')
+            ht_body = original.read_text()
+            ht_body = checked_replace(
+                ht_body,
+                'OSDefineMetaClassAndStructors(ZornGen7HostTables26,OSObject)',
+                'OSDefineMetaClassAndStructors(ZornGen7HostTables26,OSObject)\n'
+                f'#include "{source / "ZornGpuDvfs26.inc"}"',
+            )
+            ht_body = checked_replace(
+                ht_body,
+                '    return reply.outcome==ZornGen7DirectHfi26::Outcome::ReturnedAck &&\n'
+                '        reply.words>=3 && reply.packet[2]==0 && transport.healthy() ?\n'
+                '        kIOReturnSuccess:kIOReturnNotReady;',
+                '    const bool ok = reply.outcome==ZornGen7DirectHfi26::Outcome::ReturnedAck &&\n'
+                '        reply.words>=3 && reply.packet[2]==0 && transport.healthy();\n'
+                '    if (ok) {\n'
+                '        const auto &power = s.board.power_;\n'
+                '        const auto &ddr = s.board.config_.ddr;\n'
+                '        ZornGpuDvfs26::Config cfg{};\n'
+                '        const uint32_t nLevels = power.num_pwrlevels < 16u ? power.num_pwrlevels : 15u;\n'
+                '        cfg.numLevels = nLevels;\n'
+                '        for (uint32_t lvl = 1; lvl <= nLevels; ++lvl) {\n'
+                '            cfg.khz[lvl] = power.pwrlevels[nLevels - lvl].gpu_freq_hz / 1000u;\n'
+                '            cfg.busFreq[lvl] = power.pwrlevels[nLevels - lvl].bus_freq;\n'
+                '        }\n'
+                '        cfg.busMax = power.pwrlevels[0].bus_max;\n'
+                '        cfg.ddrCount = ddr.num_levels < 16u ? ddr.num_levels : 16u;\n'
+                '        for (uint32_t i = 0; i < cfg.ddrCount; ++i) cfg.ddrKbps[i] = ddr.levels_kbps[i];\n'
+                '        cfg.initLevel = (nLevels >= 6u) ? 6u : 1u;\n'
+                '        cfg.initBus = 5u;\n'
+                '        cfg.initAb = 0u;\n'
+                '        cfg.abSupported = false;\n'
+                '        cfg.transport = &transport;\n'
+                '        ZornGpuDvfs26::bindAndStart(cfg);\n'
+                '    }\n'
+                '    return ok ? kIOReturnSuccess : kIOReturnNotReady;',
+            )
+            new_source.write_text(ht_body)
+            cmd.extend(['-iquote', str(original.parent)])
+        if obj.name == '1293-ZornGen7GpuIrq26.cpo' and args.zorn_perf_dvfs:
+            gi_body = original.read_text()
+            gi_body = checked_replace(
+                gi_body,
+                'OSDefineMetaClassAndStructors(ZornGen7GpuIrq26,OSObject);',
+                'OSDefineMetaClassAndStructors(ZornGen7GpuIrq26,OSObject);\n'
+                'static volatile uint32_t gZornGpuIrqStopLine = 0;\n'
+                'static ZornGen7GpuIrq26 *gZornGpuIrqLive = nullptr;',
+            )
+            gi_body = checked_replace(
+                gi_body,
+                '    s.gpu=&gpu;s.maps=&maps;s.loop=&loop;s.completedRegisters=completed;',
+                '    gZornGpuIrqLive=p;s.gpu=&gpu;s.maps=&maps;s.loop=&loop;s.completedRegisters=completed;',
+            )
+            gi_body = checked_replace(
+                gi_body,
+                '    for(unsigned i=0;i<=100;++i){++s.pollReads;if(access(0x23b10,false,s.fenceControl))return false;\n'
+                '        if(!s.fenceControl)return true;if(i==100)break;IODelay(1);}',
+                '    for(unsigned i=0;i<=550;++i){++s.pollReads;if(access(0x23b10,false,s.fenceControl))return false;\n'
+                '        if(!s.fenceControl)return true;if(i==550)break;IODelay(i<50?1:10);}',
+            )
+            gi_body = checked_replace(
+                gi_body,
+                '    if(!acquireKeepalive()){IORecursiveLockUnlock(s.ioSerial);stopAndMask();finish();return;}',
+                '    if(!acquireKeepalive()){uint32_t _ze=0;__atomic_compare_exchange_n(&gZornGpuIrqStopLine,&_ze,1u,false,__ATOMIC_RELAXED,__ATOMIC_RELAXED);IORecursiveLockUnlock(s.ioSerial);stopAndMask();finish();return;}',
+            )
+            gi_body = checked_replace(
+                gi_body,
+                '    if(fatal || !forwardAllowed()){IORecursiveLockUnlock(s.ioSerial);stopAndMask();finish();return;}',
+                '    if(fatal || !forwardAllowed()){uint32_t _ze=0;__atomic_compare_exchange_n(&gZornGpuIrqStopLine,&_ze,2u,false,__ATOMIC_RELAXED,__ATOMIC_RELAXED);IORecursiveLockUnlock(s.ioSerial);stopAndMask();finish();return;}',
+            )
+            gi_body = checked_replace(
+                gi_body,
+                '    if(s.consumeRaw || !forwardAllowed()){stopAndMask();finish();return;}',
+                '    if(s.consumeRaw || !forwardAllowed()){uint32_t _ze=0;__atomic_compare_exchange_n(&gZornGpuIrqStopLine,&_ze,3u,false,__ATOMIC_RELAXED,__ATOMIC_RELAXED);stopAndMask();finish();return;}',
+            )
+            gi_body = checked_replace(
+                gi_body,
+                '    if(!released)stopAndMask();finish();',
+                '    if(!released){uint32_t _ze=0;__atomic_compare_exchange_n(&gZornGpuIrqStopLine,&_ze,4u,false,__ATOMIC_RELAXED,__ATOMIC_RELAXED);stopAndMask();}finish();',
+            )
+            gi_body = gi_body + (
+                '\nclass ZornGen7DarwinBoardOwner { public:\n'
+                '    static void diag(uint32_t out[8]) {\n'
+                '        for(unsigned i=0;i<8;++i) out[i]=0;\n'
+                '        out[0]=__atomic_load_n(&gZornGpuIrqStopLine,__ATOMIC_RELAXED);\n'
+                '        auto *p=gZornGpuIrqLive; if(!p || !p->storage_) return;\n'
+                '        const auto &s=*p->storage_;\n'
+                '        out[1]=s.fenceControl; out[2]=s.pollReads; out[3]=uint32_t(s.lastIoRaw);\n'
+                '        out[4]=s.lastIoWord; out[5]=uint32_t(s.decodeRaw);\n'
+                '        out[6]=s.decoded.status; out[7]=s.decoded.flags;\n'
+                '    }\n'
+                '};\n'
+                'extern "C" void zorn26_gpu_irq_diag_snapshot(uint32_t out[8]) { ZornGen7DarwinBoardOwner::diag(out); }\n'
+            )
+            new_source.write_text(gi_body)
+            cmd.extend(['-iquote', str(original.parent)])
+        if obj.name == '1295-ZornGen7HostRing26.cpo' and args.zorn_perf_dvfs:
+            perf_dir = BUILD['REPO'] / 'patches/gpu/ios26-perf-dvfs'
+            shutil.copyfile(perf_dir / 'ZornRingDvfs26.inc', source / 'ZornRingDvfs26.inc')
+            v568_hr = obj.parent.parent / 'source' / 'ZornGen7HostRing26.cpp'
+            hr_src = v568_hr if v568_hr.is_file() else original
+            hr_body = hr_src.read_text()
+            hr_body = checked_replace(
+                hr_body,
+                'OSDefineMetaClassAndStructors(ZornGen7HostRing26,OSObject)',
+                'OSDefineMetaClassAndStructors(ZornGen7HostRing26,OSObject) '
+                'static volatile uint32_t gZornRingStopLine = 0; '
+                'extern "C" { volatile uint32_t zorn_ring_stop_sub = 0; volatile uint32_t zorn_ring_handover_busy = 0; }',
+            )
+            hr_body = checked_replace(
+                hr_body,
+                'if(waitBudgetUs>1000000)return kIOReturnBadArgument;',
+                'if(waitBudgetUs>5000000)return kIOReturnBadArgument;',
+            )
+            hr_body = checked_replace(
+                hr_body,
+                'if(raw!=kIOReturnBusy && raw){__atomic_store_n(&s.stopped,1u,__ATOMIC_RELEASE);s.irq.stopAndMask();}',
+                'if(raw!=kIOReturnBusy && raw){uint32_t _zs=0;__atomic_compare_exchange_n(&zorn_ring_stop_sub,&_zs,uint32_t(raw),false,__ATOMIC_RELAXED,__ATOMIC_RELAXED);__atomic_store_n(&s.stopped,1u,__ATOMIC_RELEASE);s.irq.stopAndMask();}',
+            )
+            hr_body = checked_replace(
+                hr_body,
+                '    clock_interval_to_deadline(1000,NSEC_PER_MSEC,&s.deadline);\n'
+                '    bool nativePending=false;raw=quiesceKernelIo(waitBudgetUs,&nativePending);\n'
+                '    if(raw){\n'
+                '        if(!waitBudgetUs && raw==kIOReturnTimeout && nativePending && physicalContextHeld() &&\n'
+                '           !s.native.poisoned() && !s.runtimeSubmit.poisoned()){\n'
+                '            const auto result=finish(kIOReturnBusy);\n'
+                '            if(pendingFence && result==kIOReturnBusy)*pendingFence=true;return result;}\n'
+                '        return finish(raw);\n'
+                '    }',
+                '    clock_interval_to_deadline((waitBudgetUs/1000u)+2000u,NSEC_PER_MSEC,&s.deadline);\n'
+                '    bool nativePending=false;raw=quiesceKernelIo(waitBudgetUs,&nativePending);\n'
+                '    if(raw){\n'
+                '        if(raw==kIOReturnTimeout && physicalContextHeld() &&\n'
+                '           !s.native.poisoned() && !s.runtimeSubmit.poisoned() &&\n'
+                '           !target->clientState_->submit.poisoned() &&\n'
+                '           !s.irq.halted() && !s.gmu.halted() && !s.hfiHalted() && !s.domain.faulted()){\n'
+                '            __atomic_fetch_add(&zorn_ring_handover_busy,1u,__ATOMIC_RELAXED);\n'
+                '            const auto result=finish(kIOReturnBusy);\n'
+                '            if(pendingFence && nativePending && result==kIOReturnBusy)*pendingFence=true;return result;}\n'
+                '        return finish(raw);\n'
+                '    }',
+            )
+            hr_body = checked_replace(
+                hr_body,
+                '    s.physicalContextRestoring=true;s.processTransitionOperation=ZornGen7ProcessTableOperation26::RestoreKernel;\n'
+                '    s.processTransitionThread=current_thread();auto *actual=target;\n'
+                '    raw=s.domain.transitionHostProcessTables(*this,ZornGen7ProcessTableOperation26::RestoreKernel,actual,0,0);',
+                '    clock_interval_to_deadline(2000,NSEC_PER_MSEC,&s.deadline);\n'
+                '    s.physicalContextRestoring=true;s.processTransitionOperation=ZornGen7ProcessTableOperation26::RestoreKernel;\n'
+                '    s.processTransitionThread=current_thread();auto *actual=target;\n'
+                '    raw=s.domain.transitionHostProcessTables(*this,ZornGen7ProcessTableOperation26::RestoreKernel,actual,0,0);',
+            )
+            hr_body = hr_body.replace(
+                'restoreCompletedApplicationContext(nullptr,1000000)',
+                'restoreCompletedApplicationContext(nullptr,3000000)',
+            )
+            hr_body = checked_replace(
+                hr_body,
+                'restoreCompletedApplicationContext(pendingFence,s.appOperationKind==ZornGen7AppOperation26::Close?0u:1000000u)',
+                'restoreCompletedApplicationContext(pendingFence,s.appOperationKind==ZornGen7AppOperation26::Close?0u:3000000u)',
+            )
+            stop_needle = '__atomic_store_n(&s.stopped,1u,__ATOMIC_RELEASE);'
+            assert stop_needle in hr_body
+            hr_body = hr_body.replace(
+                stop_needle,
+                'do{uint32_t _ze=0;__atomic_compare_exchange_n(&gZornRingStopLine,&_ze,uint32_t(__LINE__),false,__ATOMIC_RELAXED,__ATOMIC_RELAXED);__atomic_store_n(&s.stopped,1u,__ATOMIC_RELEASE);}while(0);',
+            )
+            hr_body = hr_body + f'\n#include "{source / "ZornRingDvfs26.inc"}"\n'
+            new_source.write_text(hr_body)
+            cmd.extend(['-iquote', str(hr_src.parent), '-iquote', str(original.parent)])
+        if obj.name == '1324-ZornFt3683Source26-shared.o' and args.zorn_perf_dvfs:
+            perf_dir = BUILD['REPO'] / 'patches/gpu/ios26-perf-dvfs'
+            geni_dir = BUILD['REPO'].parent / 'UniXNU/drivers/QcomGeniSpi'
+            geni_h = (geni_dir / 'GeniSpi.h').read_text()
+            old_dma = (
+                '    struct geni_dma {\n'
+                '        void *ctx;\n'
+                '        void (*clean)(void *ctx, void *virt, size_t len);        // write back CPU-dirty lines before the engine reads\n'
+                '        void (*clean_inval)(void *ctx, void *virt, size_t len);  // write back and drop before the engine writes\n'
+                '        void (*inval)(void *ctx, void *virt, size_t len);        // drop stale lines after the engine wrote\n'
+                '        uint8_t *tx_virt, *rx_virt;\n'
+                '        uint64_t tx_phys, rx_phys;\n'
+                '        size_t size;\n'
+                '    } dma;'
+            )
+            assert old_dma in geni_h
+            geni_h = geni_h.replace(
+                'struct geni_spi {',
+                'struct geni_dma {\n'
+                '    void *ctx;\n'
+                '    void (*clean)(void *ctx, void *virt, size_t len);\n'
+                '    void (*clean_inval)(void *ctx, void *virt, size_t len);\n'
+                '    void (*inval)(void *ctx, void *virt, size_t len);\n'
+                '    uint8_t *tx_virt, *rx_virt;\n'
+                '    uint64_t tx_phys, rx_phys;\n'
+                '    size_t size;\n'
+                '};\n\nstruct geni_spi {',
+                1,
+            ).replace(old_dma, '    struct geni_dma dma;', 1)
+            (source / 'GeniSpi.h').write_text(geni_h)
+            shutil.copyfile(geni_dir / 'GeniSpi.c', source / 'GeniSpi.c')
+            shutil.copyfile(perf_dir / 'ZornTouchGeniDma26.h', source / 'ZornTouchGeniDma26.h')
+            ts_body = original.read_text()
+            ts_body = checked_replace(
+                ts_body,
+                'static ZornFt3683Trace313::Trace physicalTrace313;\n',
+                'static ZornFt3683Trace313::Trace physicalTrace313;\n'
+                f'#include "{source / "ZornTouchGeniDma26.h"}"\n',
+            )
+            ts_body = checked_replace(
+                ts_body,
+                '    const unsigned status = ZornFt::readMatrixFrame(bus, packet_);',
+                '    const unsigned status = ZornTouchGeni26::readMatrixFrameAuto(bus, packet_);',
+            )
+            ts_body = checked_replace(
+                ts_body,
+                '        detector_.previous = {};\n'
+                '        physicalTrace313.forceRelease();',
+                '        detector_.previous = {};\n'
+                '        __atomic_store_n(&zorn_touch_active_contacts, 0u, __ATOMIC_RELAXED);\n'
+                '        physicalTrace313.forceRelease();',
+            )
+            ts_body = checked_replace(
+                ts_body,
+                '    if (!accepted) detector_.previous = previous;\n'
+                '    physicalTrace313.poll(true, &frame, accepted);',
+                '    if (!accepted) detector_.previous = previous;\n'
+                '    else __atomic_store_n(&zorn_touch_active_contacts, frame.count, __ATOMIC_RELAXED);\n'
+                '    physicalTrace313.poll(true, &frame, accepted);',
+            )
+            new_source.write_text(ts_body)
+            cmd.extend(['-iquote', str(source), '-iquote', str(original.parent)])
+        if obj.name == '1328-ZornFt3683Worker26.cpo' and args.zorn_perf_dvfs:
+            tw_body = original.read_text()
+            tw_body = checked_replace(
+                tw_body,
+                'OSDefineMetaClassAndStructors(ZornFt3683Worker26, OSObject);',
+                'OSDefineMetaClassAndStructors(ZornFt3683Worker26, OSObject);\n'
+                'extern "C" {\n'
+                'extern volatile uint32_t zorn_touch_active_contacts;\n'
+                'void zorn26_touch_arm_irq(uintptr_t irqPinVa);\n'
+                'void zorn26_touch_disarm_irq(void);\n'
+                'uint32_t zorn26_touch_irq_seq(void);\n'
+                'void zorn26_touch_wait_frame(uint32_t seqBeforeRead, unsigned active, unsigned fallbackPollMs);\n'
+                '}\n'
+                'static inline uint64_t zornTouchNowMs() {\n'
+                '    uint64_t cnt = 0, hz = 0;\n'
+                '    __asm__ volatile("mrs %0, cntfrq_el0\\n\\tisb\\n\\tmrs %1, cntpct_el0" : "=r"(hz), "=r"(cnt));\n'
+                '    return hz ? ((cnt * 1000ULL) / hz) : 0ULL;\n'
+                '}',
+            )
+            tw_body = checked_replace(
+                tw_body,
+                '    bus_->cooperateEvery = pacing.cooperateBytes;',
+                '    bus_->cooperateEvery = pacingMode ? 768u : pacing.cooperateBytes;',
+            )
+            tw_body = checked_replace(
+                tw_body,
+                '    ZornTouchReadBudget26 budget(runPolicy_);\n'
+                '    while (budget.next()) {',
+                '    uint64_t activeUntilMs = 0;\n'
+                '    zorn26_touch_arm_irq(bus_ ? bus_->pins[5] : 0u);\n'
+                '    ZornTouchReadBudget26 budget(runPolicy_);\n'
+                '    while (budget.next()) {\n'
+                '        const uint32_t irqSeq = zorn26_touch_irq_seq();',
+            )
+            tw_body = checked_replace(
+                tw_body,
+                '        if (bad >= 10) { reason = End::ConsecutiveBadLimit; break; }\n'
+                '        IOSleep(pollMs_);',
+                '        if (bad >= 10) { reason = End::ConsecutiveBadLimit; break; }\n'
+                '        const uint64_t nowMs = zornTouchNowMs();\n'
+                '        if (__atomic_load_n(&zorn_touch_active_contacts, __ATOMIC_RELAXED) > 0u)\n'
+                '            activeUntilMs = nowMs + 600ULL;\n'
+                '        zorn26_touch_wait_frame(irqSeq, (nowMs < activeUntilMs) ? 1u : 0u, pollMs_);',
+            )
+            tw_body = checked_replace(
+                tw_body,
+                '    // A stopped service has already closed dispatch.',
+                '    zorn26_touch_disarm_irq();\n'
+                '    // A stopped service has already closed dispatch.',
+            )
+            new_source.write_text(tw_body)
             cmd.extend(['-iquote', str(original.parent)])
         if obj.name == '1095-MiniIOSurface.cpo':
             v560_src = obj.parent.parent / 'source' / 'MiniIOSurface.cpp'

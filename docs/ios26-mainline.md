@@ -1,5 +1,20 @@
 # K80 iOS 26 主线
 
+## GPU/CPU DVFS 性能优化与硬件 GENI DMA 中断触控（r253）
+
+在 `r245` 功能基线上新增 `patches/gpu/ios26-perf-dvfs/` 与 `build-writable.py --zorn-perf-dvfs`，解决帧率瓶颈、温控掉频与触控忙等轮询问题：
+
+1. **硬件 QUP1 SE4 GENI SE DMA SPI + GPIO 162 中断触控（`ZornTouchGeniDma26.h`）**：
+   - 复用上游 `UniXNU/drivers/QcomGeniSpi/GeniSpi.c`，按 SM8650 硬件配置 GCC 时钟、QUP Wrapper 1 SE4（`0x00a90000`、GIC INTID `389`）、APPS SMMU SID `0xa3` 独立 VA64 bypass bank 与 `GPIO 48..51` 复用，实现 12 MHz DMA 读帧并在传输期间挂 SE4 IRQ 休眠。
+   - 接入 TLMM `GPIO 162` 负沿中断（GIC INTID `240`、`intr_target_bit=8`）驱动帧采集，取代原 GPIO bit-bang 轮询；若硬件初始化或首帧失败则自动恢复引脚并平滑回退。
+   - `r253` 实机核验：`tch=135/1390/0/m2(c)/iq1:24021/24030`，稳定 `~135 Hz`、`1.34–1.42 ms`/帧、0 重试。
+2. **SM8650 四簇 CPU DVFS 与 TSENS 温控保底（`ZornCpuDvfs26.h`）**：
+   - 基于 SM8650 EPSS 4-domain LUT 按实际 CPU 利用率动态调频，温控节拍对齐 TSENS 采样（`260 ms`），软温控采用 EMA 滤波（硬保护 `92.0°C` 保持原始温度直通），低于 `92.0°C` 时 Silver 簇（CPU 0/1）保底 `~1.34 GHz` 并优先降低 Prime/Gold，消除交互期内核线程饥饿。
+3. **Adreno 750 GMU HFI DCVS、Handover 防误锁死与帧缓冲优化（`ZornGpuDvfs26.inc`、`ZornRingDvfs26.inc`、`ZornDirectDcvs26.inc`、`ZornPerfTelemetry26.inc`）**：
+   - 接入 Adreno 750 GMU HFI DCVS（支持至 903 MHz）并串行化 GMU MMIO 访问；开启一致性帧缓冲免刷缓存（`zorn_fb_coh_skips`）与 6 线程显示拷贝（`fb_threads=6`、`fb_beat=0`）。
+   - 修复 `ZornGen7HostRing26::restoreCompletedApplicationContext` 的 `s.deadline` 竞态并放宽切换预算（`3000 ms`），硬件健康时超时返回 `kIOReturnBusy` 重试而非置死 `s.stopped = 1`。
+   - `r253` 完整 300 s 真机核验：交互/动画窗口实测 **`97.2 FPS`** / **`94.8 FPS`** / **`82.7 FPS`**，全程 `stop=0/0/0 hb=0`（无卡死），静态待机 CPU/GPU 温度回落至 **`46.5°C / 45.1°C`**，操作者确认触控跟手度与动画流畅度显著提升。
+
 ## 扬声器音频、系统 App 与锁屏动态壁纸主线（r245）
 
 在已验证的上游 AdrenoMetal／Turnip GPU 与 WCN7850 Wi-Fi 基线上，完成 SM8650 硬件扬声器音频、锁屏动态壁纸、48/48 原厂系统 App 迁移竞态根治以及 `QcomIris` 视频驱动引入：

@@ -10,6 +10,8 @@ v572 在操作提示后持续保持 2‑TE 普通呈现 552.84 秒。552 个连�
 
 持久化 HFSX Data 主线（`hfs-nopersona-lsd-r245-apps-wp`）已实机验证全部 48 个原厂 iOS 26.6.2 系统 App 安装与跨启动保留（`MigrationInfo.plist`、二次正常启动 `nstg=3/0/0/0/0`）、锁屏动态壁纸（`ZornPosterInit26`）、WCN7850 Wi-Fi、上游 AdrenoMetal／Turnip GPU 以及 SM8650 ADSP／Glink／AudioReach + 双 CS35L43 扬声器音频与音量条／物理音量键联动（`≤ 30%` 硬件保护上限）。[iOS 26 主线](docs/ios26-mainline.md)
 
+性能与触控主线（`hfs-nopersona-lsd-r253-perf-geni-irq-fix`，`--zorn-perf-dvfs`）已实机验证 SM8650 四簇 CPU DVFS + TSENS 温控、Adreno 750 GMU HFI DCVS（最高 903 MHz）、一致性帧缓冲免刷缓存与硬件 QUP1 SE4 GENI SE DMA SPI（12 MHz）+ TLMM GPIO 162 负沿中断触控（`~135 Hz`、0 重试、`1.34–1.42 ms`/帧），交互窗口峰值 **`97.2 FPS`**、零致命 GPU 环停机（`stop=0/0/0 hb=0`）、静态待机温度回落至 `46.5°C / 45.1°C`（操作者确认跟手度与动画流畅度显著提升）。
+
 ## 目录
 
 - `native/`、`soc/sm8650/`、`patches/` 和 `scripts/` 存放内核集成、板级资源、构建与验证工具。

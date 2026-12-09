@@ -10,6 +10,8 @@ On iOS 26.6.2, v572 sustained ordinary presentation at 2‑TE for 552.84 seconds
 
 On persistent HFSX Data (`hfs-nopersona-lsd-r245-apps-wp`), all 48 stock iOS 26.6.2 system apps install and persist across boots (`MigrationInfo.plist`, Boot 2 `nstg=3/0/0/0/0`) alongside dynamic Lock Screen wallpaper (`ZornPosterInit26`), WCN7850 Wi-Fi, upstream AdrenoMetal/Turnip GPU, and SM8650 ADSP/Glink/AudioReach + dual CS35L43 speaker audio with CoreAudio HAL volume slider & hardware button control (`<= 30%` speaker safety clamp; operator-confirmed). [iOS 26 mainline](docs/ios26-mainline.md)
 
+On `hfs-nopersona-lsd-r253-perf-geni-irq-fix` (`--zorn-perf-dvfs`), SM8650 4-cluster CPU DVFS with TSENS thermal guard, Adreno 750 GMU HFI DCVS (up to 903 MHz), coherent framebuffer acquire skip, and hardware QUP1 SE4 GENI SE DMA SPI (12 MHz) + TLMM GPIO 162 falling-edge interrupt touch (`~135 Hz`, 0 retries, `1.34–1.42 ms`/frame) are verified on device with peak `97.2 FPS`, `0` fatal GPU ring stops (`stop=0/0/0 hb=0`), and `46.5°C / 45.1°C` idle CPU/GPU temperatures (operator-confirmed).
+
 ## Repository layout
 
 - `native/`, `soc/sm8650/`, `patches/` and `scripts/` contain the kernel integration, board resources and build and verification tools.
