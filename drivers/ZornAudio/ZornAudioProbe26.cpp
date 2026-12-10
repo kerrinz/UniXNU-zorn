@@ -92,6 +92,11 @@ struct Region {
     uintptr_t va = 0;
 };
 
+volatile int32_t gPaRebootReady = 0;
+volatile int32_t gPaRebootMuted = 0;
+uintptr_t gRebootSeVa = 0;
+uintptr_t gRebootTlmmVa = 0;
+
 bool mapRegionMode(uint64_t phys, uint64_t size, IOOptionBits cacheMode, Region &out) {
     IODeviceMemory *mem = IODeviceMemory::withRange(phys, size);
     if (!mem) return false;
@@ -253,6 +258,18 @@ bool i2cWriteBytes(GeniI2c *g, uint8_t addr, const uint8_t *bytes, uint32_t len)
     return true;
 }
 
+bool i2cWriteBytesNoSleep(GeniI2c *g, uint8_t addr, const uint8_t *bytes, uint32_t len) {
+    g->address = addr;
+    if (geni_i2c_start_write_bytes(g, bytes, len) != 0) return false;
+    int res = GeniPending;
+    for (unsigned us = 0; us < 25000 && res == GeniPending; us += 50) {
+        IODelay(50);
+        res = geni_i2c_poll(g);
+    }
+    if (res == GeniPending) res = geni_i2c_timeout(g);
+    return res == GeniDone;
+}
+
 bool sia9187Write16(GeniI2c *g, uint8_t addr, uint8_t reg, uint16_t val) {
     const uint8_t pkt[3] = { reg, static_cast<uint8_t>(val >> 8), static_cast<uint8_t>(val & 0xffu) };
     return i2cWriteBytes(g, addr, pkt, 3u);
@@ -278,6 +295,7 @@ bool sia9187Read16(GeniI2c *g, uint8_t addr, uint8_t reg, uint16_t *outVal) {
 }
 
 bool sia9187PowerOn(GeniI2c *g, uint8_t addr, bool isRight) {
+    if (__atomic_load_n(&gPaRebootMuted, __ATOMIC_ACQUIRE)) return false;
     struct RegVal { uint8_t reg; uint16_t val; };
     const RegVal scene0[] = {
         { 0x17u, 0x0418u }, { 0x18u, 0x1ab3u }, { 0x19u, 0x3e28u }, { 0x1au, 0x6c00u },
@@ -773,6 +791,10 @@ void runAudioServiceLoop(const Region &gcc, const Region &tlmm, const Region &se
         cfgTlmmGpioOut(tlmm.va, kPinSpkSw, 0);
     };
 
+    gRebootSeVa = se.va;
+    gRebootTlmmVa = tlmm.va;
+    __atomic_store_n(&gPaRebootReady, 1, __ATOMIC_RELEASE);
+
     // Defer AudioReach graph open/config and ar_map to first startOutput (matching r218)
     bool graphsOpened = false;
     uint32_t memHandle = 0u;
@@ -954,6 +976,18 @@ void runAudioServiceLoop(const Region &gcc, const Region &tlmm, const Region &se
     };
 
     for (;;) {
+        if (__atomic_load_n(&gPaRebootMuted, __ATOMIC_ACQUIRE)) {
+            if (running) {
+                running = false;
+                (void)sendStep(ar_graph_command(gpr, sizeof(gpr), kAudioPort, tok, AR_OP_GRAPH_STOP, AR_SG_PLAY), ArBasicResult, AR_OP_GRAPH_STOP);
+                (void)sendStep(ar_graph_command(gpr, sizeof(gpr), kAudioPort, tok, AR_OP_GRAPH_STOP, AR_SG_SPEAKER), ArBasicResult, AR_OP_GRAPH_STOP);
+                bzero(gStream.outRing, ZORN_AUDIO_RING_FRAMES * ZORN_AUDIO_OUT_CHANNELS * 2u);
+                __atomic_and_fetch(&gStream.ctl->state, ~ZornAudioOutputRunning, __ATOMIC_ACQ_REL);
+                setStage(11);
+            }
+            IOSleep(20);
+            continue;
+        }
         const uint32_t want = __atomic_load_n(&gStream.want, __ATOMIC_ACQUIRE);
         if (want & ZornAudioOutputRunning) {
             stopAskedMs = 0;
@@ -1112,6 +1146,24 @@ extern "C" void zorn_audio_register_adsp_channel(void) {
     }
     gSpfCtx = sc;
     gAdspCh = ch;
+}
+
+extern "C" void zorn_audio_pa_mute_for_reboot(void) {
+    if (__atomic_exchange_n(&gPaRebootMuted, 1, __ATOMIC_ACQ_REL) != 0) return;
+    if (!__atomic_load_n(&gPaRebootReady, __ATOMIC_ACQUIRE)) return;
+    const uintptr_t seVa = gRebootSeVa;
+    const uintptr_t tlmmVa = gRebootTlmmVa;
+    if (!seVa || !tlmmVa) return;
+
+    const GeniIo io = { geniIoRd, geniIoWr, reinterpret_cast<void *>(seVa) };
+    GeniI2c rebootGeni{};
+    if (geni_i2c_prepare(&rebootGeni, &io, 0x6cu, nullptr) == 0) {
+        static const uint8_t kSoftOff[3] = { 0x13u, 0x03u, 0x81u };
+        (void)i2cWriteBytesNoSleep(&rebootGeni, 0x6cu, kSoftOff, sizeof(kSoftOff));
+        (void)i2cWriteBytesNoSleep(&rebootGeni, 0x6du, kSoftOff, sizeof(kSoftOff));
+        IODelay(2000);
+    }
+    cfgTlmmGpioOut(tlmmVa, kPinSpkSw, 0);
 }
 
 extern "C" void zorn26_audio_schedule(void) {

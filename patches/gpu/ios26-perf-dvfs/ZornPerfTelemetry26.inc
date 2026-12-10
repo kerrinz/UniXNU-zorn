@@ -1,9 +1,13 @@
 // SPDX-License-Identifier: BSD-2-Clause-Patent
 extern "C" {
 void zorn26_gpu_dvfs_snapshot(uint32_t out[12]);
+void zorn26_bus_dvfs_snapshot(uint32_t out[8]);
+extern volatile uint32_t zorn_fb_wc_active;
+extern volatile uint32_t zorn_dpu_qseed_state;
 void zorn26_host_ring_diag_snapshot(uint32_t out[12]);
 void zorn26_gpu_irq_diag_snapshot(uint32_t out[8]);
 int zorn26_present_cost_snapshot278(uint32_t (&out)[16]);
+void zorn26_present_wait_counts550(uint32_t (&out)[6]);
 extern volatile uint32_t zorn_fb_coh_skips;
 extern volatile uint32_t zorn_fb_active_threads;
 extern volatile uint32_t zorn_direct_fence_wait[8];
@@ -12,6 +16,11 @@ extern volatile uint32_t zorn_direct_method_stats[20][4];
 extern volatile uint32_t zorn_touch_perf[8];
 extern volatile uint32_t zorn_ring_stop_sub;
 extern volatile uint32_t zorn_ring_handover_busy;
+extern volatile uint32_t zorn_direct_wc_audit[6];
+extern volatile uint64_t zorn_direct_submit_phases[4];
+extern volatile uint32_t zorn_wf_fast_hits[4];
+extern volatile uint32_t zorn_gpu_llcc_diag[8];
+int zorn26_tsens_cpu_peak_deci_c(void);
 }
 
 static uint64_t zorn26PerfNowUs()
@@ -63,8 +72,11 @@ static unsigned zorn26PerfTelemetryLine(char *line, unsigned cap)
     static unsigned toggle = 0;
     static bool havePrevCost = false;
     static uint32_t prevCost[16]{};
+    static uint32_t prevPw[6]{};
     static uint32_t prevCoh = 0;
-    static uint64_t prevSubmits = 0;
+    static uint64_t prevSubCost[12]{};
+    static uint64_t prevSubPhases[4]{};
+    static uint32_t prevWf[4]{};
     static uint32_t prevTouchFrames = 0;
     static uint32_t prevTouchUs = 0;
 
@@ -81,13 +93,17 @@ static unsigned zorn26PerfTelemetryLine(char *line, unsigned cap)
     if (slot == 0u || slot == 2u) {
         uint32_t cpu[16]{};
         uint32_t gpu[12]{};
+        uint32_t bus[8]{};
         zorn26_cpu_dvfs_snapshot(cpu);
         zorn26_gpu_dvfs_snapshot(gpu);
+        zorn26_bus_dvfs_snapshot(bus);
         const int cpuT = zorn26_tsens_cpu_deci_c();
+        const int peakT = zorn26_tsens_cpu_peak_deci_c();
         const int gpuT = zorn26_tsens_gpu_deci_c();
         const int bytes = snprintf(line, cap,
-            "K80 DVFSDBG cT=%d.%d gT=%d.%d cst=%u c=%u/%u(%u),%u/%u(%u),%u/%u(%u),%u/%u(%u) ch=%u/%u gst=%u g=%u/%u b=%u busy=%u xo=%u gv=%u/%u/%u r=%u e=%x\r\n",
+            "K80 DVFSDBG cT=%d.%d pT=%d.%d gT=%d.%d cst=%u c=%u/%u(%u),%u/%u(%u),%u/%u(%u),%u/%u(%u) ch=%u/%u l3=%u/%u ddr=%u:%u(%u/%u) gst=%u g=%u/%u b=%u busy=%u xo=%u gv=%u/%u/%u r=%u e=%x llcc=%u/%u\r\n",
             cpuT / 10, (cpuT >= 0 ? cpuT : -cpuT) % 10,
+            peakT / 10, (peakT >= 0 ? peakT : -peakT) % 10,
             gpuT / 10, (gpuT >= 0 ? gpuT : -gpuT) % 10,
             cpu[0],
             cpu[2], cpu[6], cpu[10] / 10,
@@ -95,21 +111,32 @@ static unsigned zorn26PerfTelemetryLine(char *line, unsigned cap)
             cpu[4], cpu[8], cpu[12] / 10,
             cpu[5], cpu[9], cpu[13] / 10,
             cpu[14], cpu[15],
+            bus[0], bus[1], bus[2], bus[3], bus[4], bus[5],
             gpu[0], gpu[1], gpu[2], gpu[4], gpu[5] / 10,
-            gpu[9], gpu[6], gpu[7], gpu[8], gpu[10], gpu[11]);
+            gpu[9], gpu[6], gpu[7], gpu[8], gpu[10], gpu[11], zorn_gpu_llcc_diag[0], zorn_gpu_llcc_diag[1]);
         return (bytes > 0 && unsigned(bytes) < cap) ? unsigned(bytes) : 0;
     }
 
     uint32_t cost[16]{};
     if (!zorn26_present_cost_snapshot278(cost) || cost[0] != 278u) return 0;
+    uint32_t curPw[6]{};
+    zorn26_present_wait_counts550(curPw);
     const uint32_t curCoh = __atomic_load_n(&zorn_fb_coh_skips, __ATOMIC_RELAXED);
-    const uint64_t curSubmits = __atomic_load_n(&zorn_direct_submit_cost[0], __ATOMIC_RELAXED);
+    uint64_t curSubCost[12]{};
+    for (unsigned i = 0; i < 12; ++i) curSubCost[i] = __atomic_load_n(&zorn_direct_submit_cost[i], __ATOMIC_RELAXED);
+    uint64_t curSubPhases[4]{};
+    for (unsigned i = 0; i < 4; ++i) curSubPhases[i] = __atomic_load_n(&zorn_direct_submit_phases[i], __ATOMIC_RELAXED);
+    uint32_t curWf[4]{};
+    for (unsigned i = 0; i < 4; ++i) curWf[i] = __atomic_load_n(&zorn_wf_fast_hits[i], __ATOMIC_RELAXED);
     const uint32_t curTouchFrames = __atomic_load_n(&zorn_touch_perf[0], __ATOMIC_RELAXED);
     const uint32_t curTouchUs = __atomic_load_n(&zorn_touch_perf[1], __ATOMIC_RELAXED);
     if (!havePrevCost) {
         memcpy(prevCost, cost, sizeof(prevCost));
+        memcpy(prevPw, curPw, sizeof(prevPw));
         prevCoh = curCoh;
-        prevSubmits = curSubmits;
+        memcpy(prevSubCost, curSubCost, sizeof(prevSubCost));
+        memcpy(prevSubPhases, curSubPhases, sizeof(prevSubPhases));
+        memcpy(prevWf, curWf, sizeof(prevWf));
         prevTouchFrames = curTouchFrames;
         prevTouchUs = curTouchUs;
         havePrevCost = true;
@@ -118,7 +145,21 @@ static unsigned zorn26PerfTelemetryLine(char *line, unsigned cap)
     const uint32_t dtMs = cost[2] >= prevCost[2] ? (cost[2] - prevCost[2]) : 0;
     const uint32_t df = cost[1] >= prevCost[1] ? (cost[1] - prevCost[1]) : 0;
     const uint32_t dCoh = curCoh - prevCoh;
-    const uint64_t dSub = curSubmits >= prevSubmits ? (curSubmits - prevSubmits) : 0;
+    const uint64_t dSub = curSubCost[0] >= prevSubCost[0] ? (curSubCost[0] - prevSubCost[0]) : 0;
+    const uint64_t dSubUs = curSubCost[1] >= prevSubCost[1] ? (curSubCost[1] - prevSubCost[1]) : 0;
+    const uint64_t dReCnt = curSubCost[3] >= prevSubCost[3] ? (curSubCost[3] - prevSubCost[3]) : 0;
+    const uint64_t dReUs = curSubCost[4] >= prevSubCost[4] ? (curSubCost[4] - prevSubCost[4]) : 0;
+    const uint64_t dPubCnt = curSubCost[6] >= prevSubCost[6] ? (curSubCost[6] - prevSubCost[6]) : 0;
+    const uint64_t dPubUs = curSubCost[7] >= prevSubCost[7] ? (curSubCost[7] - prevSubCost[7]) : 0;
+    const uint64_t dAudCnt = curSubCost[9] >= prevSubCost[9] ? (curSubCost[9] - prevSubCost[9]) : 0;
+    const uint64_t dAudUs = curSubCost[10] >= prevSubCost[10] ? (curSubCost[10] - prevSubCost[10]) : 0;
+    const uint64_t dGateUs = curSubPhases[0] >= prevSubPhases[0] ? (curSubPhases[0] - prevSubPhases[0]) : 0;
+    const uint64_t dRetUs = curSubPhases[1] >= prevSubPhases[1] ? (curSubPhases[1] - prevSubPhases[1]) : 0;
+    const uint64_t dRingUs = curSubPhases[2] >= prevSubPhases[2] ? (curSubPhases[2] - prevSubPhases[2]) : 0;
+    const uint64_t dPhCnt = curSubPhases[3] >= prevSubPhases[3] ? (curSubPhases[3] - prevSubPhases[3]) : 0;
+    const uint32_t dWfDone = curWf[0] - prevWf[0];
+    const uint32_t dWfPend = curWf[1] - prevWf[1];
+    const uint32_t dWfFull = curWf[2] - prevWf[2];
     const uint32_t dTouchF = curTouchFrames - prevTouchFrames;
     const uint32_t dTouchUs = curTouchUs - prevTouchUs;
     const uint32_t dQ = cost[5] - prevCost[5];
@@ -127,18 +168,29 @@ static unsigned zorn26PerfTelemetryLine(char *line, unsigned cap)
     const uint32_t dLc = cost[8] - prevCost[8];
     const uint32_t dAcq = cost[9] - prevCost[9];
     const uint32_t dShow = cost[10] - prevCost[10];
+    const uint32_t dPw0 = curPw[0] - prevPw[0];
+    const uint32_t dPw2 = curPw[2] - prevPw[2];
+    const uint32_t dPw3 = curPw[3] - prevPw[3];
+    const uint32_t dPw4 = curPw[4] - prevPw[4];
     memcpy(prevCost, cost, sizeof(prevCost));
+    memcpy(prevPw, curPw, sizeof(prevPw));
     prevCoh = curCoh;
-    prevSubmits = curSubmits;
+    memcpy(prevSubCost, curSubCost, sizeof(prevSubCost));
+    memcpy(prevSubPhases, curSubPhases, sizeof(prevSubPhases));
+    memcpy(prevWf, curWf, sizeof(prevWf));
     prevTouchFrames = curTouchFrames;
     prevTouchUs = curTouchUs;
 
     const uint32_t fps10 = dtMs ? uint32_t((uint64_t(df) * 10000ULL) / dtMs) : 0;
     const uint32_t denom = df ? df : 1u;
-    const uint32_t avgSubUs = zorn_direct_submit_cost[0] ? uint32_t(zorn_direct_submit_cost[1] / zorn_direct_submit_cost[0]) : 0;
-    const uint32_t avgReUs = zorn_direct_submit_cost[3] ? uint32_t(zorn_direct_submit_cost[4] / zorn_direct_submit_cost[3]) : 0;
-    const uint32_t avgPubUs = zorn_direct_submit_cost[6] ? uint32_t(zorn_direct_submit_cost[7] / zorn_direct_submit_cost[6]) : 0;
-    const uint32_t avgAudUs = zorn_direct_submit_cost[9] ? uint32_t(zorn_direct_submit_cost[10] / zorn_direct_submit_cost[9]) : 0;
+    const uint32_t avgSubUs = dSub ? uint32_t(dSubUs / dSub) : 0;
+    const uint32_t avgReUs = dReCnt ? uint32_t(dReUs / dReCnt) : 0;
+    const uint32_t avgPubUs = dPubCnt ? uint32_t(dPubUs / dPubCnt) : 0;
+    const uint32_t avgAudUs = dAudCnt ? uint32_t(dAudUs / dAudCnt) : 0;
+    const uint32_t avgGateUs = dPhCnt ? uint32_t(dGateUs / dPhCnt) : 0;
+    const uint32_t avgRetUs = dPhCnt ? uint32_t(dRetUs / dPhCnt) : 0;
+    const uint32_t avgRingUs = dPhCnt ? uint32_t(dRingUs / dPhCnt) : 0;
+    const uint32_t wcReset = __atomic_load_n(&zorn_direct_wc_audit[5], __ATOMIC_RELAXED);
     const uint32_t tchHz = dtMs ? uint32_t((uint64_t(dTouchF) * 1000ULL) / dtMs) : 0;
     const uint32_t tchAvgUs = dTouchF ? (dTouchUs / dTouchF) : 0;
     const uint32_t tchRet = __atomic_load_n(&zorn_touch_perf[2], __ATOMIC_RELAXED);
@@ -148,11 +200,16 @@ static unsigned zorn26PerfTelemetryLine(char *line, unsigned cap)
     const uint32_t tchIrqCnt = __atomic_load_n(&zorn_touch_perf[6], __ATOMIC_RELAXED);
     const uint32_t tchSpiIrq = __atomic_load_n(&zorn_touch_perf[7], __ATOMIC_RELAXED);
     const int bytes = snprintf(line, cap,
-        "K80 FPSDBG fps=%u.%u df=%u dt=%u q=%u b=%u lw=%u lc=%u acq=%u show=%u coh=%u thr=%u sub=%llu/%u(%u/%u/%u) tch=%u/%u/%u/m%u(%x)/iq%x:%u/%u\r\n",
+        "K80 FPSDBG fps=%u.%u df=%u dt=%u q=%u b=%u lw=%u lc=%u pw=%u/%u/%u/%u acq=%u show=%u coh=%u wc=%u qs=%u thr=%u sub=%llu/%u(%u/%u/%u) sp=%u/%u/%u wf=%u/%u/%u wcr=%u tch=%u/%u/%u/m%u(%x)/iq%x:%u/%u\r\n",
         fps10 / 10, fps10 % 10, df, dtMs,
-        dQ / denom, dBeat / denom, dLw / denom, dLc / denom, dAcq / denom, dShow / denom,
-        dCoh, __atomic_load_n(&zorn_fb_active_threads, __ATOMIC_RELAXED),
+        dQ / denom, dBeat / denom, dLw / denom, dLc / denom,
+        dPw0, dPw2, dPw3, dPw4,
+        dAcq / denom, dShow / denom,
+        dCoh, __atomic_load_n(&zorn_fb_wc_active, __ATOMIC_RELAXED),
+        __atomic_load_n(&zorn_dpu_qseed_state, __ATOMIC_RELAXED),
+        __atomic_load_n(&zorn_fb_active_threads, __ATOMIC_RELAXED),
         (unsigned long long)dSub, avgSubUs, avgReUs, avgPubUs, avgAudUs,
+        avgGateUs, avgRetUs, avgRingUs, dWfDone, dWfPend, dWfFull, wcReset,
         tchHz, tchAvgUs, tchRet, tchMode, tchInfo, tchIrqSt, tchIrqCnt, tchSpiIrq);
     return (bytes > 0 && unsigned(bytes) < cap) ? unsigned(bytes) : 0;
 }

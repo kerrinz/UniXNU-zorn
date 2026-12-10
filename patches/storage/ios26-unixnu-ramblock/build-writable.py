@@ -1200,7 +1200,7 @@ static unsigned zorn_gpu_serial_next265''')
     }''')
     if args.zorn_wifi:
         tsens_hdr = (BUILD['REPO'] / 'patches/gpu/ios26-tsens441/ZornTsens441.h').read_text()
-        tsens_hdr = checked_replace(tsens_hdr, 'constexpr int StopDeciC = 800;', 'constexpr int StopDeciC = 950;')
+        tsens_hdr = checked_replace(tsens_hdr, 'constexpr int StopDeciC = 800;', 'constexpr int StopDeciC = 1050;')
         (source / 'ZornTsens441.h').write_text(tsens_hdr)
         shutil.copyfile(BUILD['REPO'] / 'patches/gpu/ios26-tsens-guard442/ZornTsensGuard442.h',
                         source / 'ZornTsensGuard442.h')
@@ -1648,11 +1648,16 @@ extern "C" bool zorn26_wait_persistent_start_gpu(unsigned timeoutMs)
             names['1398-ZornUiSceneService269.o'] = source / 'ZornUiSceneService269.cpp'
     if args.zorn_perf_dvfs:
         names['1096-MiniIOMobileFramebuffer.cpo'] = source / 'MiniIOMobileFramebuffer.cpp'
+        names['1159-NativeAdrenoRing.cpo'] = source / 'NativeAdrenoRing.cpp'
         names['1245-ZornGen7RegisterMaps26.cpo'] = source / 'ZornGen7RegisterMaps26.cpp'
+        names['1250-ZornGen7SmmuDomain26.cpo'] = source / 'ZornGen7SmmuDomain26.cpp'
         names['1271-ZornGen7DirectHfi26.cpo'] = source / 'ZornGen7DirectHfi26.cpp'
         names['1284-ZornGen7HostTables26.cpo'] = source / 'ZornGen7HostTables26.cpp'
         names['1293-ZornGen7GpuIrq26.cpo'] = source / 'ZornGen7GpuIrq26.cpp'
         names['1295-ZornGen7HostRing26.cpo'] = source / 'ZornGen7HostRing26.cpp'
+        names['1297-ZornGen7DirectVm26.cpo'] = source / 'ZornGen7DirectVm26.cpp'
+        names['1299-ZornGen7DirectSubmit26.cpo'] = source / 'ZornGen7DirectSubmit26.cpp'
+        names['1310-ZornGen7AppIo26.cpo'] = source / 'ZornGen7AppIo26.cpp'
         names['1324-ZornFt3683Source26-shared.o'] = source / 'ZornFt3683Source26.cpp'
         names['1328-ZornFt3683Worker26.cpo'] = source / 'ZornFt3683Worker26.cpp'
     if args.root_overlay:
@@ -1707,9 +1712,11 @@ extern "C" bool zorn26_wait_persistent_start_gpu(unsigned timeoutMs)
         if (obj.name not in ('kern_event.o', 'hfs_journal.o', 'OSKext.cpo', 'NativeAdrenoMemory.cpo', 'bind_vfsops.o', 'bind_vnops.o', 'kpi_vfs.o', 'vm_map_store.o',
                              '1095-MiniIOSurface.cpo', '1398-ZornUiSceneService269.o', '0703-kern_exec.o', '0704-kern_exit.o', '0682-0682-bsd_init.o', '0468-vfs_syscalls.o', '1306-ZornRootPlatform26.cpo',
                              '1137-1137-IOKitBSDInit-K80.cpo', '1302-ZornPlatformTrial26.o', '0748-sys_generic.o',
-                             '1096-MiniIOMobileFramebuffer.cpo', '1245-ZornGen7RegisterMaps26.cpo',
+                             '1096-MiniIOMobileFramebuffer.cpo', '1159-NativeAdrenoRing.cpo',
+                             '1245-ZornGen7RegisterMaps26.cpo', '1250-ZornGen7SmmuDomain26.cpo',
                              '1271-ZornGen7DirectHfi26.cpo', '1284-ZornGen7HostTables26.cpo',
                              '1293-ZornGen7GpuIrq26.cpo', '1295-ZornGen7HostRing26.cpo',
+                             '1297-ZornGen7DirectVm26.cpo', '1299-ZornGen7DirectSubmit26.cpo', '1310-ZornGen7AppIo26.cpo',
                              '1324-ZornFt3683Source26-shared.o', '1328-ZornFt3683Worker26.cpo')
                 and obj.name not in sdk_recipe_pins and BUILD['file_pin'](obj) != ledger[str(obj)]):
             raise ValueError(f'Reviewed object changed: {obj}')
@@ -1963,6 +1970,7 @@ extern "C" bool zorn26_wait_persistent_start_gpu(unsigned timeoutMs)
                 '    }',
             )
             am_body += """
+extern "C" volatile uint32_t zorn_direct_wc_enabled;
 extern "C" IOReturn zorn_adreno_init_pool(size_t bytes)
 {
     if (NativeAdrenoMemory::poolBytes()) return kIOReturnSuccess;
@@ -1986,6 +1994,10 @@ extern "C" IOReturn zorn_adreno_init_pool(size_t bytes)
     native_adreno_pool_status = (uint32_t)st;
     if (st != kIOReturnSuccess) return st;
     native_adreno_pool_mib = (uint32_t)(bytes >> 20);
+    if (!zorn_direct_wc_enabled) {
+        native_adreno_pool_wc = 0x40000000u;
+        return kIOReturnSuccess;
+    }
     IOReturn wc = NativeAdrenoMemory::writeCombinePool();
     native_adreno_pool_wc = 0x80000000u | ((uint32_t)wc & 0x7fffffffu);
     return wc;
@@ -2283,6 +2295,17 @@ extern "C" IOReturn zorn_adreno_init_pool(size_t bytes)
             )
             cad_body = checked_replace(
                 cad_body,
+                '        deadline = boardDeadline < recoveryLimit ? boardDeadline : recoveryLimit;',
+                '        deadline = boardDeadline < recoveryLimit ? boardDeadline : recoveryLimit;\n'
+                '        const uint64_t remAdmUs = zorn26_platform_trial_remaining_us();\n'
+                '        if (remAdmUs > 15000000) {\n'
+                '            uint64_t extDeadline = 0;\n'
+                '            clock_interval_to_deadline((remAdmUs - 8000000) / 1000, NSEC_PER_MSEC, &extDeadline);\n'
+                '            if (extDeadline > deadline) deadline = extDeadline;\n'
+                '        }',
+            )
+            cad_body = checked_replace(
+                cad_body,
                 '        const uint64_t activeDeadlineUs = clientMayOwn ?\n'
                 '            Sync401::BootLimitUs - 8000000 : deadlineNs / 1000;',
                 '        uint64_t activeDeadlineUs = clientMayOwn ?\n'
@@ -2301,12 +2324,64 @@ extern "C" IOReturn zorn_adreno_init_pool(size_t bytes)
                     cad_body,
                     'extern "C" uint64_t zorn26_platform_trial_remaining_us(void);',
                     'extern "C" uint64_t zorn26_platform_trial_remaining_us(void);\n'
+                    'extern "C" bool zorn26_qseed_seed_logical_back(void *, uint8_t *);\n'
+                    'extern "C" void zorn26_qseed_set_logical_target(void *, uint8_t *);\n'
+                    'extern "C" volatile uint32_t zorn_dpu_qseed_state = 0;\n'
                     'static inline uint32_t zorn26TargetAutoRefreshConfig() {\n'
                     '    uint32_t oneTe = 1;\n'
                     '    PE_parse_boot_argn("zorn_dpu_1te", &oneTe, sizeof(oneTe));\n'
                     '    return oneTe ? uint32_t(ZornDpuAutoRefreshTransfer340::Mode::LiveOneTe)\n'
                     '                 : ZornK80AutorefreshPeriod347::Comparison;\n'
+                    '}\n'
+                    'template<class Port>\n'
+                    'static bool zorn26StartAutoRefreshFromManual(Port &port, uint32_t to) {\n'
+                    '    namespace P = ZornK80AutorefreshPeriod347;\n'
+                    '    namespace Auto = ZornDpuAutoRefreshTransfer340;\n'
+                    '    namespace Cmd = Auto::Cmd;\n'
+                    '    uint32_t savedVsync = 0, config = 0, dsi = 0, te = 0;\n'
+                    '    if (!P::liveConfig(to) || !port.lease() || !port.readIntf(P::TearSyncVsync, savedVsync) ||\n'
+                    '        !(savedVsync & P::ExternalTe) || !port.readIntf(Cmd::AutoRefreshConfig, config) ||\n'
+                    '        config != P::Manual || !port.readTear(Auto::TearEnable, te) || (te & Auto::TearDoneMask) ||\n'
+                    '        !port.readDsi(Cmd::DsiInterrupt, dsi) || (dsi & (Cmd::DsiDoneEnabled | Cmd::DsiError))) return false;\n'
+                    '    auto writeVerify = [&](uint32_t off, uint32_t value) {\n'
+                    '        uint32_t readback = 0;\n'
+                    '        return port.lease() && port.writeIntf(off, value) && port.readIntf(off, readback) && readback == value;\n'
+                    '    };\n'
+                    '    const uint32_t detached = savedVsync & ~P::ExternalTe;\n'
+                    '    if (!writeVerify(P::TearSyncVsync, detached)) return false;\n'
+                    '    if (!writeVerify(Cmd::AutoRefreshConfig, P::Manual)) return false;\n'
+                    '    bool previousQuiet = false;\n'
+                    '    uint32_t lastCounter = 0;\n'
+                    '    const uint64_t start = port.nowUs();\n'
+                    '    uint64_t last = start;\n'
+                    '    bool drained = false;\n'
+                    '    for (unsigned poll = 0; poll < P::DrainPolls; ++poll) {\n'
+                    '        port.delayMs(P::DrainPollMs);\n'
+                    '        const uint64_t now = port.nowUs();\n'
+                    '        uint32_t verifyTe = 0, dsiStatus = 0, busy = 0, line = 0, counter = 0;\n'
+                    '        if (now <= last || now - start > 50000 || !port.lease() ||\n'
+                    '            !port.readIntf(P::TearSyncVsync, verifyTe) || verifyTe != detached ||\n'
+                    '            !port.readIntf(Cmd::AutoRefreshConfig, config) || config != P::Manual ||\n'
+                    '            !port.readIntf(Cmd::AutoRefreshStatus, busy) ||\n'
+                    '            !port.readIntf(Auto::WriteLine, line) ||\n'
+                    '            !port.readIntf(Cmd::InterfaceFrames, counter) ||\n'
+                    '            !port.readDsi(Auto::DsiStatus, dsiStatus) ||\n'
+                    '            !port.readDsi(Cmd::DsiInterrupt, dsi) || (dsi & (Cmd::DsiDoneEnabled | Cmd::DsiError))) return false;\n'
+                    '        last = now;\n'
+                    '        const bool quiet = !busy && !(dsiStatus & Auto::DsiCmdMdpBusy) && (!line || line >= ZORN_SCANOUT_HEIGHT);\n'
+                    '        if (quiet && previousQuiet && lastCounter == counter) { drained = true; break; }\n'
+                    '        lastCounter = counter;\n'
+                    '        previousQuiet = quiet;\n'
+                    '    }\n'
+                    '    if (!drained) return false;\n'
+                    '    if (!writeVerify(P::TearSyncVsync, savedVsync)) return false;\n'
+                    '    return writeVerify(Cmd::AutoRefreshConfig, to);\n'
                     '}',
+                )
+                cad_body = checked_replace(
+                    cad_body,
+                    'bool (*clientActive)() = nullptr, bool admitOnCopy = false)',
+                    'bool (*clientActive)() = nullptr, bool admitOnCopy = false, bool alreadyArmed = false)',
                 )
                 cad_body = checked_replace(
                     cad_body,
@@ -2344,8 +2419,10 @@ extern "C" IOReturn zorn_adreno_init_pool(size_t bytes)
                     '    }\n'
                     '    if (!ordinary.valid || !ownsFront() || P::change(port, P::Comparison, P::Inherited).state != P::State::Applied)',
                     '    const uint32_t targetConfig = zorn26TargetAutoRefreshConfig();\n'
-                    '    const auto entered = P::change(port, P::Inherited, targetConfig);\n'
-                    '    if (entered.state != P::State::Applied) return !entered.keepResources;\n'
+                    '    if (!alreadyArmed) {\n'
+                    '        const auto entered = P::change(port, P::Inherited, targetConfig);\n'
+                    '        if (entered.state != P::State::Applied) return !entered.keepResources;\n'
+                    '    }\n'
                     '    const uint64_t armed = port.nowUs();\n'
                     '    const uint64_t budgetMs = armed < deadline && deadline - armed >= 3500000\n'
                     '        ? (deadline - armed - 3500000) / 1000 : 0;\n'
@@ -2375,7 +2452,7 @@ extern "C" IOReturn zorn_adreno_init_pool(size_t bytes)
                     '        observed = holdMs >= S::SampleMs &&\n'
                     '            S::sample(ordinary, fast, copy, targetConfig, holdMs);\n'
                     '    }\n'
-                    '    if (!ordinary.valid || !ownsFront() || P::change(port, targetConfig, P::Inherited).state != P::State::Applied)',
+                    '    if (alreadyArmed || !ordinary.valid || !ownsFront() || P::change(port, targetConfig, P::Inherited).state != P::State::Applied)',
                 )
                 cad_body = checked_replace(
                     cad_body,
@@ -2384,7 +2461,180 @@ extern "C" IOReturn zorn_adreno_init_pool(size_t bytes)
                     '                return p.lease() && p.readIntf(ZornDpuCommandTransfer339::AutoRefreshConfig, config) &&\n'
                     '                    P::liveConfig(config) && p.readIntf(ZornDpuCommandTransfer339::InterfaceFrames, frames);',
                 )
+                cad_body = checked_replace(
+                    cad_body,
+                    '            if (!ordinaryWindow474(__atomic_load_n(&publication, __ATOMIC_ACQUIRE),\n'
+                    '                                   mach_absolute_time(), deadline, reserve) ||\n'
+                    '                ordinaryCopySnapshot474() < readyCopy || !readGeometry(original)) return false;\n'
+                    '            auto ownsFront = [&] {\n'
+                    '                uint32_t current[G::Words]{};\n'
+                    '                return zorn26_native_writer_ready527(writer) &&\n'
+                    '                    __atomic_load_n(&publication, __ATOMIC_ACQUIRE) == 1 &&\n'
+                    '                    readGeometry(current) && !memcmp(current, original, sizeof(current));\n'
+                    '            };',
+                    '            if (!ordinaryWindow474(__atomic_load_n(&publication, __ATOMIC_ACQUIRE),\n'
+                    '                                   mach_absolute_time(), deadline, reserve) ||\n'
+                    '                ordinaryCopySnapshot474() < readyCopy || !readGeometry(original)) return false;\n'
+                    '            original[0] = G::Observed;\n'
+                    '            bool qseedActive = false;\n'
+                    '            ZornQseedScanout::Configuration scaledQseed{}, origQseed{};\n'
+                    '            IOMemoryMap *qseedBackMap = nullptr;\n'
+                    '            uint32_t wantQseed = 1;\n'
+                    '            PE_parse_boot_argn("zorn_dpu_qseed", &wantQseed, sizeof(wantQseed));\n'
+                    '            if (wantQseed && clientMayOwn) {\n'
+                    '                namespace Q = ZornQseedRoundTrip;\n'
+                    '                namespace C = ZornDpuCommandTransfer339;\n'
+                    '                __atomic_store_n(&zorn_dpu_qseed_state, 1u, __ATOMIC_RELAXED);\n'
+                    '                uint32_t mapWords[ZornScanoutAlias345::Words]{};\n'
+                    '                uint32_t backCacheOpt = 0;\n'
+                    '                ZornScanoutAlias345::observe(mapWords, &qseedBackMap, &backCacheOpt);\n'
+                    '                if (!qseedBackMap || !qseedBackMap->getVirtualAddress() ||\n'
+                    '                    backCacheOpt != kIOMapWriteCombineCache) {\n'
+                    '                    __atomic_store_n(&zorn_dpu_qseed_state, 12u, __ATOMIC_RELAXED);\n'
+                    '                    if (qseedBackMap) { qseedBackMap->release(); qseedBackMap = nullptr; }\n'
+                    '                } else if (!buildQseedK80478(original, qseedBackMap->getLength(), scaledQseed) ||\n'
+                    '                           !Q::snapshot(port, scaledQseed, origQseed) ||\n'
+                    '                           !Q::matches(port, origQseed)) {\n'
+                    '                    __atomic_store_n(&zorn_dpu_qseed_state, 11u, __ATOMIC_RELAXED);\n'
+                    '                    qseedBackMap->release(); qseedBackMap = nullptr;\n'
+                    '                } else if (!zorn26_qseed_seed_logical_back(writer,\n'
+                    '                               reinterpret_cast<uint8_t *>(qseedBackMap->getVirtualAddress()))) {\n'
+                    '                    __atomic_store_n(&zorn_dpu_qseed_state, 13u, __ATOMIC_RELAXED);\n'
+                    '                    qseedBackMap->release(); qseedBackMap = nullptr;\n'
+                    '                } else {\n'
+                    '                    __atomic_store_n(&zorn_dpu_qseed_state, 4u, __ATOMIC_RELAXED);\n'
+                    '                    const auto toManual = P::change(port, P::Inherited, P::Manual, true);\n'
+                    '                    if (toManual.state != P::State::Applied) {\n'
+                    '                        __atomic_store_n(&zorn_dpu_qseed_state, 14u, __ATOMIC_RELAXED);\n'
+                    '                        qseedBackMap->release(); qseedBackMap = nullptr;\n'
+                    '                        if (toManual.keepResources) {\n'
+                    '                            out[R::Retain] = 1; port.mmio.retainControllerMappings(); return true;\n'
+                    '                        }\n'
+                    '                    } else {\n'
+                    '                        struct QTransition { Port &p; const ZornQseedScanout::Configuration &from, &to; } tr{port, origQseed, scaledQseed};\n'
+                    '                        port.scaleContext = &tr;\n'
+                    '                        port.programScale = [](void *ctx) {\n'
+                    '                            auto &st = *static_cast<QTransition *>(ctx);\n'
+                    '                            if (!Q::matches(st.p, st.from)) return false;\n'
+                    '                            for (const auto &pipe : st.to.pipes)\n'
+                    '                                for (const auto &reg : pipe)\n'
+                    '                                    if (!st.p.writeScale(reg.offset, reg.value)) return false;\n'
+                    '                            return Q::matches(st.p, st.to);\n'
+                    '                        };\n'
+                    '                        uint32_t xfer[C::Words]{};\n'
+                    '                        C::Timing timing{};\n'
+                    '                        C::run(port, ZORN_SCANOUT_FRONT, ZORN_SCANOUT_STRIDE, xfer,\n'
+                    '                               {ZORN_SCANOUT_BACK, P::Manual, 0, &timing, nullptr, nullptr});\n'
+                    '                        port.programScale = nullptr;\n'
+                    '                        port.scaleContext = nullptr;\n'
+                    '                        if (xfer[C::Status] != C::TransferObserved || xfer[C::Retain] || !Q::matches(port, scaledQseed)) {\n'
+                    '                            __atomic_store_n(&zorn_dpu_qseed_state, 100u + xfer[C::Status], __ATOMIC_RELAXED);\n'
+                    '                            if (!xfer[C::Retain] && Q::matches(port, origQseed) &&\n'
+                    '                                P::change(port, P::Manual, P::Inherited, true).state == P::State::Applied) {\n'
+                    '                                qseedBackMap->release(); qseedBackMap = nullptr;\n'
+                    '                            } else {\n'
+                    '                                out[R::Retain] = 1; port.mmio.retainControllerMappings(); return true;\n'
+                    '                            }\n'
+                    '                        } else if (!zorn26StartAutoRefreshFromManual(port, zorn26TargetAutoRefreshConfig())) {\n'
+                    '                            __atomic_store_n(&zorn_dpu_qseed_state, 16u, __ATOMIC_RELAXED);\n'
+                    '                            out[R::Retain] = 1; port.mmio.retainControllerMappings(); return true;\n'
+                    '                        } else {\n'
+                    '                            zorn26_qseed_set_logical_target(writer,\n'
+                    '                                reinterpret_cast<uint8_t *>(qseedBackMap->getVirtualAddress()));\n'
+                    '                            qseedActive = true;\n'
+                    '                            __atomic_store_n(&zorn_dpu_qseed_state, 7u, __ATOMIC_RELAXED);\n'
+                    '                        }\n'
+                    '                    }\n'
+                    '                }\n'
+                    '            }\n'
+                    '            auto ownsFront = [&] {\n'
+                    '                if (!zorn26_native_writer_ready527(writer) ||\n'
+                    '                    __atomic_load_n(&publication, __ATOMIC_ACQUIRE) != 1) return false;\n'
+                    '                if (qseedActive) {\n'
+                    '                    uint32_t a0 = 0, a1 = 0;\n'
+                    '                    return port.lease() && port.readMdp(T::Cmd::Vig0Source, a0) && a0 == ZORN_SCANOUT_BACK &&\n'
+                    '                        port.readMdp(T::Cmd::Vig1Source, a1) && a1 == ZORN_SCANOUT_BACK &&\n'
+                    '                        ZornQseedRoundTrip::matches(port, scaledQseed);\n'
+                    '                }\n'
+                    '                uint32_t current[G::Words]{};\n'
+                    '                return readGeometry(current) && !memcmp(current, original, sizeof(current));\n'
+                    '            };',
+                )
+                cad_body = checked_replace(
+                    cad_body,
+                    '                }, zorn26_display_client_active533, clientMayOwn);',
+                    '                }, zorn26_display_client_active533, clientMayOwn, qseedActive);',
+                )
+                cad_body = checked_replace(
+                    cad_body,
+                    '    out[R::Status] = R::RouteUnavailable;\n'
+                    '    const uint32_t address = held[H::GopAddress], stride = held[H::GopStride];',
+                    '    __atomic_store_n(&zorn_dpu_qseed_state, 20u, __ATOMIC_RELAXED);\n'
+                    '    out[R::Status] = R::RouteUnavailable;\n'
+                    '    const uint32_t address = held[H::GopAddress], stride = held[H::GopStride];',
+                )
+                cad_body = checked_replace(
+                    cad_body,
+                    '    if (!readyCopy) return;',
+                    '    if (!readyCopy) { __atomic_store_n(&zorn_dpu_qseed_state, 23u, __ATOMIC_RELAXED); return; }',
+                )
+                cad_body = checked_replace(
+                    cad_body,
+                    '        if (!port.lease() || !port.readMdp(0, dpu) || dpu != 0xa0000000 ||\n'
+                    '            !port.readDsi(0, dsi) || dsi != 0x20080000 ||\n'
+                    '            !port.readDsi(4, dsiControl) || dsiControl != 0x1f5 ||\n'
+                    '            !port.readDsi(0xa8, dsiLaneStatus) || (dsiLaneStatus & 0x1f1f) != 0x1f1f ||\n',
+                    '        bool dsiStopOk = false;\n'
+                    '        for (unsigned laneTry = 0; laneTry < 25; ++laneTry) {\n'
+                    '            if (port.readDsi(0xa8, dsiLaneStatus) && (dsiLaneStatus & 0x1f1f) == 0x1f1f) {\n'
+                    '                dsiStopOk = true;\n'
+                    '                break;\n'
+                    '            }\n'
+                    '            port.delayMs(1);\n'
+                    '        }\n'
+                    '        if (!port.lease() || !port.readMdp(0, dpu) || dpu != 0xa0000000 ||\n'
+                    '            !port.readDsi(0, dsi) || dsi != 0x20080000 ||\n'
+                    '            !port.readDsi(4, dsiControl) || dsiControl != 0x1f5 ||\n'
+                    '            !dsiStopOk ||\n',
+                )
+                cad_body = checked_replace(
+                    cad_body,
+                    '            !port.readMdp(Vig1Stride, stride1) || (stride1 & 0xffff) != stride) return;',
+                    '            !port.readMdp(Vig1Stride, stride1) || (stride1 & 0xffff) != stride) { __atomic_store_n(&zorn_dpu_qseed_state, 24u, __ATOMIC_RELAXED); return; }',
+                )
+                cad_body = checked_replace(
+                    cad_body,
+                    '    if (!port.lease() || !port.readIntf(P::TearSyncVsync, vsync) || !(vsync & P::ExternalTe)) return;',
+                    '    if (!port.lease() || !port.readIntf(P::TearSyncVsync, vsync) || !(vsync & P::ExternalTe)) { __atomic_store_n(&zorn_dpu_qseed_state, 26u, __ATOMIC_RELAXED); return; }',
+                )
+                cad_body = checked_replace(
+                    cad_body,
+                    '    if (ordinaryCopySnapshot474() < readyCopy ||\n'
+                    '        !ordinaryWindow474(__atomic_load_n(&publication, __ATOMIC_ACQUIRE),\n'
+                    '                           mach_absolute_time(), deadline, reserve)) return;\n'
+                    '    if (!autonomous) {',
+                    '    if (ordinaryCopySnapshot474() < readyCopy ||\n'
+                    '        !ordinaryWindow474(__atomic_load_n(&publication, __ATOMIC_ACQUIRE),\n'
+                    '                           mach_absolute_time(), deadline, reserve)) { __atomic_store_n(&zorn_dpu_qseed_state, 27u, __ATOMIC_RELAXED); return; }\n'
+                    '    if (!autonomous) {',
+                )
+                cad_body = checked_replace(
+                    cad_body,
+                    '        out[R::Status] = R::WriterUnavailable;\n'
+                    '        zorn26_with_native_writer527(',
+                    '        __atomic_store_n(&zorn_dpu_qseed_state, 28u, __ATOMIC_RELAXED);\n'
+                    '        out[R::Status] = R::WriterUnavailable;\n'
+                    '        zorn26_with_native_writer527(',
+                )
             new_source.write_text(cad_body)
+            cmd.extend(['-iquote', str(original.parent)])
+        if obj.name == '1310-ZornGen7AppIo26.cpo' and args.zorn_perf_dvfs:
+            aio_body = 'extern "C" volatile unsigned int zorn_direct_wc_enabled;\n' + checked_replace(
+                original.read_text(),
+                '    view.descriptor->retain();*out=view.descriptor;*options=kIOMapAnywhere|kIOMapWriteCombineCache;return done(kIOReturnSuccess);',
+                '    view.descriptor->retain();*out=view.descriptor;*options=kIOMapAnywhere|(zorn_direct_wc_enabled?kIOMapWriteCombineCache:kIOMapCopybackCache);return done(kIOReturnSuccess);',
+            )
+            new_source.write_text(aio_body)
             cmd.extend(['-iquote', str(original.parent)])
         if obj.name == '1096-MiniIOMobileFramebuffer.cpo' and args.zorn_perf_dvfs:
             fb_body = original.read_text()
@@ -2393,9 +2643,241 @@ extern "C" IOReturn zorn_adreno_init_pool(size_t bytes)
                 'static TUNABLE(uint32_t, gThreads, "fb_threads", 3);',
                 'static TUNABLE(uint32_t, gThreads, "fb_threads", 6);\n'
                 'static TUNABLE(uint32_t, gZornFbCoh, "zorn_fb_coh", 1);\n'
+                'static TUNABLE(uint32_t, gZornFbWc, "zorn_fb_wc", 1);\n'
                 'extern "C" volatile uint32_t zorn_direct_io_coherent;\n'
                 'extern "C" volatile uint32_t zorn_direct_coherent_import_fallbacks;\n'
-                'extern "C" { volatile uint32_t zorn_fb_coh_skips = 0; volatile uint32_t zorn_fb_active_threads = 0; }',
+                'extern "C" void zorn26_gpu_signal_display_wait(void);\n'
+                'extern "C" { volatile uint32_t zorn_fb_coh_skips = 0; volatile uint32_t zorn_fb_active_threads = 0; volatile uint32_t zorn_fb_wc_active = 0; }',
+            )
+            fb_body = checked_replace(
+                fb_body,
+                'static TUNABLE(uint32_t, gQueue, "fb_queue", 1);',
+                'static TUNABLE(uint32_t, gQueue, "fb_queue", 2);',
+            )
+            fb_body = checked_replace(
+                fb_body,
+                '\tuint8_t *       fBase;                  /* the boot framebuffer: the panel */',
+                '\tuint8_t *       fBase;                  /* the boot framebuffer: the panel */\n'
+                '\tIOMemoryMap *   fZornWcMap = nullptr;\n'
+                '\tuint8_t *       fZornWcBase = nullptr;\n'
+                '\tuint8_t *       fZornPermLogicalBase = nullptr;\n'
+                '\tbool            fZornPermLogical = false;',
+            )
+            fb_body = checked_replace(
+                fb_body,
+                'extern "C" void zorn26_with_native_writer527(uint32_t *phase,',
+                'extern "C" bool zorn26_qseed_seed_logical_back(void *writer, uint8_t *backBase) {\n'
+                '    auto *fb = static_cast<IOMobileFramebuffer *>(writer);\n'
+                '    if (!fb || fb != gFramebuffer || !backBase || !fb->fBase ||\n'
+                '        fb->fWidth != ZornLogicalScanout480::Width ||\n'
+                '        fb->fHeight != ZornLogicalScanout480::Height ||\n'
+                '        fb->fRowBytes != ZORN_SCANOUT_STRIDE) return false;\n'
+                '    ZornLogicalScanout480::seedFromNative(backBase, fb->fBase);\n'
+                '    __asm__ volatile("dsb sy" ::: "memory");\n'
+                '    return true;\n'
+                '}\n'
+                'extern "C" void zorn26_qseed_set_logical_target(void *writer, uint8_t *backBase) {\n'
+                '    auto *fb = static_cast<IOMobileFramebuffer *>(writer);\n'
+                '    if (!fb || fb != gFramebuffer) return;\n'
+                '    fb->fZornPermLogicalBase = backBase;\n'
+                '    fb->fZornPermLogical = (backBase != nullptr);\n'
+                '}\n'
+                'extern "C" void zorn26_with_native_writer527(uint32_t *phase,',
+            )
+            fb_body = checked_replace(
+                fb_body,
+                '\tfPanelWidth = vinfo.v_width;\n'
+                '\tfPanelHeight = vinfo.v_height;\n'
+                '\tfRowBytes = vinfo.v_rowbytes;',
+                '\tfPanelWidth = vinfo.v_width;\n'
+                '\tfPanelHeight = vinfo.v_height;\n'
+                '\tfRowBytes = vinfo.v_rowbytes;\n'
+                '\tif (gZornFbWc && vinfo.v_physaddr && !(vinfo.v_physaddr & (PAGE_SIZE - 1))) {\n'
+                '\t\tconst size_t fbBytes = size_t(fRowBytes) * size_t(fPanelHeight);\n'
+                '\t\tconst size_t mapBytes = (fbBytes + PAGE_SIZE - 1) & ~size_t(PAGE_SIZE - 1);\n'
+                '\t\tif (fbBytes && mapBytes >= fbBytes) {\n'
+                '\t\t\tauto *wcDesc = IOMemoryDescriptor::withPhysicalAddress(\n'
+                '\t\t\t    vinfo.v_physaddr, mapBytes, kIODirectionInOut | kIOMemoryMapperNone);\n'
+                '\t\t\tif (wcDesc) {\n'
+                '\t\t\t\tauto *wcMap = wcDesc->createMappingInTask(\n'
+                '\t\t\t\t    kernel_task, 0, kIOMapAnywhere | kIOMapWriteCombineCache, 0, mapBytes);\n'
+                '\t\t\t\twcDesc->release();\n'
+                '\t\t\t\tif (wcMap) {\n'
+                '\t\t\t\t\tconst auto wcVa = wcMap->getVirtualAddress();\n'
+                '\t\t\t\t\tconst auto wcAttr = wcMap->getMapOptions() & kIOMapCacheMask;\n'
+                '\t\t\t\t\tbool wcOk = (wcAttr == kIOMapWriteCombineCache) && wcVa && !(wcVa & (PAGE_SIZE - 1)) &&\n'
+                '\t\t\t\t\t    wcMap->getLength() >= fbBytes &&\n'
+                '\t\t\t\t\t    kvtophys(wcVa + fbBytes - 1) == vinfo.v_physaddr + fbBytes - 1;\n'
+                '\t\t\t\t\tfor (size_t off = 0; wcOk && off < fbBytes; off += PAGE_SIZE) {\n'
+                '\t\t\t\t\t\tif (kvtophys(wcVa + off) != vinfo.v_physaddr + off) wcOk = false;\n'
+                '\t\t\t\t\t}\n'
+                '\t\t\t\t\tif (wcOk) {\n'
+                '\t\t\t\t\t\tfZornWcMap = wcMap;\n'
+                '\t\t\t\t\t\tfZornWcBase = reinterpret_cast<uint8_t *>(wcVa);\n'
+                '\t\t\t\t\t\t__atomic_store_n(&zorn_fb_wc_active, 1u, __ATOMIC_RELEASE);\n'
+                '\t\t\t\t\t} else {\n'
+                '\t\t\t\t\t\twcMap->release();\n'
+                '\t\t\t\t\t}\n'
+                '\t\t\t\t}\n'
+                '\t\t\t}\n'
+                '\t\t}\n'
+                '\t}',
+            )
+            fb_body = checked_replace(
+                fb_body,
+                'static inline void\n'
+                'copyLogicalRow481(const uint8_t *src, uint32_t *target, uint32_t count)\n'
+                '{\n'
+                '    auto *out = static_cast<volatile uint32_t *>(target);\n'
+                '    for (uint32_t pixel = 0; pixel < count; ++pixel) {\n'
+                '        uint32_t value;\n'
+                '        __builtin_memcpy(&value, src + size_t(pixel) * sizeof(value), sizeof(value));\n'
+                '        out[pixel] = value;\n'
+                '    }\n'
+                '}\n'
+                '\n'
+                'static inline void\n'
+                'copyFilteredRow(const uint32_t *from, uint32_t *out, uint32_t n)\n'
+                '{\n'
+                '    // The target may use a Device or write-combining alias. Issue only\n'
+                '    // naturally aligned stores, including a clipped odd start or end.\n'
+                '    uint32_t i = 0;\n'
+                '    if (n && (reinterpret_cast<uintptr_t>(out) & 7)) {\n'
+                '        *static_cast<volatile uint32_t *>(out) = from[0];\n'
+                '        ++i;\n'
+                '    }\n'
+                '    for (; n - i >= 2; i += 2) {\n'
+                '        uint64_t pair;\n'
+                '        __builtin_memcpy(&pair, from + i, sizeof(pair));\n'
+                '        *reinterpret_cast<volatile uint64_t *>(out + i) = pair;\n'
+                '    }\n'
+                '    if (i < n) static_cast<volatile uint32_t *>(out)[i] = from[i];\n'
+                '}\n'
+                '\n'
+                'static inline void\n'
+                'fillFlatSpan(uint32_t *out, uint32_t pixel, uint32_t count)\n'
+                '{\n'
+                '    // The scanout alias permits naturally aligned 32- and 64-bit stores.\n'
+                '    uint32_t i = 0;\n'
+                '    if (count && (reinterpret_cast<uintptr_t>(out) & 7)) {\n'
+                '        static_cast<volatile uint32_t *>(out)[0] = pixel;\n'
+                '        ++i;\n'
+                '    }\n'
+                '    const uint64_t pair = uint64_t(pixel) | (uint64_t(pixel) << 32);\n'
+                '    for (; count - i >= 2; i += 2)\n'
+                '        *reinterpret_cast<volatile uint64_t *>(out + i) = pair;\n'
+                '    if (i < count) static_cast<volatile uint32_t *>(out)[i] = pixel;\n'
+                '}',
+                'static inline void copyFilteredRow(const uint32_t *from, uint32_t *out, uint32_t n);\n'
+                'static inline void\n'
+                'copyLogicalRow481(const uint8_t *src, uint32_t *target, uint32_t count)\n'
+                '{\n'
+                '    copyFilteredRow(reinterpret_cast<const uint32_t *>(src), target, count);\n'
+                '}\n'
+                '\n'
+                'static inline void\n'
+                'copyFilteredRow(const uint32_t *from, uint32_t *out, uint32_t n)\n'
+                '{\n'
+                '    uint32_t i = 0;\n'
+                '    if (n && (reinterpret_cast<uintptr_t>(out) & 7)) {\n'
+                '        *static_cast<volatile uint32_t *>(out) = from[0];\n'
+                '        ++i;\n'
+                '    }\n'
+                '    if (n - i >= 2 && (reinterpret_cast<uintptr_t>(out + i) & 15)) {\n'
+                '        uint64_t pair;\n'
+                '        __builtin_memcpy(&pair, from + i, sizeof(pair));\n'
+                '        *reinterpret_cast<volatile uint64_t *>(out + i) = pair;\n'
+                '        i += 2;\n'
+                '    }\n'
+                '    for (; n - i >= 16; i += 16) {\n'
+                '        uint64_t w[8];\n'
+                '        __builtin_memcpy(w, from + i, sizeof(w));\n'
+                '        auto *dst = reinterpret_cast<uint64_t *>(out + i);\n'
+                '        __asm__ volatile(\n'
+                '            "stp %0, %1, [%8, #0]\\n"\n'
+                '            "stp %2, %3, [%8, #16]\\n"\n'
+                '            "stp %4, %5, [%8, #32]\\n"\n'
+                '            "stp %6, %7, [%8, #48]\\n"\n'
+                '            :: "r"(w[0]), "r"(w[1]), "r"(w[2]), "r"(w[3]),\n'
+                '               "r"(w[4]), "r"(w[5]), "r"(w[6]), "r"(w[7]), "r"(dst)\n'
+                '            : "memory");\n'
+                '    }\n'
+                '    for (; n - i >= 2; i += 2) {\n'
+                '        uint64_t pair;\n'
+                '        __builtin_memcpy(&pair, from + i, sizeof(pair));\n'
+                '        *reinterpret_cast<volatile uint64_t *>(out + i) = pair;\n'
+                '    }\n'
+                '    if (i < n) static_cast<volatile uint32_t *>(out)[i] = from[i];\n'
+                '}\n'
+                '\n'
+                'static inline void\n'
+                'fillFlatSpan(uint32_t *out, uint32_t pixel, uint32_t count)\n'
+                '{\n'
+                '    uint32_t i = 0;\n'
+                '    if (count && (reinterpret_cast<uintptr_t>(out) & 7)) {\n'
+                '        static_cast<volatile uint32_t *>(out)[0] = pixel;\n'
+                '        ++i;\n'
+                '    }\n'
+                '    const uint64_t pair = uint64_t(pixel) | (uint64_t(pixel) << 32);\n'
+                '    if (count - i >= 2 && (reinterpret_cast<uintptr_t>(out + i) & 15)) {\n'
+                '        *reinterpret_cast<volatile uint64_t *>(out + i) = pair;\n'
+                '        i += 2;\n'
+                '    }\n'
+                '    for (; count - i >= 16; i += 16) {\n'
+                '        auto *dst = reinterpret_cast<uint64_t *>(out + i);\n'
+                '        __asm__ volatile(\n'
+                '            "stp %0, %0, [%1, #0]\\n"\n'
+                '            "stp %0, %0, [%1, #16]\\n"\n'
+                '            "stp %0, %0, [%1, #32]\\n"\n'
+                '            "stp %0, %0, [%1, #48]\\n"\n'
+                '            :: "r"(pair), "r"(dst) : "memory");\n'
+                '    }\n'
+                '    for (; count - i >= 2; i += 2)\n'
+                '        *reinterpret_cast<volatile uint64_t *>(out + i) = pair;\n'
+                '    if (i < count) static_cast<volatile uint32_t *>(out)[i] = pixel;\n'
+                '}',
+            )
+            fb_body = checked_replace(
+                fb_body,
+                '            if (outcome298.waitingOnProducer) zorn_gen7_present_wait_progress384(progressEpoch);',
+                '            if (outcome298.waitingOnProducer) {\n'
+                '                zorn26_gpu_signal_display_wait();\n'
+                '                zorn_gen7_present_wait_progress384(progressEpoch);\n'
+                '            }',
+            )
+            fb_body = checked_replace(
+                fb_body,
+                '    uint8_t *target = fBase;\n'
+                '#if defined(ZORN_IOS26)\n'
+                '    if (!live && nativeScan535.read) nativeScan535.sample(this, fBase, false);\n'
+                '    const bool logical = live && live->logical;',
+                '    const bool permLogical = !live && fZornPermLogical && fZornPermLogicalBase;\n'
+                '    uint8_t *target = live ? fBase : (permLogical ? fZornPermLogicalBase : (fZornWcBase ? fZornWcBase : fBase));\n'
+                '#if defined(ZORN_IOS26)\n'
+                '    if (!live && nativeScan535.read) nativeScan535.sample(this, fBase, false);\n'
+                '    const bool logical = (live && live->logical) || permLogical;',
+            )
+            fb_body = checked_replace(
+                fb_body,
+                '    const auto drawUptime = logical ? zornDisplayUptimeUs348(drawStarted) : 0;\n'
+                '    const bool cleanLogical = logical && ZornSustainedScanout400::unmarked(',
+                '    const auto drawUptime = (live && logical) ? zornDisplayUptimeUs348(drawStarted) : 0;\n'
+                '    const bool cleanLogical = live && logical && ZornSustainedScanout400::unmarked(',
+            )
+            fb_body = checked_replace(
+                fb_body,
+                '                if (logical) opticalSlot486(targetAddress).valid = false;',
+                '                if (live && logical) opticalSlot486(targetAddress).valid = false;',
+            )
+            fb_body = checked_replace(
+                fb_body,
+                '\t\t\tconst bool seeded = logical && !live->logicalPresented;',
+                '\t\t\tconst bool seeded = live && logical && !live->logicalPresented;',
+            )
+            fb_body = checked_replace(
+                fb_body,
+                '\tthread_call_enter_delayed(fVSyncCall, fVSyncTime);',
+                '\tthread_call_enter_delayed_with_leeway(fVSyncCall, NULL, fVSyncTime, TIMEOUT_NO_LEEWAY, THREAD_CALL_DELAY_SYS_CRITICAL);',
             )
             fb_body = checked_replace(
                 fb_body,
@@ -2564,6 +3046,11 @@ extern "C" IOReturn zorn_adreno_init_pool(size_t bytes)
                 '        (word==0x1f980 || word==0x1f992 || word==0x1f81c || word==0x1f8d0 || word==0x1f996 ||\n'
                 '         word==0x1f840 || word==0x1f841 || word==0x1f844 || word==0x1f845);',
             )
+            rm_body = checked_replace(
+                rm_body,
+                '    const bool config=word==0x800 || word==0x801 || word==0x802 || word==0x804 || word==0x805 || word==0xa98 || word==0xa99 || word==0x807 || word==0x808;',
+                '    const bool config=word==0x800 || word==0x801 || word==0x802 || word==0x804 || word==0x805 || word==0xa98 || word==0xa99 || word==0x807 || word==0x808 || word==0x3c01 || word==0x3c02;',
+            )
             new_source.write_text(rm_body)
             cmd.extend(['-iquote', str(original.parent)])
         if obj.name == '1271-ZornGen7DirectHfi26.cpo' and args.zorn_perf_dvfs:
@@ -2707,8 +3194,8 @@ extern "C" IOReturn zorn_adreno_init_pool(size_t bytes)
                 '        out[0]=__atomic_load_n(&gZornGpuIrqStopLine,__ATOMIC_RELAXED);\n'
                 '        auto *p=gZornGpuIrqLive; if(!p || !p->storage_) return;\n'
                 '        const auto &s=*p->storage_;\n'
-                '        out[1]=s.fenceControl; out[2]=s.pollReads; out[3]=uint32_t(s.lastIoRaw);\n'
-                '        out[4]=s.lastIoWord; out[5]=uint32_t(s.decodeRaw);\n'
+                '        out[1]=s.fenceControl; out[2]=s.pollReads; out[3]=s.decoded.cp_status;\n'
+                '        out[4]=s.lastIoWord; out[5]=s.decoded.protect_status;\n'
                 '        out[6]=s.decoded.status; out[7]=s.decoded.flags;\n'
                 '    }\n'
                 '};\n'
@@ -2719,15 +3206,77 @@ extern "C" IOReturn zorn_adreno_init_pool(size_t bytes)
         if obj.name == '1295-ZornGen7HostRing26.cpo' and args.zorn_perf_dvfs:
             perf_dir = BUILD['REPO'] / 'patches/gpu/ios26-perf-dvfs'
             shutil.copyfile(perf_dir / 'ZornRingDvfs26.inc', source / 'ZornRingDvfs26.inc')
+            shutil.copyfile(perf_dir / 'ZornGpuLlcc26.inc', source / 'ZornGpuLlcc26.inc')
             v568_hr = obj.parent.parent / 'source' / 'ZornGen7HostRing26.cpp'
             hr_src = v568_hr if v568_hr.is_file() else original
             hr_body = hr_src.read_text()
             hr_body = checked_replace(
                 hr_body,
+                'extern "C" volatile uint32_t native_adreno_trace_stage;',
+                'extern "C" volatile uint32_t native_adreno_trace_stage;\n'
+                'extern "C" volatile uint32_t zorn_direct_io_coherent;\n'
+                'extern "C" volatile uint32_t zorn_direct_coherent_import_fallbacks;',
+            )
+            hr_body = checked_replace(
+                hr_body,
+                '#include <IOKit/IOLib.h>',
+                '#include <IOKit/IOLib.h>\n#include "ZornGpuLlcc26.inc"',
+            )
+            hr_body = checked_replace(
+                hr_body,
+                'r.init_idle=1;__atomic_store_n(&s.phase,3u,__ATOMIC_RELEASE);return kIOReturnSuccess;',
+                'r.init_idle=1;__atomic_store_n(&s.phase,3u,__ATOMIC_RELEASE);zornConfigureGpuLlcc26(this,read,write);return kIOReturnSuccess;',
+            )
+            hr_body = checked_replace(
+                hr_body,
                 'OSDefineMetaClassAndStructors(ZornGen7HostRing26,OSObject)',
                 'OSDefineMetaClassAndStructors(ZornGen7HostRing26,OSObject) '
                 'static volatile uint32_t gZornRingStopLine = 0; '
-                'extern "C" { volatile uint32_t zorn_ring_stop_sub = 0; volatile uint32_t zorn_ring_handover_busy = 0; }',
+                'extern "C" { volatile uint32_t zorn_ring_stop_sub = 0; volatile uint32_t zorn_ring_handover_busy = 0; '
+                'extern volatile uint64_t zorn_wc_reassert_gen; extern volatile uint32_t zorn_vm_any_noncoherent; '
+                'extern volatile uint32_t zorn_direct_fence_wait[8]; volatile uint32_t zorn_wf_fast_hits[4] = {0, 0, 0, 0}; }',
+            )
+            hr_body = checked_replace(
+                hr_body,
+                'if(!__atomic_load_n(&s.stopped,__ATOMIC_ACQUIRE))(void)IOLockSleepDeadline(s.waitGate,&s.irqCandidates,deadline,THREAD_UNINT);',
+                'if(!__atomic_load_n(&s.stopped,__ATOMIC_ACQUIRE)){\n'
+                '        (void)assert_wait_deadline_with_leeway((event_t)&s.irqCandidates,THREAD_UNINT,\n'
+                '            TIMEOUT_URGENCY_SYS_CRITICAL,deadline,TIMEOUT_NO_LEEWAY);\n'
+                '        IOLockUnlock(s.waitGate);\n'
+                '        thread_block(THREAD_CONTINUE_NULL);\n'
+                '        return guard(context);\n'
+                '    }',
+            )
+            hr_body = checked_replace(
+                hr_body,
+                'IOLockLock(s.waitGate);++s.irqCandidates;IOLockWakeup(s.waitGate,&s.irqCandidates,false);IOLockUnlock(s.waitGate);return 0;',
+                'IOLockLock(s.waitGate);++s.irqCandidates;IOLockWakeup(s.waitGate,&s.irqCandidates,false);IOLockUnlock(s.waitGate);\n'
+                '    presentationWake384.publish([](ZornPresentWake384::Event::Key key) { thread_wakeup((event_t)key); });\n'
+                '    return 0;',
+            )
+            hr_body = hr_body.replace(
+                '!(s.ring.status&~1u) && !s.ring.irq && !s.ring.hwfault;',
+                '!(s.ring.status&~1u) && !(s.ring.irq&~((1u<<0)|(1u<<15)|(1u<<17)|(1u<<20))) && !s.ring.hwfault;',
+            )
+            hr_body = hr_body.replace(
+                '(s.ring.status&~1u) || s.ring.irq || s.ring.hwfault)return false;',
+                '(s.ring.status&~1u) || (s.ring.irq&~((1u<<0)|(1u<<15)|(1u<<17)|(1u<<20))) || s.ring.hwfault)return false;',
+            )
+            hr_body = hr_body.replace(
+                's.ring.irq || s.ring.hwfault)return false;',
+                '(s.ring.irq&~((1u<<0)|(1u<<15)|(1u<<17)|(1u<<20))) || s.ring.hwfault)return false;',
+            )
+            hr_body = checked_replace(
+                hr_body,
+                'const auto idle=hhr_idle(&io,&s.ring);observe(37,IOReturn(idle));if(idle)return kIOReturnNotReady;',
+                'const auto idle=hhr_idle(&io,&s.ring);observe(37,IOReturn(idle));if(idle)return (idle==HHR_TIMEOUT && !guard(this))?kIOReturnTimeout:kIOReturnNotReady;',
+            )
+            hr_body = checked_replace(
+                hr_body,
+                'if(table)IORecursiveLockUnlock(&s.gate);\n        if (timeMap && !raw) {',
+                'if(table)IORecursiveLockUnlock(&s.gate);\n'
+                '        if(method==NativeAdrenoMethodBoCpuMap && __atomic_load_n(&zorn_vm_any_noncoherent,__ATOMIC_ACQUIRE))__atomic_fetch_add(&zorn_wc_reassert_gen,1ull,__ATOMIC_RELEASE);\n'
+                '        if (timeMap && !raw) {',
             )
             hr_body = checked_replace(
                 hr_body,
@@ -2736,8 +3285,158 @@ extern "C" IOReturn zorn_adreno_init_pool(size_t bytes)
             )
             hr_body = checked_replace(
                 hr_body,
-                'if(raw!=kIOReturnBusy && raw){__atomic_store_n(&s.stopped,1u,__ATOMIC_RELEASE);s.irq.stopAndMask();}',
-                'if(raw!=kIOReturnBusy && raw){uint32_t _zs=0;__atomic_compare_exchange_n(&zorn_ring_stop_sub,&_zs,uint32_t(raw),false,__ATOMIC_RELAXED,__ATOMIC_RELAXED);__atomic_store_n(&s.stopped,1u,__ATOMIC_RELEASE);s.irq.stopAndMask();}',
+                '    ZornClientFailureScope261 failureOwner261{};bool failureOwnerSet261=false;\n'
+                '    auto finish=[&](IOReturn raw){\n'
+                '        if(raw==kIOReturnBusy && !physicalContextHeld())raw=kIOReturnNotReady;\n'
+                '        if(raw!=kIOReturnBusy && raw){__atomic_store_n(&s.stopped,1u,__ATOMIC_RELEASE);s.irq.stopAndMask();}',
+                '    ZornClientFailureScope261 failureOwner261{};bool failureOwnerSet261=false;\n'
+                '    uint32_t _rcStage=0;\n'
+                '    auto finish=[&](IOReturn raw){\n'
+                '        if(raw==kIOReturnBusy && !physicalContextHeld())raw=kIOReturnNotReady;\n'
+                '        if(raw!=kIOReturnBusy && raw){uint32_t _zs=0;const uint32_t _enc=(_rcStage<<24)|((uint32_t(s.ring.code)&0xffu)<<16)|(uint32_t(raw)&0xffffu);__atomic_compare_exchange_n(&zorn_ring_stop_sub,&_zs,_enc,false,__ATOMIC_RELAXED,__ATOMIC_RELAXED);__atomic_store_n(&s.stopped,1u,__ATOMIC_RELEASE);s.irq.stopAndMask();}',
+            )
+            hr_body = checked_replace(
+                hr_body,
+                '    if(!physicalContextIdentity())return finish(kIOReturnNotReady);',
+                '    _rcStage=1;if(!physicalContextIdentity())return finish(kIOReturnNotReady);',
+            )
+            hr_body = checked_replace(
+                hr_body,
+                '    auto raw=refresh();if(raw)return finish(raw);',
+                '    _rcStage=2;auto raw=refresh();if(raw)return finish(raw);_rcStage=3;',
+            )
+            hr_body = checked_replace(
+                hr_body,
+                '    if(!physicalContextHeld() || s.native.outstanding() || s.runtimeSubmit.outstanding() ||\n'
+                '       target->clientState_->submit.outstanding() || target->vm_.hasPendingSubmissionResources())return finish(kIOReturnNotReady);\n'
+                '    raw=refresh();if(raw)return finish(raw);',
+                '    _rcStage=4;if(!physicalContextHeld() || s.native.outstanding() || s.runtimeSubmit.outstanding() ||\n'
+                '       target->clientState_->submit.outstanding() || target->vm_.hasPendingSubmissionResources())return finish(kIOReturnNotReady);\n'
+                '    _rcStage=5;raw=refresh();if(raw)return finish(raw);_rcStage=6;',
+            )
+            hr_body = checked_replace(
+                hr_body,
+                '    CallerTaskReference caller;if(!caller.task)return kIOReturnBadArgument;\n'
+                '    auto operation=ZornGen7AppOperation26::CpuView;',
+                '    CallerTaskReference caller;if(!caller.task)return kIOReturnBadArgument;\n'
+                '    if(method==NativeAdrenoMethodWaitFence && inputBytes==sizeof(NativeAdrenoAbiWaitFence) && !outputBytes){\n'
+                '        NativeAdrenoAbiWaitFence _wfReq{};memcpy(&_wfReq,input,sizeof(_wfReq));\n'
+                '        __atomic_fetch_add(&zorn_wf_fast_hits[3],1u,__ATOMIC_RELAXED);\n'
+                '        auto &_ws=*storage_;\n'
+                '        if(_wfReq.fence>0 && _wfReq.fence<=UINT32_MAX &&\n'
+                '           !IORecursiveLockHaveLock(&_ws.gate) && !_ws.issuerHeld() && !_ws.appSerialHeld()){\n'
+                '            _ws.lockIssuer();\n'
+                '            const bool _wfOk=_ws.runtimeReady && bootstrapHealthy() && !_ws.native.poisoned() &&\n'
+                '                !__atomic_load_n(&_ws.stopped,__ATOMIC_ACQUIRE) &&\n'
+                '                !_ws.irq.halted() && !_ws.gmu.halted() && !_ws.hfiHalted() && !_ws.domain.faulted() &&\n'
+                '                _ws.appOobActive && !_ws.appOobTransition && !_ws.kernelIoActive &&\n'
+                '                execution.client_==&client && execution.ring_==this &&\n'
+                '                execution.oobMemberHeld_ && !execution.oobMemberReleased_ &&\n'
+                '                caller.task==execution.task_ &&\n'
+                '                process.ringOwner_==this && process.domain_==&_ws.domain &&\n'
+                '                process.clientOwner_==&client && process.clientTask_==execution.task_ &&\n'
+                '                process.clientOpen_ && !process.clientClosed_ &&\n'
+                '                process.vmAttached_ && !process.vmDetached_ &&\n'
+                '                process.submitAttached_ && !process.state_.poisoned &&\n'
+                '                process.clientState_ && !process.clientState_->submit.poisoned() &&\n'
+                '                _wfReq.fence<=_ws.native.lastSubmitted();\n'
+                '            if(_wfOk){\n'
+                '                const uint32_t _wfComp=_ws.native.completedFence();\n'
+                '                const uint32_t _wfLast=_ws.native.lastSubmitted();\n'
+                '                if(uint32_t(_wfReq.fence)<=_wfComp){\n'
+                '                    zorn_direct_fence_wait[0]=zorn_direct_fence_wait[0]+1;\n'
+                '                    __atomic_fetch_add(&zorn_wf_fast_hits[0],1u,__ATOMIC_RELAXED);\n'
+                '                    _ws.unlockIssuer();return kIOReturnSuccess;\n'
+                '                }\n'
+                '                uint8_t *_poolBase=static_cast<uint8_t *>(_ws.memory.bo(FHG_GPU_POOL_SLOT).mapping());\n'
+                '                if(_poolBase){\n'
+                '                    void *_fenceLine=_poolBase+0xc8100;\n'
+                '                    __asm__ volatile("dc civac, %0\\n\\tdsb sy" : : "r"(_fenceLine) : "memory");\n'
+                '                    const uint32_t _hw=__atomic_load_n(reinterpret_cast<const uint32_t *>(_poolBase+0xc8104),__ATOMIC_ACQUIRE);\n'
+                '                    if(_hw>=_wfComp && _hw<=_wfLast){\n'
+                '                        if(_hw>=uint32_t(_wfReq.fence)){\n'
+                '                            if(_hw>_ws.presentProgress.retiredFence)_ws.presentProgress.retiredFence=_hw;\n'
+                '                            zorn_direct_fence_wait[0]=zorn_direct_fence_wait[0]+1;\n'
+                '                            __atomic_fetch_add(&zorn_wf_fast_hits[0],1u,__ATOMIC_RELAXED);\n'
+                '                            _ws.unlockIssuer();return kIOReturnSuccess;\n'
+                '                        }\n'
+                '                        if(_wfReq.timeout_ns<1000){\n'
+                '                            zorn_direct_fence_wait[0]=zorn_direct_fence_wait[0]+1;\n'
+                '                            zorn_direct_fence_wait[1]=zorn_direct_fence_wait[1]+1;\n'
+                '                            zorn_direct_fence_wait[2]=uint32_t(_wfReq.fence);\n'
+                '                            zorn_direct_fence_wait[3]=_hw;\n'
+                '                            zorn_direct_fence_wait[4]=_wfLast;\n'
+                '                            zorn_direct_fence_wait[5]=_wfComp;\n'
+                '                            __atomic_fetch_add(&zorn_wf_fast_hits[1],1u,__ATOMIC_RELAXED);\n'
+                '                            _ws.unlockIssuer();return kIOReturnTimeout;\n'
+                '                        }\n'
+                '                    }\n'
+                '                }\n'
+                '            }\n'
+                '            _ws.unlockIssuer();\n'
+                '        }\n'
+                '        __atomic_fetch_add(&zorn_wf_fast_hits[2],1u,__ATOMIC_RELAXED);\n'
+                '    }\n'
+                '    auto operation=ZornGen7AppOperation26::CpuView;',
+            )
+            hr_body = checked_replace(
+                hr_body,
+                '    auto &owner = *bound;\n'
+                '    auto &s = *owner.storage_;\n'
+                '    if (!s.tryLockPresentationIssuer()) {',
+                '    auto &owner = *bound;\n'
+                '    auto &s = *owner.storage_;\n'
+                '    if (producer > 0 &&\n'
+                '        __atomic_load_n(&s.presentationRuntimeState, __ATOMIC_ACQUIRE) == 2u &&\n'
+                '        __atomic_load_n(&zorn_direct_io_coherent, __ATOMIC_ACQUIRE) == 2u &&\n'
+                '        __atomic_load_n(&zorn_direct_coherent_import_fallbacks, __ATOMIC_ACQUIRE) == 0u &&\n'
+                '        !__atomic_load_n(&s.stopped, __ATOMIC_ACQUIRE) &&\n'
+                '        !s.presentProgress.failed && !s.native.poisoned() &&\n'
+                '        !s.irq.halted() && !s.gmu.halted() && !s.domain.faulted()) {\n'
+                '        uint8_t *poolBase = static_cast<uint8_t *>(s.memory.bo(FHG_GPU_POOL_SLOT).mapping());\n'
+                '        if (poolBase) {\n'
+                '            void *fenceLine = poolBase + 0xc8100;\n'
+                '            __asm__ volatile("dc civac, %0\\n\\tdsb sy" : : "r"(fenceLine) : "memory");\n'
+                '            const uint32_t hwCompleted = __atomic_load_n(&static_cast<const uint32_t *>(fenceLine)[1], __ATOMIC_ACQUIRE);\n'
+                '            if (hwCompleted >= producer) {\n'
+                '                presentationTail245 = hwCompleted;\n'
+                '                presentationCompleted245 = hwCompleted;\n'
+                '                presentationThread = current_thread();\n'
+                '                presentationIssuerHeld = false;\n'
+                '                return 2;\n'
+                '            }\n'
+                '            presentationRetry552.refused(PresentWait550::Fence, producer);\n'
+                '            IOLockUnlock(lock);\n'
+                '            return 0;\n'
+                '        }\n'
+                '    }\n'
+                '    if (!s.tryLockPresentationIssuer()) {',
+            )
+            hr_body = checked_replace(
+                hr_body,
+                '        if(!__atomic_load_n(&s.stopped,__ATOMIC_ACQUIRE) && readHwFence()<target32)\n'
+                '            (void)IOLockSleepDeadline(s.waitGate,&s.irqCandidates,deadline,THREAD_UNINT);',
+                '        if(!__atomic_load_n(&s.stopped,__ATOMIC_ACQUIRE) && readHwFence()<target32){\n'
+                '            const wait_result_t _wr=assert_wait_deadline_with_leeway((event_t)&s.irqCandidates,THREAD_UNINT,\n'
+                '                TIMEOUT_URGENCY_SYS_CRITICAL,deadline,TIMEOUT_NO_LEEWAY);\n'
+                '            IOLockUnlock(s.waitGate);\n'
+                '            if(_wr==THREAD_WAITING)thread_block(THREAD_CONTINUE_NULL);\n'
+                '            return;\n'
+                '        }',
+            )
+            hr_body = checked_replace(
+                hr_body,
+                '    clock_interval_to_deadline(1, NSEC_PER_MSEC, &deadline);\n'
+                '    presentationWake384.wait(observed, [&](ZornPresentWake384::Event::Key key) {\n'
+                '        return assert_wait_deadline((event_t)key, THREAD_UNINT, deadline) == THREAD_WAITING;',
+                '    clock_interval_to_deadline(2000, NSEC_PER_USEC, &deadline);\n'
+                '    presentationWake384.wait(observed, [&](ZornPresentWake384::Event::Key key) {\n'
+                '        return assert_wait_deadline_with_leeway((event_t)key, THREAD_UNINT, TIMEOUT_URGENCY_SYS_CRITICAL, deadline, TIMEOUT_NO_LEEWAY) == THREAD_WAITING;',
+            )
+            hr_body = checked_replace(
+                hr_body,
+                '    if (!tail || !completed || !presentationIssuerHeld || presentationThread != current_thread() ||',
+                '    if (!tail || !completed || presentationThread != current_thread() ||',
             )
             hr_body = checked_replace(
                 hr_body,
@@ -2791,6 +3490,248 @@ extern "C" IOReturn zorn_adreno_init_pool(size_t bytes)
             hr_body = hr_body + f'\n#include "{source / "ZornRingDvfs26.inc"}"\n'
             new_source.write_text(hr_body)
             cmd.extend(['-iquote', str(hr_src.parent), '-iquote', str(original.parent)])
+        if obj.name == '1159-NativeAdrenoRing.cpo' and args.zorn_perf_dvfs:
+            ring_src = obj.parent.parent / 'source/direct-ring/NativeAdrenoRing.cpp'
+            ring_hdr = ring_src.with_name('NativeAdrenoRing.h')
+            if ring_hdr.is_file():
+                shutil.copyfile(ring_hdr, source / 'NativeAdrenoRing.h')
+            ring_body = (ring_src if ring_src.is_file() else original).read_text()
+            ring_body = checked_replace(
+                ring_body,
+                '        // Normal framed submits supply a cacheable copy of the IB packets.\n'
+                '        // Reuse it for the diagnostic snapshot when it cannot alias the ring.\n'
+                '        const uintptr_t input = reinterpret_cast<uintptr_t>(words);\n'
+                '        const uintptr_t ring = reinterpret_cast<uintptr_t>(ring_);\n'
+                '        const bool disjoint = input < ring ? ring - input >= word_count * sizeof(*words)\n'
+                '                                           : input - ring >= ring_bytes_;\n'
+                '        const uint32_t prefix = framed && disjoint ? RingPrologueWords + (reset ? RingResetWords : 0) : total;\n'
+                '        for (uint32_t i = 0; i < NativeAdrenoRingLogWords; ++i) {\n'
+                '            if (i >= total) record[4+i] = 0;\n'
+                '            else if (i >= prefix && i - prefix < word_count) record[4+i] = words[i - prefix];\n'
+                '            else record[4+i] = ring_[(next_+i)&mask];\n'
+                '        }',
+                '        (void)words;',
+            )
+            new_source.write_text(ring_body)
+            cmd.extend(['-iquote', str(ring_src.parent), '-iquote', str(original.parent)])
+        if obj.name == '1250-ZornGen7SmmuDomain26.cpo' and args.zorn_perf_dvfs:
+            smmu_src = obj.parent.parent / 'source/ZornGen7SmmuDomain26.cpp'
+            smmu_hdr = smmu_src.with_name('ZornGen7SmmuDomain26.h')
+            if smmu_hdr.is_file():
+                shutil.copyfile(smmu_hdr, source / 'ZornGen7SmmuDomain26.h')
+            smmu_body = (smmu_src if smmu_src.is_file() else original).read_text()
+            smmu_body = smmu_body.replace(
+                'const auto observed=observeDirectRuntime(o,true);if(observed)return observed;',
+                'const auto observed=observeDirectRuntime(o,false);if(observed)return observed;',
+            )
+            smmu_body = checked_replace(
+                smmu_body,
+                '    const auto observed=observeDirectRuntime(o,true);\n'
+                '    if(observed){IORecursiveLockUnlock(&s.gate);return kIOReturnNotPermitted;}',
+                '    if(s.failed() || (!s.runtime_active && !s.runtime_ready) || !s.runtime_grant_returned || s.runtime_grant_raw || !s.global_fault_owner){\n'
+                '        IORecursiveLockUnlock(&s.gate);return kIOReturnNotPermitted;\n'
+                '    }\n'
+                '    static uint32_t _zornSubObsTick = 0;\n'
+                '    if((_zornSubObsTick++ & 63u) == 0u){\n'
+                '        const auto observed=observeDirectRuntime(o,false);\n'
+                '        if(observed){IORecursiveLockUnlock(&s.gate);return kIOReturnNotPermitted;}\n'
+                '    }',
+            )
+            smmu_body = checked_replace(
+                smmu_body,
+                '    const auto observed=observeProcessRuntime(p,false);\n'
+                '    if(observed){IORecursiveLockUnlock(&s.gate);return zorn_failure_return261(ZornFailureDomainBegin261,kIOReturnNotPermitted,ZornFailureBackend261,ZornFailureGate261,2,uint32_t(observed));}',
+                '    if(s.failed() || !s.runtime_ready || !s.runtime_grant_returned || s.runtime_grant_raw ||\n'
+                '       p->parent_!=s.host_gpu_tables || !p->bankGrantReturned_ || p->bankGrantRaw_ ||\n'
+                '       !p->vmAttachAttempted_ || !s.global_fault_owner ||\n'
+                '       (s.native_controller_mode && (!s.runtime_boot || !s.runtime_boot->nativeProcessContextHeldForDomain(*p->domain_,*p) ||\n'
+                '        !s.native_host_runtime_ready || !s.nativeControllerClaimHeld() || s.host_post_cp_access))){\n'
+                '        IORecursiveLockUnlock(&s.gate);return zorn_failure_return261(ZornFailureDomainBegin261,kIOReturnNotPermitted,ZornFailureBackend261,ZornFailureGate261,2,uint32_t(ZornSmmuSparse4KIoError));\n'
+                '    }\n'
+                '    struct _ZornProcObsSlot { ZornGen7ProcessTables26 *proc; uint32_t tick; };\n'
+                '    static _ZornProcObsSlot _zornProcObs[8]{};\n'
+                '    static uint32_t _zornProcObsNext = 0;\n'
+                '    _ZornProcObsSlot *_obsSlot = nullptr;\n'
+                '    for(unsigned _oi=0;_oi<8u;++_oi){ if(_zornProcObs[_oi].proc==p){ _obsSlot=&_zornProcObs[_oi]; break; } }\n'
+                '    if(!_obsSlot || ((_obsSlot->tick++ & 63u) == 0u)){\n'
+                '        const auto observed=observeProcessRuntime(p,false);\n'
+                '        if(observed){IORecursiveLockUnlock(&s.gate);return zorn_failure_return261(ZornFailureDomainBegin261,kIOReturnNotPermitted,ZornFailureBackend261,ZornFailureGate261,2,uint32_t(observed));}\n'
+                '        if(!_obsSlot){\n'
+                '            _obsSlot=&_zornProcObs[_zornProcObsNext++ & 7u];\n'
+                '            _obsSlot->proc=p; _obsSlot->tick=1u;\n'
+                '        }\n'
+                '    }',
+            )
+            new_source.write_text(smmu_body)
+            cmd.extend(['-iquote', str(smmu_src.parent), '-iquote', str(original.parent)])
+        if obj.name == '1297-ZornGen7DirectVm26.cpo' and args.zorn_perf_dvfs:
+            vm_src = obj.parent.parent / 'source/direct-runtime/ZornGen7DirectVm26.cpp'
+            vm_hdr = vm_src.with_name('ZornGen7DirectVm26.h')
+            if vm_hdr.is_file():
+                shutil.copyfile(vm_hdr, source / 'ZornGen7DirectVm26.h')
+            vm_body = (vm_src if vm_src.is_file() else original).read_text()
+            vm_body = checked_replace(
+                vm_body,
+                'extern "C" {volatile uint32_t zorn_direct_coherent_import_fallbacks;}',
+                'extern "C" {volatile uint32_t zorn_direct_coherent_import_fallbacks; volatile uint64_t zorn_wc_reassert_gen = 1; volatile uint32_t zorn_vm_any_noncoherent = 0;}',
+            )
+            vm_body = checked_replace(
+                vm_body,
+                '    freeMetadata();attached_=false;\n    return kIOReturnSuccess;',
+                '    freeMetadata();attached_=false;\n'
+                '    __atomic_fetch_add(&zorn_wc_reassert_gen,1ull,__ATOMIC_RELEASE);\n'
+                '    return kIOReturnSuccess;',
+            )
+            vm_body = checked_replace(
+                vm_body,
+                '    if(!attached_ || poisoned_)return kIOReturnNotReady;\n'
+                '    // A new mapping also changes live page tables.',
+                '    if(!attached_ || poisoned_)return kIOReturnNotReady;\n'
+                '    if(!coherentMapping(writeback,shareability)){\n'
+                '        __atomic_store_n(&zorn_vm_any_noncoherent,1u,__ATOMIC_RELEASE);\n'
+                '        __atomic_fetch_add(&zorn_wc_reassert_gen,1ull,__ATOMIC_RELEASE);\n'
+                '    }\n'
+                '    // A new mapping also changes live page tables.',
+            )
+            vm_body = checked_replace(
+                vm_body,
+                'IOReturn ZornGen7DirectVm26::publishMapped()\n'
+                '{\n'
+                '    if(!attached_ || poisoned_)return kIOReturnNotReady;\n'
+                '    for(size_t i=0;i<objects_;++i) {\n'
+                '        const Mapping &m=mappings_[i];\n'
+                '        if(!m.memory)continue;\n'
+                '        if(coherentMapping(m.writeback,m.shareability)) {zorn_direct_coherent_skips[2]=zorn_direct_coherent_skips[2]+1;continue;}\n'
+                '        if(m.memory->publishForDevice(0,m.memory->bytes(),true,distrust_write_combined_))return fail(ZornSmmuSparse4KIoError);\n'
+                '    }\n'
+                '    return kIOReturnSuccess;\n'
+                '}',
+                'IOReturn ZornGen7DirectVm26::publishMapped()\n'
+                '{\n'
+                '    if(!attached_ || poisoned_)return kIOReturnNotReady;\n'
+                '    struct _ZornPubSlot { const ZornGen7DirectVm26 *vm; uint64_t gen; };\n'
+                '    static _ZornPubSlot _zornPubCache[8]{};\n'
+                '    static uint32_t _zornPubNext = 0;\n'
+                '    const uint64_t _curPubGen = __atomic_load_n(&zorn_wc_reassert_gen, __ATOMIC_ACQUIRE);\n'
+                '    if(!distrust_write_combined_){\n'
+                '        for(unsigned _pi=0;_pi<8u;++_pi){\n'
+                '            if(_zornPubCache[_pi].vm==this && _zornPubCache[_pi].gen==_curPubGen){\n'
+                '                zorn_direct_coherent_skips[2]=zorn_direct_coherent_skips[2]+1;\n'
+                '                return kIOReturnSuccess;\n'
+                '            }\n'
+                '        }\n'
+                '    }\n'
+                '    bool _didPublish = false;\n'
+                '    for(size_t i=0;i<objects_;++i) {\n'
+                '        const Mapping &m=mappings_[i];\n'
+                '        if(!m.memory)continue;\n'
+                '        if(coherentMapping(m.writeback,m.shareability)) {zorn_direct_coherent_skips[2]=zorn_direct_coherent_skips[2]+1;continue;}\n'
+                '        if(!m.memory->imported() && m.memory->writeCombined() && !distrust_write_combined_)continue;\n'
+                '        _didPublish = true;\n'
+                '        if(m.memory->publishForDevice(0,m.memory->bytes(),true,distrust_write_combined_))return fail(ZornSmmuSparse4KIoError);\n'
+                '    }\n'
+                '    if(!distrust_write_combined_ && !_didPublish){\n'
+                '        _ZornPubSlot *_ps = nullptr;\n'
+                '        for(unsigned _pi=0;_pi<8u;++_pi){ if(_zornPubCache[_pi].vm==this){ _ps=&_zornPubCache[_pi]; break; } }\n'
+                '        if(!_ps) _ps = &_zornPubCache[_zornPubNext++ & 7u];\n'
+                '        _ps->vm = this; _ps->gen = _curPubGen;\n'
+                '    }\n'
+                '    return kIOReturnSuccess;\n'
+                '}',
+            )
+            vm_body = checked_replace(
+                vm_body,
+                '    if(!reset)return kIOReturnBadArgument;\n'
+                '    if(!attached_ || poisoned_)return kIOReturnNotReady;\n'
+                '    for(size_t i=0;i<objects_;++i) {\n'
+                '        const Mapping &m=mappings_[i];\n'
+                '        if(!m.memory)continue;\n'
+                '        const IOReturn status=m.memory->reassertWriteCombined(reset);\n'
+                '        if(status) {m.memory->quarantine();return status;}\n'
+                '    }\n'
+                '    return kIOReturnSuccess;',
+                '    if(!reset)return kIOReturnBadArgument;\n'
+                '    if(!attached_ || poisoned_)return kIOReturnNotReady;\n'
+                '    struct _ZornReSlot { const ZornGen7DirectVm26 *vm; uint64_t gen; uint32_t tick; };\n'
+                '    static _ZornReSlot _zornReCache[8]{};\n'
+                '    static uint32_t _zornReNext = 0;\n'
+                '    static uint32_t _zornReSawReset = 0;\n'
+                '    const uint64_t _curReGen = __atomic_load_n(&zorn_wc_reassert_gen, __ATOMIC_ACQUIRE);\n'
+                '    _ZornReSlot *_reSlot = nullptr;\n'
+                '    for(unsigned _ri=0;_ri<8u;++_ri){ if(_zornReCache[_ri].vm==this){ _reSlot=&_zornReCache[_ri]; break; } }\n'
+                '    if(!_zornReSawReset && _reSlot && _reSlot->gen==_curReGen && ((_reSlot->tick++ & 63u) != 0u)){\n'
+                '        return kIOReturnSuccess;\n'
+                '    }\n'
+                '    uint32_t _localReset = 0;\n'
+                '    for(size_t i=0;i<objects_;++i) {\n'
+                '        const Mapping &m=mappings_[i];\n'
+                '        if(!m.memory || !m.memory->writeCombined() || coherentMapping(m.writeback,m.shareability))continue;\n'
+                '        const IOReturn status=m.memory->reassertWriteCombined(&_localReset);\n'
+                '        if(status) {m.memory->quarantine();return status;}\n'
+                '    }\n'
+                '    *reset += _localReset;\n'
+                '    if(!_reSlot) _reSlot = &_zornReCache[_zornReNext++ & 7u];\n'
+                '    _reSlot->vm = this; _reSlot->gen = _localReset ? 0ull : _curReGen; _reSlot->tick = 1u;\n'
+                '    return kIOReturnSuccess;',
+            )
+            vm_body = checked_replace(
+                vm_body,
+                'if(!mapping->memory->writeCombined())return kIOReturnSuccess;   /* maintained before every submission anyway */',
+                'if(!mapping->memory->writeCombined() || coherentMapping(mapping->writeback,mapping->shareability))return kIOReturnSuccess;   /* maintained before every submission anyway */',
+            )
+            new_source.write_text(vm_body)
+            cmd.extend(['-iquote', str(vm_src.parent), '-iquote', str(original.parent)])
+        if obj.name == '1299-ZornGen7DirectSubmit26.cpo' and args.zorn_perf_dvfs:
+            sub_src = obj.parent.parent / 'source/direct-runtime/ZornGen7DirectSubmit26.cpp'
+            sub_hdr = sub_src.with_name('ZornGen7DirectSubmit26.h')
+            if sub_hdr.is_file():
+                shutil.copyfile(sub_hdr, source / 'ZornGen7DirectSubmit26.h')
+            sub_body = (sub_src if sub_src.is_file() else original).read_text()
+            sub_body = checked_replace(
+                sub_body,
+                'extern "C" {volatile uint64_t zorn_direct_submit_cost[12];}',
+                'extern "C" {volatile uint64_t zorn_direct_submit_cost[12]; volatile uint64_t zorn_direct_submit_phases[4];}',
+            )
+            sub_body = checked_replace(
+                sub_body,
+                '    if(!attached_ || poisoned_ || !vm_)return zorn_failure_return261(ZornFailureSubmit261,kIOReturnNotReady,ZornFailureBackend261,ZornFailureState261,attached_,poisoned_);\n'
+                '    DirectSubmitGateScope gate(vm_->streams_);',
+                '    if(!attached_ || poisoned_ || !vm_)return zorn_failure_return261(ZornFailureSubmit261,kIOReturnNotReady,ZornFailureBackend261,ZornFailureState261,attached_,poisoned_);\n'
+                '    const uint64_t _gateT0 = submitDiagNow();\n'
+                '    DirectSubmitGateScope gate(vm_->streams_);\n'
+                '    const uint64_t _gateT1 = submitDiagNow();\n'
+                '    if(_gateT0 && _gateT1 >= _gateT0) __atomic_fetch_add(&zorn_direct_submit_phases[0], _gateT1 - _gateT0, __ATOMIC_RELAXED);',
+            )
+            sub_body = checked_replace(
+                sub_body,
+                '    IOReturn swept=retireCompleted();',
+                '    const uint64_t _retT0 = submitDiagNow();\n'
+                '    IOReturn swept=kIOReturnSuccess;\n'
+                '    {\n'
+                '        const Job *oldest = nullptr;\n'
+                '        for (const auto &j : jobs_)\n'
+                '            if (j.active && (!oldest || j.fence < oldest->fence)) oldest = &j;\n'
+                '        if (oldest) {\n'
+                '            uint32_t observed = 0;\n'
+                '            const auto st = ring_->wait(oldest->fence, nullptr, 0, &observed);\n'
+                '            if (st == NativeAdrenoRingFenceComplete) swept = retireCompletedPrefix(observed);\n'
+                '            else if (st != NativeAdrenoRingFenceTimeout) swept = poison();\n'
+                '        }\n'
+                '    }\n'
+                '    const uint64_t _retT1 = submitDiagNow();\n'
+                '    if(_retT0 && _retT1 >= _retT0) __atomic_fetch_add(&zorn_direct_submit_phases[1], _retT1 - _retT0, __ATOMIC_RELAXED);',
+            )
+            sub_body = checked_replace(
+                sub_body,
+                '    status=ring_->submitFramed(words,word_count,&value);',
+                '    const uint64_t _ringT0 = submitDiagNow();\n'
+                '    status=ring_->submitFramed(words,word_count,&value);\n'
+                '    const uint64_t _ringT1 = submitDiagNow();\n'
+                '    if(_ringT0 && _ringT1 >= _ringT0) __atomic_fetch_add(&zorn_direct_submit_phases[2], _ringT1 - _ringT0, __ATOMIC_RELAXED);\n'
+                '    __atomic_fetch_add(&zorn_direct_submit_phases[3], 1ull, __ATOMIC_RELAXED);',
+            )
+            new_source.write_text(sub_body)
+            cmd.extend(['-iquote', str(sub_src.parent), '-iquote', str(original.parent)])
         if obj.name == '1324-ZornFt3683Source26-shared.o' and args.zorn_perf_dvfs:
             perf_dir = BUILD['REPO'] / 'patches/gpu/ios26-perf-dvfs'
             geni_dir = BUILD['REPO'].parent / 'UniXNU/drivers/QcomGeniSpi'
@@ -3992,6 +4933,14 @@ static void zorn26_hide_placeholders_reset_once(struct proc *p) {
             if tuple(BUILD['file_pin'](p)['sha256'] for p in pins) != ROOT_TRIAL_PINS:
                 raise ValueError('Archived K80 trial admission recipe or source differs')
             contents = original.read_text()
+            if args.zorn_audio:
+                contents = checked_replace(
+                    contents,
+                    'void zorn26_reset_prearmed_recovery(void)\n{',
+                    'extern void zorn_audio_pa_mute_for_reboot(void) __attribute__((weak));\n'
+                    'void zorn26_reset_prearmed_recovery(void)\n{\n'
+                    '    if (zorn_audio_pa_mute_for_reboot) zorn_audio_pa_mute_for_reboot();',
+                )
             if args.signed_native_root:
                 contents = checked_replace(contents,
                     '        int selected=0;char rd[5]={0};', '        int selected=0;')

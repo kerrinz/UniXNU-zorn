@@ -10,6 +10,7 @@
 #include <kern/task_ref.h>
 #include <kern/sched_prim.h>
 #include <os/cpp_util.h>
+#include <stdarg.h>
 #include <string.h>
 #include <sys/proc.h>
 #include <sys/proc_private.h>
@@ -18,6 +19,18 @@
 OSDefineMetaClassAndStructors(ZornGen7AppIoService26,IOAcceleratorES)
 OSDefineMetaClassAndStructors(ZornGen7AppIoClient26,IOUserClient)
 // Only scalar atomics in resident kernel storage; no object access in snapshot.
+extern "C" void zorn_wifi_log_push(const char *line) __attribute__((weak_import));
+static void zorn_gpuio_log(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
+static void zorn_gpuio_log(const char *fmt, ...)
+{
+    if (!zorn_wifi_log_push) return;
+    char buf[160];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(buf, sizeof(buf), fmt, ap);
+    va_end(ap);
+    zorn_wifi_log_push(buf);
+}
 static uint32_t zornClientEvents240;
 extern "C" void zorn26_client_event240(unsigned event) {
     if(event<ZornClientTraceEvents240)
@@ -67,36 +80,54 @@ IOReturn ZornGen7AppIoService26::setProperties(OSObject *)
 void ZornGen7AppIoService26::free(){if(clients_)IOLockFree(clients_);clients_=nullptr;if(authorityOwner_)authorityOwner_->release();authorityOwner_=nullptr;if(owner_)owner_->release();owner_=nullptr;IOService::free();}
 IOReturn ZornGen7AppIoService26::newUserClient(task_t task,void *security,UInt32 type,OSDictionary *properties,IOUserClient **out)
 {
+    static uint32_t zornGpuIoOpenLogCount = 0;
+    auto finish = [&](IOReturn rc) -> IOReturn {
+        if (__atomic_load_n(&zornGpuIoOpenLogCount, __ATOMIC_RELAXED) < 64 &&
+            __atomic_fetch_add(&zornGpuIoOpenLogCount, 1u, __ATOMIC_RELAXED) < 64) {
+            int pid = -1;
+            char pname[32] = {0};
+            if (task) {
+                if (auto process = static_cast<proc_t>(get_bsdtask_info(task))) {
+                    pid = proc_pid(process);
+                    proc_name(pid, pname, sizeof(pname));
+                }
+            }
+            if (!pname[0]) proc_selfname(pname, sizeof(pname));
+            zorn_gpuio_log("GPUIO open pid=%d(%s) type=0x%x res=%u rc=0x%x",
+                pid, pname[0] ? pname : "?", (unsigned)type, reserved_ ? 1u : 0u, (unsigned)rc);
+        }
+        return rc;
+    };
     zorn26_client_event240(2);
-    if(out)*out=nullptr;if(!out || !owner_)return kIOReturnBadArgument;
+    if(out)*out=nullptr;if(!out || !owner_)return finish(kIOReturnBadArgument);
     // Distinct application endpoint;normal XNU entitlement/MACF/filter and
     // registerOwner admission completes before any GPU acquisition. Native
     // initialization is deferred to the first actual method on this client.
-    if(!task || task==kernel_task || task!=current_task() || type!=0x4147)return kIOReturnNotPermitted;
+    if(!task || task==kernel_task || task!=current_task() || type!=0x4147)return finish(kIOReturnNotPermitted);
     zorn26_client_event240(3);
     const auto serviceAdmission=ZornGen7AdmitTaskService26(*this,task,type);
     zorn26_client_event240(4);
-    if(serviceAdmission)return serviceAdmission; // no GPU attempt and no consumed session
-    if(!clients_)return kIOReturnNotReady;IOLockLock(clients_);
-    if(reserved_){IOLockUnlock(clients_);return kIOReturnExclusiveAccess;}
+    if(serviceAdmission)return finish(serviceAdmission); // no GPU attempt and no consumed session
+    if(!clients_)return finish(kIOReturnNotReady);IOLockLock(clients_);
+    if(reserved_){IOLockUnlock(clients_);return finish(kIOReturnExclusiveAccess);}
     reserved_=true;IOLockUnlock(clients_);
     zorn26_client_event240(5);
-    auto *p=new ZornGen7AppIoClient26;if(!p){returnClientSlot(nullptr);return kIOReturnNoMemory;}
+    auto *p=new ZornGen7AppIoClient26;if(!p){returnClientSlot(nullptr);return finish(kIOReturnNoMemory);}
     zorn26_client_event240(6);
-    if(!p->initWithTask(task,security,type,properties)){p->release();returnClientSlot(nullptr);return kIOReturnNoMemory;}
+    if(!p->initWithTask(task,security,type,properties)){p->release();returnClientSlot(nullptr);return finish(kIOReturnNoMemory);}
     // Real client identity owns this reservation;ordinary metadata-only
     // rejection/free can return it. Failed native acquisition cannot.
     zorn26_client_event240(7);
     retain();p->service_=this;IOLockLock(clients_);client_=p;IOLockUnlock(clients_);
     task_reference(task);p->openingTask_=task;
     p->serial_=IOLockAlloc();p->views_=IONewZero(ZornGen7AppIoClient26::View,ZornGen7AppIoClient26::ViewCount);
-    if(!p->serial_ || !p->views_){p->release();return kIOReturnNoMemory;}
+    if(!p->serial_ || !p->views_){p->release();return finish(kIOReturnNoMemory);}
     owner_->retain();p->owner_=owner_;authorityOwner_->retain();p->authorityOwner_=authorityOwner_;p->authority_=authority_;
     // No native acquisition yet:normal IOKit failure may free this object.
     zorn26_client_event240(8);
-    if(!p->attach(this)){p->release();return kIOReturnNotReady;}
+    if(!p->attach(this)){p->release();return finish(kIOReturnNotReady);}
     zorn26_client_event240(9);
-    if(!p->start(this)){p->detach(this);p->release();return kIOReturnNotReady;}
+    if(!p->start(this)){p->detach(this);p->release();return finish(kIOReturnNotReady);}
     zorn26_client_event240(10);
     const auto clientAdmission=ZornGen7AdmitTaskClient26(*p,p->openingTask_,type);
     zorn26_client_event240(11);
@@ -104,14 +135,14 @@ IOReturn ZornGen7AppIoService26::newUserClient(task_t task,void *security,UInt32
         // No GPU session/table/BO has been created. This unpublished client
         // has only normal IOKit metadata/task/filter references to unwind.
         p->stop(this);p->detach(this);p->release();
-        return clientAdmission;
+        return finish(clientAdmission);
     }
     zorn26_client_event240(12);
     p->live_=true;*out=p;
     if(auto process=static_cast<proc_t>(get_bsdtask_info(task)))
         appObservationBind(reinterpret_cast<uintptr_t>(p),proc_uniqueid(process),uint32_t(proc_pid(process)));
     zorn26_client_event240(13);
-    return kIOReturnSuccess;
+    return finish(kIOReturnSuccess);
     // No actual GPU/native operation here. A mandatory real authority provider
     // is retained,not manufactured;this candidate is not yet published/bound.
 }
@@ -203,11 +234,32 @@ IOReturn ZornGen7AppIoClient26::externalMethod(uint32_t selector,IOExternalMetho
         {action,0,0,0,sizeof(NativeAdrenoAbiDeviceInfo)},
         {action,0,sizeof(NativeAdrenoAbiBoImport),0,sizeof(NativeAdrenoAbiBoAllocReply)},
         {action,0,sizeof(NativeAdrenoAbiSubmitBatch),0,sizeof(NativeAdrenoAbiSubmitReply)}};
-    if(selector<1 || selector>sizeof(table)/sizeof(table[0]))return kIOReturnUnsupported;
+    static uint32_t zornGpuIoCallLogCount = 0;
+    static uint32_t zornGpuIoErrLogCount = 0;
+    auto logCall = [&](IOReturn rc) -> IOReturn {
+        if (__atomic_load_n(&zornGpuIoCallLogCount, __ATOMIC_RELAXED) < 16 &&
+            __atomic_fetch_add(&zornGpuIoCallLogCount, 1u, __ATOMIC_RELAXED) < 16) {
+            zorn_gpuio_log("GPUIO meth=%u in=%zu out=%zu rc=0x%x",
+                (unsigned)selector,
+                args ? (size_t)args->structureInputSize : (size_t)0,
+                args ? (size_t)args->structureOutputSize : (size_t)0,
+                (unsigned)rc);
+        } else if (rc != kIOReturnSuccess &&
+                   __atomic_load_n(&zornGpuIoErrLogCount, __ATOMIC_RELAXED) < 32 &&
+                   __atomic_fetch_add(&zornGpuIoErrLogCount, 1u, __ATOMIC_RELAXED) < 32) {
+            zorn_gpuio_log("GPUIO meth=%u in=%zu out=%zu rc=0x%x",
+                (unsigned)selector,
+                args ? (size_t)args->structureInputSize : (size_t)0,
+                args ? (size_t)args->structureOutputSize : (size_t)0,
+                (unsigned)rc);
+        }
+        return rc;
+    };
+    if(selector<1 || selector>sizeof(table)/sizeof(table[0]))return logCall(kIOReturnUnsupported);
     zorn26_application_native_return225(reinterpret_cast<uintptr_t>(this),reinterpret_cast<uintptr_t>(args),selector,1,0);
     const auto raw=IOUserClient::externalMethod(selector,args,const_cast<IOExternalMethodDispatch *>(&table[selector-1]),this,nullptr);
     zorn26_application_native_return225(reinterpret_cast<uintptr_t>(this),reinterpret_cast<uintptr_t>(args),selector,3,uint32_t(raw));
-    return raw;
+    return logCall(raw);
 }
 IOReturn ZornGen7AppIoClient26::clientMemoryForType(UInt32 token,IOOptionBits *options,IOMemoryDescriptor **out)
 {

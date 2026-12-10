@@ -192,7 +192,7 @@ zorn26_metal_overlay_prepare(proc_t p)
 
 	if (!err) err = zorn26_metal_write_file(p, ctx, "/private/var/zorn/gpu/NativeAdrenoMetal",
 	    zorn_metal_plugin_start, plugin_len, 0755);
-	if (!err) err = zorn26_metal_write_file(p, ctx, "/private/var/zorn/gpu/libvulkan_freedreno.dylib",
+	if (!err && turnip_len > 0) err = zorn26_metal_write_file(p, ctx, "/private/var/zorn/gpu/libvulkan_freedreno.dylib",
 	    zorn_metal_turnip_start, turnip_len, 0755);
 	if (!err) err = zorn26_metal_write_file(p, ctx, "/private/var/zorn/gpu/Info.plist",
 	    zorn_metal_plist_start, plist_len, 0644);
