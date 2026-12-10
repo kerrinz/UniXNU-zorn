@@ -638,7 +638,7 @@ static unsigned readMatrixFrameGeni(ZornTouchIdBus &bus, ZornFt::MatrixFrameResu
         if (sleeps) {
             uint64_t clocked = 0, margin = 0;
             nanoseconds_to_absolutetime((1513ULL * 8ULL * 1000000000ULL) / gActualHz, &clocked);
-            nanoseconds_to_absolutetime(4000000ULL, &margin);
+            nanoseconds_to_absolutetime(8000000ULL, &margin);
             gSpiWait.expectedEnd = mach_absolute_time() + clocked;
             gSpiWait.deadline = gSpiWait.expectedEnd + margin;
             gSpiWait.slept = false;
@@ -651,7 +651,7 @@ static unsigned readMatrixFrameGeni(ZornTouchIdBus &bus, ZornFt::MatrixFrameResu
             if (gSpiWait.slept) {
                 if (gSpiWait.woken) {
                     gSpiWait.misses = 0;
-                } else if (++gSpiWait.misses >= 3u) {
+                } else if (++gSpiWait.misses >= 16u) {
                     gic_v3_spi_mask(SeIntid);
                     gSpiWait.armed = false;
                     __atomic_store_n(&zorn_touch_perf[3], 1u, __ATOMIC_RELAXED);

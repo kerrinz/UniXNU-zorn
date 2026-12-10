@@ -28,6 +28,7 @@ zorn26_wp_match(const char *name)
 	    !strcmp(name, "audiomxd") ||
 	    !strcmp(name, "mediaserverd") ||
 	    !strcmp(name, "coreaudiod") ||
+	    !strcmp(name, "backboardd") ||
 	    zorn26_wp_contains(name, "Poster") ||
 	    zorn26_wp_contains(name, "Wallpaper");
 }
@@ -80,6 +81,19 @@ zorn26_wp_finish(const ZornWallpaperWrite26 *w, user_ssize_t consumed, int error
 		raw[--take] = '\0';
 	if (!take)
 		return;
+	if (!strcmp(w->proc, "backboardd")) {
+		static unsigned backboardd_count = 0;
+		if (!zorn26_wp_contains(raw, "K80NM") &&
+		    !zorn26_wp_contains(raw, "unrecognized selector") &&
+		    !zorn26_wp_contains(raw, "NSException") &&
+		    !zorn26_wp_contains(raw, "Terminating") &&
+		    !zorn26_wp_contains(raw, "NativeAdreno") &&
+		    !zorn26_wp_contains(raw, "Metal"))
+			return;
+		if (__atomic_load_n(&backboardd_count, __ATOMIC_RELAXED) >= 96 ||
+		    __atomic_fetch_add(&backboardd_count, 1u, __ATOMIC_RELAXED) >= 96)
+			return;
+	}
 	snprintf(line, sizeof(line), "PBLOG %s: %s", w->proc, raw);
 	while (__atomic_test_and_set(&lock, __ATOMIC_ACQUIRE)) {}
 	zorn_wifi_log_push(line);

@@ -82,6 +82,7 @@ extern "C" int zorn_os_root_pending;
 extern "C" dev_t mdevadd_ops(int devid, uint64_t bytes,
     int (*transfer)(void *arg, uint64_t offset, void *data, size_t bytes, int iswrite), void *arg);
 extern "C" int zorn_os_transfer(void *arg, uint64_t offset, void *data, size_t bytes, int iswrite);
+extern "C" void zorn_audio_pa_mute_for_reboot(void) __attribute__((weak));
 
 static UfsRootDiagnostics gRootDiagnostic;
 
@@ -1877,6 +1878,7 @@ static const uint8_t *gptNamed(const uint8_t *entries, uint32_t count, uint32_t 
 
 static void zorn_psci_reset(void)
 {
+	if (zorn_audio_pa_mute_for_reboot) zorn_audio_pa_mute_for_reboot();
 	__asm__ volatile("dsb sy" ::: "memory");
 	register uint64_t x0 __asm__("x0") = 0x84000009ULL;
 	register uint64_t x1 __asm__("x1") = 0;
@@ -1931,7 +1933,10 @@ extern "C" void zorn_ufs_gui_hold_tick(void)
 	if (!gGuiHoldSeconds || !gLogArmed || !gWatchdogArmed || gWatchdogMode != 1) return;
 	uint64_t ns = 0;
 	absolutetime_to_nanoseconds(mach_absolute_time() - gTraceEpoch, &ns);
-	if (ns >= static_cast<uint64_t>(gGuiHoldSeconds) * 1000000000ULL) return;
+	if (ns >= static_cast<uint64_t>(gGuiHoldSeconds) * 1000000000ULL) {
+		if (zorn_audio_pa_mute_for_reboot) zorn_audio_pa_mute_for_reboot();
+		return;
+	}
 	uint64_t result = zorn_wdt_call(0x86000007U, 0, 0).status;
 	zorn_ufs_log_word(result ? "GHOLDERR" : "GHOLDOK");
 }

@@ -12,6 +12,8 @@ On persistent HFSX Data (`hfs-nopersona-lsd-r245-apps-wp`), all 48 stock iOS 26.
 
 On `hfs-nopersona-lsd-r253-perf-geni-irq-fix` (`--zorn-perf-dvfs`), SM8650 4-cluster CPU DVFS with TSENS thermal guard, Adreno 750 GMU HFI DCVS (up to 903 MHz), coherent framebuffer acquire skip, and hardware QUP1 SE4 GENI SE DMA SPI (12 MHz) + TLMM GPIO 162 falling-edge interrupt touch (`~135 Hz`, 0 retries, `1.34–1.42 ms`/frame) are verified on device with peak `97.2 FPS`, `0` fatal GPU ring stops (`stop=0/0/0 hb=0`), and `46.5°C / 45.1°C` idle CPU/GPU temperatures (operator-confirmed).
 
+On `hfs-nopersona-lsd-r286-native-metal-r3-avg-low-fps`, Route 3 NativeMetal (replacing metal2vulkan/Turnip with `ZornMetalBundleData` + `AdrenoMetal` scheduled present + `WaitFence` fast path + Adreno 750 LLCC `GPU`/`GPUHTW` activation), WB GPU BO pool, efficiency-first SM8650 CPU/GPU DVFS (`kneeKhz=2265/2496/2592 MHz`, smooth thermal mitigation up to 105°C TSENS stop, instant 903 MHz GPU burst ramp with 231 MHz idle), and clean watchdog speaker mute are verified on device with `0 GPUERR`, `0` thermal reboots, `100%` `WaitFence` fast-path hit rate, peak `100.1 FPS`, sustained scrolling `70–97.5 FPS` (`lw=1.36–2.69 ms`), ProMotion `10 FPS` idle, and Liquid Glass + dynamic wallpaper working.
+
 ## Repository layout
 
 - `native/`, `soc/sm8650/`, `patches/` and `scripts/` contain the kernel integration, board resources and build and verification tools.

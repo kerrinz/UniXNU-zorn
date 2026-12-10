@@ -38,6 +38,7 @@ void _disable_preemption(void);
 void _enable_preemption(void);
 IOReturn zorn_adreno_init_pool(size_t bytes);
 extern volatile uint32_t zorn_direct_io_coherent;
+extern volatile uint32_t zorn_direct_wc_enabled;
 #ifdef ZORN_WIFI_DIAG
 extern unsigned int vm_page_free_count;
 extern unsigned int vm_page_wire_count;
@@ -1405,8 +1406,9 @@ static void zorn26_wifi_schedule() {
     uint32_t zero = 0;
     if (!__atomic_compare_exchange_n(&zorn_wifi26::gScheduled, &zero, 1u, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE))
         return;
-    (void)zorn_adreno_init_pool(512u * 1024u * 1024u);
-    zorn_direct_io_coherent = 2u; // NativeAdrenoCoherenceReadWrite (SM8650 adreno_smmu dma-coherent)
+    zorn_direct_wc_enabled = 0u;
+    zorn_direct_io_coherent = 2u;
+    (void)zorn_adreno_init_pool(512u * 1024u * 1024u); // NativeAdrenoCoherenceReadWrite (SM8650 adreno_smmu dma-coherent)
     clock_sec_t bootCalSec = 0;
     clock_usec_t bootCalUsec = 0;
     clock_get_calendar_microtime(&bootCalSec, &bootCalUsec);

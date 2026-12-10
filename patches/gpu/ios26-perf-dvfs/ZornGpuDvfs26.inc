@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BSD-2-Clause-Patent
 #include <kern/clock.h>
 #include <kern/thread.h>
+#include <kern/sched_prim.h>
 #include <pexpert/pexpert.h>
 
 extern "C" int zorn26_direct_dcvs_ready(void *hfi);
@@ -11,6 +12,7 @@ extern "C" int zorn26_host_ring_init_xo(void *hfi, uint64_t *busyOut, uint32_t *
 extern "C" int zorn26_host_ring_sample(void *hfi, uint64_t *busyOut, uint32_t *xoValidOut,
     uint32_t *outstandingOut, uint32_t *appOobOut);
 extern "C" int zorn26_host_ring_dcvs_vote(void *hfi, uint32_t gpuVote, uint32_t encodedBw, uint32_t diag[4]);
+extern "C" int zorn26_tsens_cpu_deci_c(void);
 extern "C" int zorn26_tsens_gpu_deci_c(void);
 extern "C" unsigned zorn26_tsens_valid_flag(void);
 extern "C" uint64_t houji_dvfs_touch_time(void);
@@ -20,9 +22,9 @@ extern "C" volatile uint32_t zorn_touch_active_contacts;
 
 namespace ZornGpuDvfs26 {
 
-constexpr int ThermalTripDeciC = 820;
-constexpr int ThermalCoolDeciC = 770;
-constexpr int ThermalHardDeciC = 900;
+constexpr int ThermalTripDeciC = 860;
+constexpr int ThermalCoolDeciC = 820;
+constexpr int ThermalHardDeciC = 960;
 
 struct Config {
     uint32_t numLevels;
@@ -66,6 +68,39 @@ struct GovernorState {
 static Config gConfig{};
 static GovernorState gState{};
 static uint32_t gWorkerStarted = 0;
+static uint64_t gLastDisplayWaitUs = 0;
+static uint64_t gPendingDisplayWait = 0;
+static uint32_t gGovernorArmed = 0;
+static uint32_t gEarlyWakes = 0;
+
+static bool waitForDemand(bool eligible, unsigned intervalMs, uint64_t previousAbs)
+{
+    if (!eligible) {
+        IOSleep(intervalMs);
+        return false;
+    }
+    uint64_t deadline = 0;
+    clock_interval_to_deadline(intervalMs, kMillisecondScale, &deadline);
+    if (assert_wait_deadline(event_t(&gGovernorArmed), THREAD_UNINT, deadline) != THREAD_WAITING)
+        return false;
+    __atomic_store_n(&gGovernorArmed, 1u, __ATOMIC_SEQ_CST);
+    bool early = true;
+    if (__atomic_load_n(&gPendingDisplayWait, __ATOMIC_SEQ_CST))
+        clear_wait(current_thread(), THREAD_AWAKENED);
+    else
+        early = (thread_block(THREAD_CONTINUE_NULL) == THREAD_AWAKENED);
+    __atomic_store_n(&gGovernorArmed, 0u, __ATOMIC_RELEASE);
+    if (!early || mach_absolute_time() >= deadline) return false;
+    uint64_t minimum = 0;
+    nanoseconds_to_absolutetime(2000000ULL, &minimum);
+    const uint64_t nowAbs = mach_absolute_time();
+    if (nowAbs > previousAbs && (nowAbs - previousAbs) < minimum) {
+        if (assert_wait_deadline(event_t(&gPendingDisplayWait), THREAD_UNINT, previousAbs + minimum) == THREAD_WAITING)
+            thread_block(THREAD_CONTINUE_NULL);
+    }
+    __atomic_add_fetch(&gEarlyWakes, 1u, __ATOMIC_RELAXED);
+    return true;
+}
 
 static inline uint32_t levelAtLeast(uint64_t needKhz, uint32_t cap)
 {
@@ -107,7 +142,7 @@ static inline uint32_t chooseThermalCap(uint32_t levels, bool valid, int deciC)
 }
 
 static inline uint32_t chooseLevel(uint32_t cur, uint32_t cap, uint32_t busy,
-    bool active, bool touched, bool wake, bool touchWake, uint32_t queued)
+    bool active, bool touched, bool wake, bool touchWake, bool displayWait, uint32_t queued)
 {
     if (busy > 1000) busy = 1000;
     if (!gState.filteredReady) {
@@ -122,20 +157,31 @@ static inline uint32_t chooseLevel(uint32_t cur, uint32_t cap, uint32_t busy,
         return cap;
     }
     const uint32_t load = (busy > gState.filtered) ? busy : gState.filtered;
-    uint64_t need = uint64_t(gState.khz[cur]) * load / 550u;
-    if (busy >= 850 && need < uint64_t(gState.khz[cur]) * 3u / 2u)
-        need = uint64_t(gState.khz[cur]) * 3u / 2u;
-    if (queued >= 2u && busy >= 500u)
-        need = need * 5u / 4u;
+    uint64_t need = uint64_t(gState.khz[cur]) * load / 500u;
+    if (busy >= 650u)
+        need = 903000u;
+    else if (busy >= 500u && need < 770000u)
+        need = 770000u;
+    if (queued >= 2u && busy >= 450u)
+        need = 903000u;
     uint32_t want = levelAtLeast(need, cap);
     uint32_t floorLvl = 1;
     gState.reason = 1;
-    if (touched && (active || queued > 0)) {
-        floorLvl = levelAtLeast(busy >= 400u ? 834000u : 770000u, cap);
+    if (touched && (active || queued > 0 || displayWait)) {
+        const uint32_t tKhz = (busy >= 450u) ? 903000u : 770000u;
+        floorLvl = levelAtLeast(tKhz, cap);
         gState.reason = 2;
     }
+    if (displayWait && (active || queued > 0)) {
+        const uint32_t dwKhz = (busy >= 450u) ? 903000u : 770000u;
+        const uint32_t dwFloor = levelAtLeast(dwKhz, cap);
+        if (dwFloor > floorLvl) {
+            floorLvl = dwFloor;
+            gState.reason = 8;
+        }
+    }
     if (touchWake) {
-        const uint32_t twFloor = levelAtLeast(680000u, cap);
+        const uint32_t twFloor = levelAtLeast(770000u, cap);
         if (twFloor > floorLvl) floorLvl = twFloor;
         gState.reason = 7;
     }
@@ -150,7 +196,7 @@ static inline uint32_t chooseLevel(uint32_t cur, uint32_t cap, uint32_t busy,
     }
     if (want < floorLvl) want = floorLvl;
     if (!active && queued == 0 && !wake && !touchWake) {
-        if (++gState.quietCount >= 15) {
+        if (++gState.quietCount >= 20) {
             want = 1;
             gState.reason = 4;
         }
@@ -165,7 +211,7 @@ static inline uint32_t chooseLevel(uint32_t cur, uint32_t cap, uint32_t busy,
         gState.lowCount = 0;
         return cur;
     }
-    if (++gState.lowCount < 12) return cur;
+    if (++gState.lowCount < 20) return cur;
     gState.lowCount = 0;
     return (want + 1u < cur) ? (cur - 1u) : want;
 }
@@ -247,6 +293,7 @@ static void worker(void *, wait_result_t)
         IOSleep(20);
     }
 
+    uint64_t lastAbs = mach_absolute_time();
     uint64_t lastUs = uptimeUs();
     uint64_t idleAtUs = lastUs;
     uint64_t wakeUntilUs = 0;
@@ -260,10 +307,17 @@ static void worker(void *, wait_result_t)
     __atomic_store_n(&gState.status, 1u, __ATOMIC_RELEASE);
 
     for (;;) {
-        IOSleep(20);
+        const bool canRaise = gState.curLevel < (gState.capLevel ? gState.capLevel : maxLevel);
+        const bool earlyWake = waitForDemand(canRaise, 20u, lastAbs);
+        const uint64_t pendingDw = __atomic_exchange_n(&gPendingDisplayWait, 0ULL, __ATOMIC_ACQ_REL);
+        const uint64_t nowAbs = mach_absolute_time();
         const uint64_t nowUs = uptimeUs();
         const uint64_t dtUs = nowUs > lastUs ? (nowUs - lastUs) : 0;
-        if (dtUs < 16000ULL) continue;
+        if (earlyWake || pendingDw) {
+            if (dtUs < 2000ULL) continue;
+        } else if (dtUs < 16000ULL) {
+            continue;
+        }
 
         uint64_t curBusy = 0;
         uint32_t xoValid = 0;
@@ -280,6 +334,7 @@ static void worker(void *, wait_result_t)
             continue;
         }
         lastUs = nowUs;
+        lastAbs = nowAbs;
 
         const uint64_t curSubmits = __atomic_load_n(&zorn_direct_submit_cost[0], __ATOMIC_RELAXED);
         const bool submitActive = (curSubmits != lastSubmits);
@@ -344,15 +399,23 @@ static void worker(void *, wait_result_t)
             thermalDiv = 0;
             const bool tsensOk = zorn26_tsens_valid_flag() != 0;
             const int gpuDeciC = zorn26_tsens_gpu_deci_c();
-            cap = chooseThermalCap(maxLevel, tsensOk, gpuDeciC);
+            const int cpuDeciC = zorn26_tsens_cpu_deci_c();
+            const int dieDeciC = (cpuDeciC >= 900 && (cpuDeciC - 70) > gpuDeciC) ? (cpuDeciC - 70) : gpuDeciC;
+            cap = chooseThermalCap(maxLevel, tsensOk, dieDeciC);
         }
 
+        const uint64_t lastDwUs = __atomic_load_n(&gLastDisplayWaitUs, __ATOMIC_RELAXED);
+        const bool displayWait = (pendingDw != 0ULL) ||
+            (lastDwUs != 0ULL && nowUs >= lastDwUs && (nowUs - lastDwUs) < 150000ULL);
         const uint32_t want = chooseLevel(gState.curLevel, cap, busyPermille,
-            active, touched, nowUs < wakeUntilUs, nowUs < touchWakeUntilUs, queued);
+            active, touched, nowUs < wakeUntilUs, nowUs < touchWakeUntilUs, displayWait, queued);
         if (want == gState.curLevel || want < 1 || want > count) continue;
 
         const uint32_t rawBus = cfg.busFreq[want];
         uint32_t bus = rawBus < cfg.busMax ? rawBus : cfg.busMax;
+        if (want >= 7u || displayWait || (touched && active)) {
+            if (cfg.busMax > bus) bus = cfg.busMax;
+        }
         if (bus < 1) bus = 1;
         if (bus >= cfg.ddrCount) bus = cfg.ddrCount - 1u;
         const uint32_t average = abSupported ? ZornGen7HostBandwidth26::freshAverageMbps(cfg.ddrKbps[bus]) : 0u;
@@ -424,4 +487,16 @@ extern "C" void zorn26_gpu_dvfs_snapshot(uint32_t out[12])
     out[9] = st.xoMode;
     out[10] = st.reason;
     out[11] = st.lastErr;
+}
+
+extern "C" void zorn26_gpu_signal_display_wait(void)
+{
+    const uint64_t nowUs = ZornGpuDvfs26::uptimeUs();
+    __atomic_store_n(&ZornGpuDvfs26::gLastDisplayWaitUs, nowUs, __ATOMIC_RELAXED);
+    uint64_t empty = 0;
+    if (__atomic_compare_exchange_n(&ZornGpuDvfs26::gPendingDisplayWait, &empty, nowUs ? nowUs : 1ULL,
+            false, __ATOMIC_SEQ_CST, __ATOMIC_RELAXED) &&
+        __atomic_load_n(&ZornGpuDvfs26::gGovernorArmed, __ATOMIC_SEQ_CST)) {
+        thread_wakeup(event_t(&ZornGpuDvfs26::gGovernorArmed));
+    }
 }
