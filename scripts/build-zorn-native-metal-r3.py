@@ -29,7 +29,17 @@ RUST_BIN = TOOL_ROOT / 'rust-nightly-20261103/bin'
 TARGET_JSON = WORKSPACE / 'out/zorn/ios26-feasibility-20261107/reference/houji/graphics/ios26/arm64e-apple-ios-pauth.json'
 MESA_SRC = WORKSPACE / 'out/zorn/turnip-upstream/src'
 MESA_BLD = WORKSPACE / 'out/zorn/turnip-upstream/build'
-OUT = WORKSPACE / 'out/zorn/native-metal-r3'
+SCOPED_V1 = os.environ.get('ZORN_METAL_SCOPED_V1') == '1'
+GMEM5_FB = os.environ.get('ZORN_METAL_GMEM5_FB') == '1'
+CA_TRIPLE = os.environ.get('ZORN_METAL_CA_TRIPLE') == '1'
+CA_FREE_WAKEUP = os.environ.get('ZORN_METAL_CA_FREE_WAKEUP') == '1'
+OUT = WORKSPACE / (
+    'out/zorn/scoped-v1-gmem5-wakeup/native-metal-r3' if (SCOPED_V1 and GMEM5_FB and CA_TRIPLE and CA_FREE_WAKEUP)
+    else 'out/zorn/scoped-v1-gmem5-triple/native-metal-r3' if (SCOPED_V1 and GMEM5_FB and CA_TRIPLE)
+    else 'out/zorn/scoped-v1-gmem5-d7/native-metal-r3' if (SCOPED_V1 and GMEM5_FB)
+    else 'out/zorn/scoped-v1/native-metal-r3' if SCOPED_V1
+    else 'out/zorn/native-metal-r3'
+)
 
 MESA_COMPILER_LIBS = [
     'src/freedreno/ir3/libfreedreno_ir3.a',
@@ -652,6 +662,27 @@ def stage_and_patch_source() -> Path:
         '                    imp_flags,',
         'backend lib.rs imported OwnedCoherent on v1',
     )
+    if SCOPED_V1:
+        # Only negotiate on K80 v1 Method 17. The v2 Method 5 record is
+        # larger, and its retry path is not compatible with legacy v1.
+        text = checked_replace(text,
+            '            if use_manifest || self.scoped_submit_supported {',
+            '            if use_manifest || self.scoped_submit_supported ||\n'
+            '                (self.v1_submit_batch && (self.params.flags & (1 << 30)) != 0) {',
+            'v1 resolve scoped imports')
+        hook = '            if self.v1_submit_batch {'
+        text = checked_replace(text, hook, hook + """
+                if (self.params.flags & (1 << 30)) != 0 && scoped_imports.is_some() && imports_all_valid {
+                    let n = sub.buffer_count as usize;
+                    if n <= sub.buffers.len() && resolved_imports.len() <= sub.buffers.len() - n {
+                        sub.reserved = NATIVE_ADRENO_SUBMIT_SCOPED_IMPORTS | resolved_imports.len() as u32;
+                        for (dst, &(handle, _, write, _)) in sub.buffers[n..].iter_mut().zip(&resolved_imports) {
+                            *dst = NativeAdrenoAbiSubmitBuffer {
+                                handle, iova: 0, bytes: if write { 3 } else { 1 },
+                            };
+                        }
+                    }
+                }""", 'v1 scoped import suffix')
     backend_rs.write_text(text)
 
     # 4. rust/native-metal-v2-ffi/src/lib.rs: enable iOS target_os everywhere macOS was gated.
@@ -733,6 +764,33 @@ def stage_and_patch_source() -> Path:
         '        }',
         'ffi K80NM perf telemetry',
     )
+    text = checked_replace(
+        text,
+        '                if (prof_on && has_work && sub_idx >= 30 && (sub_idx % 40) == 0) || trigger_hit {',
+        '                let k80_auto_prof = !prof_on\n'
+        '                    && (prepared.telemetry.gmem_pass_count + prepared.telemetry.sysmem_pass_count) >= 5\n'
+        '                    && (sub_idx == 180 || (sub_idx >= 360 && (sub_idx % 240) == 0));\n'
+        '                if (prof_on && has_work && sub_idx >= 30 && (sub_idx % 40) == 0) || trigger_hit || k80_auto_prof {',
+        'ffi K80NM periodic auto-profile trigger',
+    )
+    text = checked_replace(
+        text,
+        '                    } else {\n'
+        '                        eprint!("{}", report);\n'
+        '                    }',
+        '                    } else {\n'
+        '                        let mut emitted = 0usize;\n'
+        '                        for line in report.lines() {\n'
+        '                            if emitted >= 24 { break; }\n'
+        '                            let _ = std::io::Write::write_all(\n'
+        '                                &mut std::io::stderr(),\n'
+        '                                format!("K80NM prof {}\n", line).as_bytes(),\n'
+        '                            );\n'
+        '                            emitted += 1;\n'
+        '                        }\n'
+        '                    }',
+        'ffi K80NM line-by-line prof stderr output',
+    )
     ffi_rs.write_text(text)
 
     # 4b. cpp/pm4-a740/src/ib_writer.cpp: drop writes to A750 CP_PROTECT-locked registers
@@ -756,6 +814,28 @@ def stage_and_patch_source() -> Path:
     )
     ib_writer.write_text(ib_text)
 
+    if GMEM5_FB:
+        emitter = src / 'cpp/pm4-a740/src/emitter.cpp'
+        emitter_text = emitter.read_text()
+        emitter_text = checked_replace(
+            emitter_text,
+            '                            if (!pre_vsc_fb_guard_disabled() &&\n'
+            '                                gmem_active_tiles > 4u &&\n'
+            '                                (pass_draw_count >= 4u ||\n'
+            '                                 fb_fetch_barrier_count >= 2u ||\n'
+            '                                 static_cast<uint64_t>(fb_fetch_barrier_count) * gmem_active_tiles > 12ULL)) {',
+            '                            if (!pre_vsc_fb_guard_disabled() &&\n'
+            '                                ((gmem_active_tiles > 5u &&\n'
+            '                                  (pass_draw_count >= 4u ||\n'
+            '                                   fb_fetch_barrier_count >= 2u ||\n'
+            '                                   static_cast<uint64_t>(fb_fetch_barrier_count) * gmem_active_tiles > 12ULL)) ||\n'
+            '                                 (gmem_active_tiles == 5u &&\n'
+            '                                  (fb_fetch_barrier_count >= 2u ||\n'
+            '                                   (pass_draw_count >= 4u && pass_draw_count <= 6u))))) {',
+            'emitter.cpp allow bar<=1 draws>=7 5-tile K80 1125x2436 FB-fetch in GMEM',
+        )
+        emitter.write_text(emitter_text)
+
     # 5. objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm: iOS 26 SDK + ZornGen7AppIoService26 adaptations.
     mm = src / 'objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm'
     text = mm.read_text()
@@ -775,6 +855,7 @@ def stage_and_patch_source() -> Path:
         text,
         '#include <mach/mach_vm.h>',
         '#if TARGET_OS_IPHONE\n'
+        '#include <mach/mach_time.h>\n'
         '#include <mach/vm_map.h>\n'
         'static inline kern_return_t nm_ios_mach_vm_region_recurse(\n'
         '    vm_map_read_t task, mach_vm_address_t *addr, mach_vm_size_t *size,\n'
@@ -837,6 +918,17 @@ def stage_and_patch_source() -> Path:
         '    }\n'
         '    return NO;\n'
         '}\n'
+        'static std::atomic<uint64_t> gZornUpdateBegan{0}, gZornLastAsk{0};\n'
+        'static double zornHostSeconds(uint64_t t) {\n'
+        '    static mach_timebase_info_data_t base;\n'
+        '    if (!base.denom) mach_timebase_info(&base);\n'
+        '    return (double)t * base.numer / base.denom / 1e9;\n'
+        '}\n'
+        'static uint64_t zornHostTicks(double seconds) {\n'
+        '    static mach_timebase_info_data_t base;\n'
+        '    if (!base.denom) mach_timebase_info(&base);\n'
+        '    return (uint64_t)(seconds * 1e9 * base.denom / base.numer);\n'
+        '}\n'
         '__attribute__((constructor)) static void zornConfigureCoreAnimationPrefs(void) {\n'
         '    setenv("CA_DISABLE_FRAMEBUFFER_COMPRESSION", "1", 1);\n'
         '    setenv("CA_DISPLAY_EDR_HEADROOM", "1", 1);\n'
@@ -846,7 +938,72 @@ def stage_and_patch_source() -> Path:
         '    CFPreferencesSetAppValue(CFSTR("CAEnableFramebufferCompression"), kCFBooleanFalse, kCFPreferencesCurrentApplication);\n'
         '    CFPreferencesSetAppValue(CFSTR("CAEnableIOSurfaceCompression"), kCFBooleanFalse, kCFPreferencesCurrentApplication);\n'
         '    const char *proc = getprogname();\n'
-        '    if (proc && (!strcmp(proc, "backboardd") || !strcmp(proc, "SpringBoard") ||\n'
+        + (
+            '    if (proc && !strcmp(proc, "backboardd")) {\n'
+            '        setenv("CA_FORCE_TRIPLE_BUFFERED_LATENCY", "1", 1);\n'
+            '        auto setOption = reinterpret_cast<void (*)(unsigned, bool)>(dlsym(RTLD_DEFAULT, "CASetDebugOption"));\n'
+            '        auto optionName = reinterpret_cast<const char *(*)(unsigned)>(dlsym(RTLD_DEFAULT, "CAGetDebugOptionEnvVariableName"));\n'
+            '        unsigned index = ~0u;\n'
+            '        unsigned optLogged = 0;\n'
+            '        for (unsigned i = 0; optionName && i < 1024; ++i) {\n'
+            '            const char *name = optionName(i);\n'
+            '            if (!name) break;\n'
+            '            if (!strcmp(name, "CA_FORCE_TRIPLE_BUFFERED_LATENCY")) index = i;\n'
+            + (
+                '            if (optLogged < 24u && (\n'
+                '                    strstr(name, "TRIPLE") || strstr(name, "SWAP") || strstr(name, "BUFFER") ||\n'
+                '                    strstr(name, "SURFACE") || strstr(name, "LATENCY") || strstr(name, "VSYNC") ||\n'
+                '                    strstr(name, "WAKEUP") || strstr(name, "PAGE"))) {\n'
+                '                fprintf(stderr, "K80NM ca_opt %u=%s\\n", i, name);\n'
+                '                ++optLogged;\n'
+                '            }\n'
+                if CA_FREE_WAKEUP else ''
+            )
+            + '        }\n'
+            '        const bool set = setOption && index != ~0u;\n'
+            '        if (set) setOption(index, true);\n'
+            '        fprintf(stderr, "K80NM ca_triple proc=%s set=%d idx=%u\\n", proc, set ? 1 : 0, index);\n'
+            + (
+                '        const double refresh = 1.0 / 120.0;\n'
+                '        Class display = objc_getClass("CAWindowServerDisplay");\n'
+                '        static SEL wakeSel = sel_registerName("nextWakeupTime");\n'
+                '        static SEL beginSel = sel_registerName("beginExternalUpdate:usingSoftwareRenderer:");\n'
+                '        Method wake = display ? class_getInstanceMethod(display, wakeSel) : nullptr;\n'
+                '        Method begin = display ? class_getInstanceMethod(display, beginSel) : nullptr;\n'
+                '        const char *enc = wake ? method_getTypeEncoding(wake) : nullptr;\n'
+                '        const unsigned nargs = begin ? method_getNumberOfArguments(begin) : 0;\n'
+                '        if (wake && begin && enc && enc[0] == \'d\' && nargs == 4) {\n'
+                '            static auto wakeGrid = reinterpret_cast<double (*)(id, SEL)>(method_getImplementation(wake));\n'
+                '            static auto beginOriginal = reinterpret_cast<uint64_t (*)(id, SEL, void *, uint64_t)>(method_getImplementation(begin));\n'
+                '            method_setImplementation(begin, imp_implementationWithBlock(^uint64_t(id self, void *update, uint64_t software) {\n'
+                '                const uint64_t now = mach_absolute_time();\n'
+                '                const uint64_t asked = gZornLastAsk.load(std::memory_order_relaxed);\n'
+                '                gZornUpdateBegan.store(asked && now - asked < zornHostTicks(0.003) ? asked : now, std::memory_order_relaxed);\n'
+                '                return beginOriginal(self, beginSel, update, software);\n'
+                '            }));\n'
+                '            method_setImplementation(wake, imp_implementationWithBlock(^double(id self) {\n'
+                '                const double grid = wakeGrid(self, wakeSel);\n'
+                '                gZornLastAsk.store(mach_absolute_time(), std::memory_order_relaxed);\n'
+                '                const uint64_t began = gZornUpdateBegan.load(std::memory_order_relaxed);\n'
+                '                if (grid <= 0 || !began) return grid;\n'
+                '                const double now = zornHostSeconds(mach_absolute_time()), start = zornHostSeconds(began);\n'
+                '                if (now - start > 1.0) return grid;\n'
+                '                const double due = start + refresh - 0.0005, ahead = start + 1.25 * refresh + 0.001;\n'
+                '                if (now < due) return due < grid ? due : grid;\n'
+                '                return now > ahead ? now : ahead;\n'
+                '            }));\n'
+                '            fprintf(stderr, "K80NM ca_wakeup on (8.33 ms)\\n");\n'
+                '        } else {\n'
+                '            fprintf(stderr, "K80NM ca_wakeup skipped wake=%d begin=%d enc=%s nargs=%u\\n",\n'
+                '                    wake ? 1 : 0, begin ? 1 : 0, enc ? enc : "null", nargs);\n'
+                '        }\n'
+                if CA_FREE_WAKEUP else ''
+            )
+            + '        fflush(stderr);\n'
+            '    }\n'
+            if CA_TRIPLE else ''
+        )
+        + '    if (proc && (!strcmp(proc, "backboardd") || !strcmp(proc, "SpringBoard") ||\n'
         '                 !strcmp(proc, "PosterBoard") || zornProcessAllowed())) {\n'
         '        fprintf(stderr, "K80NM ctor proc=%s pid=%d\\n", proc, (int)getpid());\n'
         '        fflush(stderr);\n'
@@ -1147,7 +1304,6 @@ def main() -> None:
     res_dir = subprocess.check_output([clang_bin, '-print-resource-dir'], text=True).strip()
     llvm_readobj = find_llvm_tool('llvm-readobj')
     llvm_nm = find_llvm_tool('llvm-nm')
-    llvm_objdump = find_llvm_tool('llvm-objdump')
 
     print('[1/5] Staging and patching PadNativeMetal for zorn iOS 26 (ABI v1)...', flush=True)
     src = stage_and_patch_source()
@@ -1279,11 +1435,22 @@ def main() -> None:
             '-I', str(pm4_dir / 'include'),
             '-I', str(air_dir / 'include'),
             '-I', str(src / 'objc/NativeAdrenoMetalV2'),
-            '-c', str(src / 'objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm'),
-            '-o', str(objc_obj),
+            '-S', str(src / 'objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm'),
+            '-o', str(objc_obj.with_suffix('.s')),
         ],
         check=True,
     )
+
+    # Check the compiler output that feeds the assembler. No binary disassembly.
+    assembly = objc_obj.with_suffix('.s')
+    source_text = assembly.read_text(errors='replace')
+    blraaz = len(re.findall(r'(?m)^\s*blra[ab]z?\s+', source_text))
+    retab = len(re.findall(r'(?m)^\s*reta[ab]\b', source_text))
+    if not blraaz or not retab:
+        raise ValueError(f'Missing arm64e PAC instructions (blra*={blraaz}, reta*={retab})')
+    print(f'  Objective-C++ compiler PAC check: blra*={blraaz}, reta*={retab}', flush=True)
+    subprocess.run([clang_bin, '-target', 'arm64e-apple-ios26.0', '-isysroot', sdk,
+                    '-c', str(assembly), '-o', str(objc_obj)], check=True)
 
     bundle = OUT / 'NativeAdrenoMetal.bundle'
     if bundle.exists():
@@ -1333,13 +1500,6 @@ def main() -> None:
     hdr = subprocess.check_output([llvm_readobj, '--file-headers', '--macho-version-min', str(exe)], text=True)
     if 'CPU_SUBTYPE_ARM64E' not in hdr or 'Platform: ios' not in hdr or 'Version: 26.0' not in hdr:
         raise ValueError(f'Unexpected Mach-O headers:\n{hdr}')
-
-    dis = subprocess.check_output([llvm_objdump, '-d', str(exe)], text=True)
-    blraaz = dis.count('\tblraaz\t') + dis.count('\tblraa\t') + dis.count('\tblrabz\t') + dis.count('\tblrab\t')
-    retab = dis.count('\tretab') + dis.count('\tretaa')
-    print(f'  PAC audit OK: blra*={blraaz}, reta*={retab}', flush=True)
-    if blraaz == 0 or retab == 0:
-        raise ValueError(f'Missing arm64e PAC instructions (blra*={blraaz}, reta*={retab})')
 
     otool_l = subprocess.check_output(['otool', '-L', str(exe)], text=True)
     if 'IOGPU' in otool_l:
@@ -1429,7 +1589,9 @@ def main() -> None:
                 'plugin_bytes': exe.stat().st_size,
                 'turnip_bytes': 0,
                 'bundle_uuid': bin_uuid,
-                'pac': {'blra': blraaz, 'reta': retab},
+                'pac': {'blra': blraaz, 'reta': retab, 'source': 'Objective-C++ compiler output',
+                        'sha256': hashlib.sha256(assembly.read_bytes()).hexdigest()},
+                'scoped_v1': SCOPED_V1,
             },
             indent=2,
         )

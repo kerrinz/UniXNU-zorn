@@ -568,6 +568,28 @@ def main():
                         help='treat pathless PERSONA_SYSTEM_PROXY spawns like missing persona on HFSX Data so lsd uses NOPERSONA')
     parser.add_argument('--hfs-hide-app-placeholders', action='store_true',
                         help='hide /System/Library/AppPlaceholders on HFSX Data so lsd/installd register full /Applications stock apps')
+    parser.add_argument('--zorn-scan-lease', action='store_true',
+                        help='Trial scoped IOSurface scanout during automated gestures')
+    parser.add_argument('--zorn-scoped-imports', action='store_true',
+                        help='Negotiate K80 v1 batch import declarations for the surface audit')
+    parser.add_argument('--zorn-swipe-surface-audit', action='store_true',
+                        help='Measure per-allocation ABI v1 writable imports and client mappings during swipes')
+    parser.add_argument('--zorn-swipe-peak-hold', action='store_true',
+                        help='Test earlier 903 to 834 MHz drops during measured display waits')
+    parser.add_argument('--zorn-swipe-stream-scan', action='store_true',
+                        help='During bench contacts, omit unused S2CR reads for invalid legacy SMRs')
+    parser.add_argument('--zorn-swipe-audit-runs', action='store_true',
+                        help='Test contiguous leaf descriptor comparisons in full sparse GPU audits')
+    parser.add_argument('--zorn-swipe-issuer-window', action='store_true',
+                        help='Yield the issuer once before a pending application handover during benchmark contacts')
+    parser.add_argument('--zorn-swipe-owner-backoff', action='store_true',
+                        help='Allow longer IRQ sleeps after consecutive owner timeouts during benchmark contacts')
+    parser.add_argument('--zorn-swipe-handover-wait', action='store_true',
+                        help='Try one bounded IRQ wait before a change of submitting client during a benchmark contact')
+    parser.add_argument('--zorn-swipe-adaptive-wait', action='store_true',
+                        help='Use bounded adaptive application IRQ waits for all benchmark contacts')
+    parser.add_argument('--zorn-swipe-bench', action='store_true',
+                        help='run one K80 virtual HID benchmark after QSEED activation and short-press Power when done')
     parser.add_argument('--ui-swipe', action='store_true',
                         help='schedule a one-shot synthetic swipe-up via ZornTouchEventService26 after boot')
     parser.add_argument('--zorn-buttons', action='store_true',
@@ -589,6 +611,28 @@ def main():
     parser.add_argument('--zorn-perf-dvfs', action='store_true',
                         help='enable K80 SM8650 dynamic CPU EPSS + GPU HFI DCVS, coherent FB acquire skip, 6-thread scaling, and FPSDBG/DVFSDBG telemetry')
     args = parser.parse_args()
+    if args.zorn_scan_lease and not args.zorn_scoped_imports:
+        parser.error('--zorn-scan-lease requires --zorn-scoped-imports')
+    if args.zorn_scoped_imports and not args.zorn_swipe_surface_audit:
+        parser.error('--zorn-scoped-imports requires --zorn-swipe-surface-audit')
+    if args.zorn_swipe_surface_audit and not (args.zorn_swipe_bench and args.zorn_upstream_metal):
+        parser.error('--zorn-swipe-surface-audit requires --zorn-swipe-bench and --zorn-upstream-metal')
+    if args.zorn_swipe_peak_hold and not args.zorn_swipe_bench:
+        parser.error('--zorn-swipe-peak-hold requires --zorn-swipe-bench')
+    if args.zorn_swipe_stream_scan and not args.zorn_swipe_bench:
+        parser.error('--zorn-swipe-stream-scan requires --zorn-swipe-bench')
+    if args.zorn_swipe_audit_runs and not args.zorn_swipe_bench:
+        parser.error('--zorn-swipe-audit-runs requires --zorn-swipe-bench')
+    if args.zorn_swipe_issuer_window and not args.zorn_swipe_owner_backoff:
+        parser.error('--zorn-swipe-issuer-window requires --zorn-swipe-owner-backoff')
+    if args.zorn_swipe_owner_backoff and not args.zorn_swipe_handover_wait:
+        parser.error('--zorn-swipe-owner-backoff requires --zorn-swipe-handover-wait')
+    if args.zorn_swipe_handover_wait and not args.zorn_swipe_adaptive_wait:
+        parser.error('--zorn-swipe-handover-wait requires --zorn-swipe-adaptive-wait')
+    if args.zorn_swipe_adaptive_wait and not args.zorn_swipe_bench:
+        parser.error('--zorn-swipe-adaptive-wait requires --zorn-swipe-bench')
+    if args.zorn_swipe_bench and (not args.zorn_perf_dvfs or not args.zorn_buttons or args.ui_swipe):
+        parser.error('--zorn-swipe-bench requires --zorn-perf-dvfs and --zorn-buttons and excludes --ui-swipe')
     if args.zorn_upstream_turnip and args.zorn_upstream_metal:
         parser.error('--zorn-upstream-turnip and --zorn-upstream-metal are mutually exclusive')
     if args.zorn_poster_init and not args.zorn_upstream_metal:
@@ -1385,7 +1429,8 @@ const void *zorn_audio_diag(void);
         return cadencePacket571(line, cap, completed);''')
     if args.zorn_perf_dvfs:
         perf_dir = BUILD['REPO'] / 'patches/gpu/ios26-perf-dvfs'
-        for name in ('ZornCpuDvfs26.h', 'ZornPerfTelemetry26.inc'):
+        for name in ('ZornCpuDvfs26.h', 'ZornPerfTelemetry26.inc', 'ZornDragTiming26.h',
+                     'ZornQseedAdmission26.h', 'ZornSpiWake26.h', 'ZornCpuRender26.h', 'ZornTouchBoost26.h', 'ZornFenceWindow26.h'):
             shutil.copyfile(perf_dir / name, source / name)
         owner_source = checked_replace(owner_source,
             '#include "ZornEpssCap443.h"',
@@ -1578,6 +1623,21 @@ extern "C" bool zorn26_wait_persistent_start_gpu(unsigned timeoutMs)
         owner_source = checked_replace(owner_source, '"K80 SAOPEN %u %04x\\r\\n",\n        completed, zorn26_stock_app_opens());',
             '"K80 SAOPEN %u %04x\\r\\nK80 PREF26 %u %04x\\r\\n",\n'
             '        completed, zorn26_stock_app_opens(), completed, zorn26_preference_events());')
+    if args.zorn_swipe_bench:
+        if args.zorn_swipe_surface_audit:
+            for name in ('ZornSurfaceAudit26.h', 'ZornSurfaceAudit26.inc', 'ZornSubmitSurfaceAudit26.inc', 'ZornDpuProbe26.h'):
+                shutil.copyfile(perf_dir / name, source / name)
+        if args.zorn_swipe_peak_hold:
+            shutil.copyfile(perf_dir / 'ZornPeakHold26.h', source / 'ZornPeakHold26.h')
+        for name in ('ZornSwipeBench26.h', 'ZornSwipeBench26.inc', 'ZornBenchScan26.h', 'ZornSubmitPath26.h', 'ZornStreamTrace26.h', 'ZornAppWait26.h', 'ZornHandover26.h', 'ZornOwnerClock26.h', 'ZornDrainObservation26.h'):
+            shutil.copyfile(perf_dir / name, source / name)
+        shutil.copyfile(BUILD['REPO'] / 'native/display/ZornUiSwipe26.inc', source / 'ZornUiSwipe26.inc')
+        shutil.copyfile(BUILD['REPO'] / 'native/ios26-ui269/ZornUiScenePlan269.h', source / 'ZornUiScenePlan269.h')
+        hook = f'#include "{source / "ZornPerfTelemetry26.inc"}"'
+        owner_source = checked_replace(owner_source, hook, hook + '\n#include "ZornSwipeBench26.inc"')
+        hook = '            const unsigned perfBytes = zorn26PerfTelemetryLine(line, cap);'
+        owner_source = checked_replace(owner_source, hook,
+            '            if (const unsigned n = ZornSwipeBench26::next(line, cap)) return n;\n' + hook)
     owner.write_text(owner_source)
     apfs_binding = None
     if args.seed:
@@ -1653,13 +1713,23 @@ extern "C" bool zorn26_wait_persistent_start_gpu(unsigned timeoutMs)
         names['1250-ZornGen7SmmuDomain26.cpo'] = source / 'ZornGen7SmmuDomain26.cpp'
         names['1271-ZornGen7DirectHfi26.cpo'] = source / 'ZornGen7DirectHfi26.cpp'
         names['1284-ZornGen7HostTables26.cpo'] = source / 'ZornGen7HostTables26.cpp'
+        names['1290-ZornGen7HostGpuTables26.cpo'] = source / 'ZornGen7HostGpuTables26.cpp'
         names['1293-ZornGen7GpuIrq26.cpo'] = source / 'ZornGen7GpuIrq26.cpp'
         names['1295-ZornGen7HostRing26.cpo'] = source / 'ZornGen7HostRing26.cpp'
         names['1297-ZornGen7DirectVm26.cpo'] = source / 'ZornGen7DirectVm26.cpp'
         names['1299-ZornGen7DirectSubmit26.cpo'] = source / 'ZornGen7DirectSubmit26.cpp'
+        if args.zorn_scoped_imports:
+            names['1300-ZornGen7DirectClient26.cpo'] = source / 'ZornGen7DirectClient26.cpp'
+            for item in ('ZornScopedImports26.h', 'ZornScopedClient26.inc', 'ZornScanLease26.h',
+                         'ZornScanLease26.inc', 'ZornScanWriter26.inc'):
+                shutil.copyfile(perf_dir / item, source / item)
         names['1310-ZornGen7AppIo26.cpo'] = source / 'ZornGen7AppIo26.cpp'
         names['1324-ZornFt3683Source26-shared.o'] = source / 'ZornFt3683Source26.cpp'
         names['1328-ZornFt3683Worker26.cpo'] = source / 'ZornFt3683Worker26.cpp'
+        names['kern_ktrace.o'] = source / 'kern_ktrace.c'
+        names['sched_clutch.o'] = source / 'sched_clutch.c'
+        names['sched_prim.o'] = source / 'sched_prim.c'
+        names['cpuid.o'] = source / 'cpuid.c'
     if args.root_overlay:
         names['1231-ZornHfsRoot26.cpo'] = source / 'ZornHfsRoot26.cpp'
     if args.signed_native_root:
@@ -1696,6 +1766,12 @@ extern "C" bool zorn26_wait_persistent_start_gpu(unsigned timeoutMs)
         names['sys_persona.o'] = source / 'sys_persona.c'
     if args.trace_stock_keystore:
         names['MiniAppleKeyStore.cpo'] = source / 'MiniAppleKeyStore.cpp'
+    stream_obj = '1257-ZornGen7SmmuStream26.cpo'
+    if args.zorn_swipe_bench:
+        names[stream_obj] = source / 'ZornGen7SmmuStream26.cpp'
+    sparse_live = '1254-1254-ZornGen7SparseLive.cpo'
+    if args.zorn_swipe_audit_runs:
+        names[sparse_live] = source / 'ArmSmmu4KLive.c'
     ledger = {item['path']: item for item in link_record['recompiled']}
     identity_objects = set()
     if args.boot_tag:
@@ -1709,18 +1785,44 @@ extern "C" bool zorn26_wait_persistent_start_gpu(unsigned timeoutMs)
     for obj in all_objects:
         if obj.name not in names:
             continue
-        if (obj.name not in ('kern_event.o', 'hfs_journal.o', 'OSKext.cpo', 'NativeAdrenoMemory.cpo', 'bind_vfsops.o', 'bind_vnops.o', 'kpi_vfs.o', 'vm_map_store.o',
+        if obj.name == stream_obj and args.zorn_swipe_bench:
+            cmd_file = Path(str(obj) + '.command.json')
+            pinned = ('c471bfa5aa5927f7420f9eb8763d75998ba38c1c97ab298906b3650dfd09883e',
+                      'd2298ec7943e348939620074da152076e6dc7e7901b6b5544a9ee204e9d5657d')
+            if tuple(BUILD['file_pin'](f)['sha256'] for f in (obj, cmd_file)) != pinned:
+                raise ValueError('SMMU stream component or recipe changed')
+            if str(obj) in ledger and BUILD['file_pin'](obj) != ledger[str(obj)]:
+                raise ValueError('Stream component differs from the earlier link receipt')
+        elif obj.name == '1300-ZornGen7DirectClient26.cpo' and args.zorn_scoped_imports:
+            expected = ('0547069cfe79549b4f93950806762d0f5a5ce7bbae388b6c2258558224240cf2',
+                        'f605fbf77eb6e294311f9b42d4e4c0ca7ea6bfd6d350954f4c011ebaec55f99f')
+            if tuple(BUILD['file_pin'](f)['sha256'] for f in (obj, Path(str(obj)+'.command.json'))) != expected:
+                raise ValueError('Direct client or recipe changed')
+            if str(obj) in ledger and BUILD['file_pin'](obj) != ledger[str(obj)]:
+                raise ValueError('Direct client differs from the earlier link receipt')
+        elif obj.name == sparse_live and args.zorn_swipe_audit_runs:
+            # The sparse GPU component is a native-build input. It need not
+            # have been recompiled by the prior ramblock trial.
+            cmd_file = Path(str(obj) + '.command.json')
+            pinned = ('83a4a4a9df419ced85157eab462517233d0265d99dae923936bf6405d152061b',
+                      'da2cb01008aab2f18e5822e6c6f9d51ce41752b8f1095be636e7d5978e595f40')
+            if tuple(BUILD['file_pin'](f)['sha256'] for f in (obj, cmd_file)) != pinned:
+                raise ValueError('Sparse GPU component or recipe changed')
+            if str(obj) in ledger and BUILD['file_pin'](obj) != ledger[str(obj)]:
+                raise ValueError('Sparse component differs from the earlier link receipt')
+        elif (obj.name not in ('kern_event.o', 'hfs_journal.o', 'OSKext.cpo', 'NativeAdrenoMemory.cpo', 'bind_vfsops.o', 'bind_vnops.o', 'kpi_vfs.o', 'vm_map_store.o',
                              '1095-MiniIOSurface.cpo', '1398-ZornUiSceneService269.o', '0703-kern_exec.o', '0704-kern_exit.o', '0682-0682-bsd_init.o', '0468-vfs_syscalls.o', '1306-ZornRootPlatform26.cpo',
                              '1137-1137-IOKitBSDInit-K80.cpo', '1302-ZornPlatformTrial26.o', '0748-sys_generic.o',
                              '1096-MiniIOMobileFramebuffer.cpo', '1159-NativeAdrenoRing.cpo',
                              '1245-ZornGen7RegisterMaps26.cpo', '1250-ZornGen7SmmuDomain26.cpo',
-                             '1271-ZornGen7DirectHfi26.cpo', '1284-ZornGen7HostTables26.cpo',
+                             '1271-ZornGen7DirectHfi26.cpo', '1284-ZornGen7HostTables26.cpo', '1290-ZornGen7HostGpuTables26.cpo',
                              '1293-ZornGen7GpuIrq26.cpo', '1295-ZornGen7HostRing26.cpo',
                              '1297-ZornGen7DirectVm26.cpo', '1299-ZornGen7DirectSubmit26.cpo', '1310-ZornGen7AppIo26.cpo',
-                             '1324-ZornFt3683Source26-shared.o', '1328-ZornFt3683Worker26.cpo')
+                             '1324-ZornFt3683Source26-shared.o', '1328-ZornFt3683Worker26.cpo',
+                             'kern_ktrace.o', 'sched_clutch.o', 'sched_prim.o', 'cpuid.o')
                 and obj.name not in sdk_recipe_pins and BUILD['file_pin'](obj) != ledger[str(obj)]):
             raise ValueError(f'Reviewed object changed: {obj}')
-        if obj.name in sdk_recipe_pins or obj.name in ('kern_event.o', 'hfs_journal.o', 'OSKext.cpo', 'NativeAdrenoMemory.cpo', 'bind_vfsops.o', 'bind_vnops.o', 'kpi_vfs.o', 'vm_map_store.o'):
+        if obj.name in sdk_recipe_pins or obj.name in ('kern_event.o', 'hfs_journal.o', 'OSKext.cpo', 'NativeAdrenoMemory.cpo', 'bind_vfsops.o', 'bind_vnops.o', 'kpi_vfs.o', 'vm_map_store.o', 'kern_ktrace.o', 'sched_clutch.o', 'sched_prim.o', 'cpuid.o'):
             recipe_file = obj.with_name(obj.name + '.json')
             recipe, _ = json.JSONDecoder().raw_decode(recipe_file.read_text().lstrip())
             recipe['cwd'] = recipe['directory']
@@ -1734,6 +1836,46 @@ extern "C" bool zorn26_wait_persistent_start_gpu(unsigned timeoutMs)
         if obj.name in sdk_recipe_pins:
             if tuple(BUILD['file_pin'](p)['sha256'] for p in (obj, recipe_file, original)) != sdk_recipe_pins[obj.name]:
                 raise ValueError(f'The archived source, recipe, or object changed: {obj}')
+        if obj.name == stream_obj and args.zorn_swipe_bench:
+            if BUILD['file_pin'](original)['sha256'] != 'e1e1f2c81d81f5c2d8faa0bc4e8be15e3437420d72a18f5fab9c80d31e3195fd':
+                raise ValueError('SMMU stream source changed')
+            body = original.read_text()
+            body = ('#include "ZornBenchScan26.h"\n#include <kern/thread.h>\n'
+                    'extern "C" uint64_t zorn_direct_vm_now_us(void);\n'
+                    'extern "C" uint32_t zorn_bench_epoch;\n') + body
+            hook = '    auto raw=verifyActive();if(raw)return raw;auto &s=*storage_;'
+            body = checked_replace(body, hook, """
+    const bool contact = (__atomic_load_n(&zorn_bench_epoch, __ATOMIC_ACQUIRE) & 1u) != 0;
+    auto *stamp = contact ? zornBenchScan26.paths.find(thread_tid(current_thread())) : nullptr;
+    const auto begin = stamp ? zorn_direct_vm_now_us() : 0;
+    unsigned omitted = 0;
+""" + hook)
+            if args.zorn_swipe_stream_scan:
+                hook = '        if((s.matching && s.read(0x800u+4u*i,actual.smr)) || s.read(0xc00u+4u*i,actual.s2cr)){s.stopped=true;return kIOReturnIOError;}'
+                body = checked_replace(body, hook, """        if(s.matching && s.read(0x800u+4u*i,actual.smr)){s.stopped=true;return kIOReturnIOError;}
+        // Legacy SMR_VALID alone determines validity. EXIDS needs the S2CR.
+        if(contact && s.matching && !s.extended && !s.valid(actual)){++omitted;continue;}
+        if(s.read(0xc00u+4u*i,actual.s2cr)){s.stopped=true;return kIOReturnIOError;}""")
+            hook = '    return verifyActive();\n}\nIOReturn ZornGen7SmmuStream26::faultActiveForRuntime()'
+            body = checked_replace(body, hook, """    raw=verifyActive();
+    if(!raw && stamp) stamp->stream.record(begin, zorn_direct_vm_now_us(), s.groups - 1u,
+                                          omitted, s.matching && !s.extended);
+    return raw;
+}
+IOReturn ZornGen7SmmuStream26::faultActiveForRuntime()""")
+            new_source.write_text(body)
+            cmd.extend(['-iquote', str(original.parent)])
+        if obj.name == sparse_live and args.zorn_swipe_audit_runs:
+            if BUILD['file_pin'](original)['sha256'] != 'ecdd361a63c9714098fbcfbbe5a249ebaf50e4b1e7aa05a387b164f66ecb92c4':
+                raise ValueError('Sparse GPU audit source changed')
+            shutil.copyfile(perf_dir / 'ZornAuditRuns26.h', source / 'ZornAuditRuns26.h')
+            hook = 'static ZornSmmuSparse4KStatus walk('
+            body = checked_replace(original.read_text(), hook, '#include "ZornAuditRuns26.h"\n' + hook)
+            hook = '        range_cursor=first_not_behind(ranges,count,first);change_cursor=first_not_behind(changes,changed,first);'
+            new_source.write_text(checked_replace(body, hook, hook + """
+        if (!changes && !changed && !map && prefix >= low && prefix <= high && high - prefix >= 0x1fffff)
+            return zornAuditLeaf26(table, first, ranges, count, range_cursor, r);"""))
+            cmd.extend(['-iquote', str(original.parent)])
         if obj.name == 'NativeRamBlock.cpo' and (args.isolated_migration or args.sample_populated_registration):
             cmd.extend(['-I', str(BUILTIN_APPS)])
         if obj.name == 'bootargs.o':
@@ -2287,6 +2429,324 @@ extern "C" IOReturn zorn_adreno_init_pool(size_t bytes)
             )
             new_source.write_text(vms_body)
             cmd.extend(['-iquote', str(original.parent)])
+        if obj.name == 'kern_ktrace.o' and args.zorn_perf_dvfs:
+            kt_body = checked_replace(
+                original.read_text(),
+                '#include <kern/host.h>\n',
+                '#include <kern/host.h>\n'
+                '#include <pexpert/pexpert.h>\n\n'
+                'static int\n'
+                'zorn_ktrace_bg_allowed(void)\n'
+                '{\n'
+                '\tstatic int cached = -1;\n'
+                '\tif (cached < 0) {\n'
+                '\t\tunsigned enabled = 0;\n'
+                '\t\tPE_parse_boot_argn("zorn-ktrace-bg", &enabled, sizeof(enabled));\n'
+                '\t\tcached = (enabled != 0) ? 1 : 0;\n'
+                '\t}\n'
+                '\treturn cached;\n'
+                '}\n',
+            )
+            kt_body = checked_replace(
+                kt_body,
+                'static void\n'
+                'ktrace_promote_background(void)\n'
+                '{\n'
+                '\tassert(ktrace_state != KTRACE_STATE_BG);\n',
+                'static void\n'
+                'ktrace_promote_background(void)\n'
+                '{\n'
+                '\tassert(ktrace_state != KTRACE_STATE_BG);\n'
+                '\tif (!zorn_ktrace_bg_allowed()) {\n'
+                '\t\tshould_notify_on_init = false;\n'
+                '\t\tktrace_release_ownership();\n'
+                '\t\tktrace_state = KTRACE_STATE_OFF;\n'
+                '\t\treturn;\n'
+                '\t}\n',
+            )
+            kt_body = checked_replace(
+                kt_body,
+                '\tif ((err = priv_check_cred(kauth_cred_get(), PRIV_KTRACE_BACKGROUND, 0))) {\n'
+                '\t\treturn err;\n'
+                '\t}\n',
+                '\tif ((err = priv_check_cred(kauth_cred_get(), PRIV_KTRACE_BACKGROUND, 0))) {\n'
+                '\t\treturn err;\n'
+                '\t}\n'
+                '\tif (!zorn_ktrace_bg_allowed()) {\n'
+                '\t\tshould_notify_on_init = false;\n'
+                '\t\tproc_t p = current_proc();\n'
+                '\t\tktrace_bg_unique_id = proc_uniqueid(p);\n'
+                '\t\tktrace_bg_pid = proc_pid(p);\n'
+                '\t\treturn 0;\n'
+                '\t}\n',
+            )
+            new_source.write_text(kt_body)
+            cmd.extend(['-iquote', str(original.parent)])
+        if obj.name == 'sched_clutch.o' and args.zorn_perf_dvfs:
+            sc_body = checked_replace(
+                original.read_text(),
+                'static inline uint64_t\n'
+                'sched_clutch_bucket_group_cpu_pending_adjust(\n'
+                '\tuint64_t cpu_used,\n'
+                '\tuint64_t cpu_blocked,\n'
+                '\tuint8_t pending_intervals)\n'
+                '{\n'
+                '\tuint64_t cpu_used_adjusted = 0;\n'
+                '\tif (cpu_blocked < cpu_used) {\n'
+                '\t\tcpu_used_adjusted = (sched_clutch_bucket_group_interactive_pri * cpu_blocked * cpu_used);\n'
+                '\t\tcpu_used_adjusted = cpu_used_adjusted / ((sched_clutch_bucket_group_interactive_pri * cpu_blocked) + (cpu_used * pending_intervals));\n'
+                '\t} else {\n'
+                '\t\tuint64_t adjust_factor = (cpu_blocked * pending_intervals) / sched_clutch_bucket_group_interactive_pri;\n'
+                '\t\tcpu_used_adjusted = (adjust_factor > cpu_used) ? 0 : (cpu_used - adjust_factor);\n'
+                '\t}\n'
+                '\treturn cpu_used_adjusted;\n'
+                '}\n',
+                'static inline uint8_t\n'
+                'zorn_sched_clutch_score(uint64_t cpu_used, uint64_t cpu_blocked,\n'
+                '    uint8_t interactive_pri, uint8_t fallback_score)\n'
+                '{\n'
+                '\tif (cpu_blocked == 0 && cpu_used == 0) {\n'
+                '\t\treturn fallback_score;\n'
+                '\t}\n'
+                '\tif (interactive_pri == 0) {\n'
+                '\t\treturn 0;\n'
+                '\t}\n'
+                '\tuint64_t limit = UINT64_MAX / interactive_pri;\n'
+                '\twhile (cpu_used > limit || cpu_blocked > limit) {\n'
+                '\t\tcpu_used >>= 1;\n'
+                '\t\tcpu_blocked >>= 1;\n'
+                '\t}\n'
+                '\tif (cpu_blocked > cpu_used) {\n'
+                '\t\treturn (uint8_t)(interactive_pri + (((uint64_t)interactive_pri * (cpu_blocked - cpu_used)) / cpu_blocked));\n'
+                '\t}\n'
+                '\treturn (uint8_t)(((uint64_t)interactive_pri * cpu_blocked) / cpu_used);\n'
+                '}\n\n'
+                'static inline void\n'
+                'zorn_sched_clutch_pending_adjust(uint64_t *cpu_used, uint64_t *cpu_blocked,\n'
+                '    uint8_t pending_intervals, uint8_t interactive_pri,\n'
+                '    uint8_t fallback_score, uint64_t min_window)\n'
+                '{\n'
+                '\tif (pending_intervals == 0 || interactive_pri == 0) {\n'
+                '\t\treturn;\n'
+                '\t}\n'
+                '\tuint64_t used = *cpu_used;\n'
+                '\tuint64_t blocked = *cpu_blocked;\n'
+                '\tuint32_t max_score = (uint32_t)interactive_pri * 2u;\n'
+                '\tuint32_t cur = zorn_sched_clutch_score(used, blocked, interactive_pri, fallback_score);\n'
+                '\tif (cur > max_score) {\n'
+                '\t\tcur = max_score;\n'
+                '\t}\n'
+                '\tuint32_t target = cur + (uint32_t)pending_intervals;\n'
+                '\tif (target > max_score) {\n'
+                '\t\ttarget = max_score;\n'
+                '\t}\n'
+                '\tuint64_t total = used + blocked;\n'
+                '\tif (total < used) {\n'
+                '\t\ttotal = UINT64_MAX;\n'
+                '\t}\n'
+                '\tif (total < min_window) {\n'
+                '\t\ttotal = min_window;\n'
+                '\t}\n'
+                '\tuint64_t max_total = UINT64_MAX / interactive_pri;\n'
+                '\tif (total > max_total) {\n'
+                '\t\ttotal = max_total;\n'
+                '\t}\n'
+                '\tif (total == 0) {\n'
+                '\t\treturn;\n'
+                '\t}\n'
+                '\tuint64_t m = interactive_pri;\n'
+                '\tif (target <= m) {\n'
+                '\t\tuint64_t denom = m + target;\n'
+                '\t\tuint64_t q = total / denom;\n'
+                '\t\tuint64_t r = total % denom;\n'
+                '\t\tuint64_t new_blocked = q * target + (r * target + denom - 1u) / denom;\n'
+                '\t\tif (new_blocked > total) {\n'
+                '\t\t\tnew_blocked = total;\n'
+                '\t\t}\n'
+                '\t\t*cpu_blocked = new_blocked;\n'
+                '\t\t*cpu_used = total - new_blocked;\n'
+                '\t} else {\n'
+                '\t\tuint64_t rem = max_score - target;\n'
+                '\t\tuint64_t denom = m + rem;\n'
+                '\t\tuint64_t q = total / denom;\n'
+                '\t\tuint64_t r = total % denom;\n'
+                '\t\tuint64_t new_used = q * rem + (r * rem) / denom;\n'
+                '\t\t*cpu_used = new_used;\n'
+                '\t\t*cpu_blocked = total - new_used;\n'
+                '\t}\n'
+                '}\n',
+            )
+            sc_body = checked_replace(
+                sc_body,
+                '\tsched_clutch_bucket_cpu_data_t old_cpu_data = {};\n'
+                '\tsched_clutch_bucket_cpu_data_t new_cpu_data = {};\n'
+                '\tos_atomic_rmw_loop(&clutch_bucket_group->scbg_cpu_data.scbcd_cpu_data_packed, old_cpu_data.scbcd_cpu_data_packed, new_cpu_data.scbcd_cpu_data_packed, relaxed, {\n'
+                '\t\tclutch_cpu_data_t cpu_used = old_cpu_data.cpu_data.scbcd_cpu_used;\n'
+                '\t\tclutch_cpu_data_t cpu_blocked = old_cpu_data.cpu_data.scbcd_cpu_blocked;\n'
+                '\n'
+                '\t\tif ((pending_intervals == 0) && (cpu_used + cpu_blocked) < sched_clutch_bucket_group_adjust_threshold) {\n'
+                '\t\t        /* No changes to the CPU used and blocked values */\n'
+                '\t\t        os_atomic_rmw_loop_give_up();\n'
+                '\t\t}\n'
+                '\t\tif ((cpu_used + cpu_blocked) >= sched_clutch_bucket_group_adjust_threshold) {\n'
+                '\t\t        /* Only keep the recent CPU history to better indicate how this TG has been behaving */\n'
+                '\t\t        cpu_used = cpu_used / SCHED_CLUTCH_BUCKET_GROUP_ADJUST_RATIO;\n'
+                '\t\t        cpu_blocked = cpu_blocked / SCHED_CLUTCH_BUCKET_GROUP_ADJUST_RATIO;\n'
+                '\t\t}\n'
+                '\t\t/* Use the shift passed in to ageout the CPU usage */\n'
+                '\t\tcpu_used = (clutch_cpu_data_t)sched_clutch_bucket_group_cpu_pending_adjust(cpu_used, cpu_blocked, pending_intervals);\n'
+                '\t\tnew_cpu_data.cpu_data.scbcd_cpu_used = cpu_used;\n'
+                '\t\tnew_cpu_data.cpu_data.scbcd_cpu_blocked = cpu_blocked;\n'
+                '\t});',
+                '\tsched_clutch_bucket_cpu_data_t old_cpu_data = {};\n'
+                '\tsched_clutch_bucket_cpu_data_t new_cpu_data = {};\n'
+                '\tconst uint8_t old_score = (uint8_t)clutch_bucket_group->scbg_interactivity_data.scct_count;\n'
+                '\tconst uint64_t min_window = sched_clutch_bucket_group_adjust_threshold / SCHED_CLUTCH_BUCKET_GROUP_ADJUST_RATIO;\n'
+                '\tos_atomic_rmw_loop(&clutch_bucket_group->scbg_cpu_data.scbcd_cpu_data_packed, old_cpu_data.scbcd_cpu_data_packed, new_cpu_data.scbcd_cpu_data_packed, relaxed, {\n'
+                '\t\tclutch_cpu_data_t cpu_used = old_cpu_data.cpu_data.scbcd_cpu_used;\n'
+                '\t\tclutch_cpu_data_t cpu_blocked = old_cpu_data.cpu_data.scbcd_cpu_blocked;\n'
+                '\n'
+                '\t\tif ((pending_intervals == 0) && (cpu_used + cpu_blocked) < sched_clutch_bucket_group_adjust_threshold) {\n'
+                '\t\t        /* No changes to the CPU used and blocked values */\n'
+                '\t\t        os_atomic_rmw_loop_give_up();\n'
+                '\t\t}\n'
+                '\t\tif ((cpu_used + cpu_blocked) >= sched_clutch_bucket_group_adjust_threshold) {\n'
+                '\t\t        /* Only keep the recent CPU history to better indicate how this TG has been behaving */\n'
+                '\t\t        cpu_used = cpu_used / SCHED_CLUTCH_BUCKET_GROUP_ADJUST_RATIO;\n'
+                '\t\t        cpu_blocked = cpu_blocked / SCHED_CLUTCH_BUCKET_GROUP_ADJUST_RATIO;\n'
+                '\t\t}\n'
+                '\t\tuint64_t used64 = cpu_used;\n'
+                '\t\tuint64_t blocked64 = cpu_blocked;\n'
+                '\t\tzorn_sched_clutch_pending_adjust(&used64, &blocked64, pending_intervals,\n'
+                '\t\t    sched_clutch_bucket_group_interactive_pri, old_score, min_window);\n'
+                '\t\tcpu_used = (clutch_cpu_data_t)used64;\n'
+                '\t\tcpu_blocked = (clutch_cpu_data_t)blocked64;\n'
+                '\t\tnew_cpu_data.cpu_data.scbcd_cpu_used = cpu_used;\n'
+                '\t\tnew_cpu_data.cpu_data.scbcd_cpu_blocked = cpu_blocked;\n'
+                '\t});',
+            )
+            new_source.write_text(sc_body)
+            cmd.extend(['-iquote', str(original.parent)])
+        if obj.name == 'sched_prim.o' and args.zorn_perf_dvfs:
+            hint = '\t\t\t\t\tif (!(bit_test(processor->processor_set->perfcontrol_cpu_migration_bitmask, processor->cpu_id) && non_avoided_idle_map != 0)) {'
+            preferred = '\t\tuint64_t preferred_idle_map = idle_map & pset->perfcontrol_cpu_preferred_bitmask;'
+            sp_body = checked_replace(
+                original.read_text(), hint,
+                '\t\t\t\t\tconst bool prefer_big = processor->cpu_id < 2 && (idle_map & 0xfcULL) &&\n'
+                '\t\t\t\t\t    !pset->perfcontrol_cpu_preferred_bitmask && !pset->perfcontrol_cpu_migration_bitmask &&\n'
+                '\t\t\t\t\t    zorn_prefer_big(thread);\n'
+                + hint.replace('if (!(', 'if (!prefer_big && !('),
+            )
+            sp_body = checked_replace(
+                sp_body, preferred,
+                preferred + '\n'
+                '\t\tif (!pset->perfcontrol_cpu_preferred_bitmask && !pset->perfcontrol_cpu_migration_bitmask &&\n'
+                '\t\t    (idle_map & 0xfcULL) && zorn_prefer_big(thread)) {\n'
+                '\t\t\tpreferred_idle_map = idle_map & 0xfcULL;\n'
+                '\t\t}',
+            )
+            signature = 'processor_t\nchoose_processor(\n\tprocessor_set_t         starting_pset,'
+            start = sp_body.rindex(signature, 0, sp_body.index(preferred))
+            sp_body = sp_body[:start] + (
+                'extern uint32_t zorn_ui_prefer_big;\n'
+                'static inline bool\nzorn_prefer_big(thread_t thread)\n{\n'
+                '\treturn thread->base_pri >= BASEPRI_DEFAULT && thread->base_pri < MINPRI_KERNEL &&\n'
+                '\t    thread->sched_pri < BASEPRI_RTQUEUES && __atomic_load_n(&zorn_ui_prefer_big, __ATOMIC_RELAXED);\n'
+                '}\n\n'
+            ) + sp_body[start:]
+            new_source.write_text(sp_body)
+            cmd.extend(['-iquote', str(original.parent)])
+        if obj.name == 'cpuid.o' and args.zorn_perf_dvfs:
+            cc_body = checked_replace(
+                original.read_text(),
+                'void\n'
+                'do_cacheid(void)',
+                'static void\n'
+                'zorn_read_ccsidr(uint32_t *linesz, uint32_t *assoc, uint32_t *numsets, uint32_t *ctype)\n'
+                '{\n'
+                '\tuint64_t mmfr2 = __builtin_arm_rsr64("ID_AA64MMFR2_EL1");\n'
+                '\tuint64_t raw = __builtin_arm_rsr64("CCSIDR_EL1");\n'
+                '\t*linesz = 4u * (1u << (((uint32_t)raw & 0x7u) + 2u));\n'
+                '\tif (((mmfr2 >> 20) & 0xfULL) != 0ULL) {\n'
+                '\t\t*assoc = (uint32_t)(((raw >> 3) & 0x1fffffULL) + 1ULL);\n'
+                '\t\t*numsets = (uint32_t)(((raw >> 32) & 0xffffffULL) + 1ULL);\n'
+                '\t\tif (ctype) {\n'
+                '\t\t\t*ctype = 0x4u;\n'
+                '\t\t}\n'
+                '\t} else {\n'
+                '\t\t*assoc = (uint32_t)(((raw >> 3) & 0x3ffULL) + 1ULL);\n'
+                '\t\t*numsets = (uint32_t)(((raw >> 13) & 0x7fffULL) + 1ULL);\n'
+                '\t\tif (ctype) {\n'
+                '\t\t\t*ctype = (uint32_t)((raw >> 28) & 0xfULL);\n'
+                '\t\t}\n'
+                '\t}\n'
+                '}\n\n'
+                'void\n'
+                'do_cacheid(void)',
+            )
+            cc_body = checked_replace(
+                cc_body,
+                '\tmachine_write_csselr(CSSELR_L1, CSSELR_DATA_UNIFIED);\n'
+                '\tarm_cache_ccsidr_info.value = machine_read_ccsidr();\n'
+                '\n'
+                '\tcpuid_cache_info_p->c_unified = (arm_cache_clidr_info.bits.Ctype1 == 0x4) ? 1 : 0;\n'
+                '\n'
+                '\tswitch (arm_cache_ccsidr_info.bits.c_type) {',
+                '\tmachine_write_csselr(CSSELR_L1, CSSELR_DATA_UNIFIED);\n'
+                '\tuint32_t l1_linesz = 0, l1_assoc = 0, l1_numsets = 0, l1_ctype = 0;\n'
+                '\tzorn_read_ccsidr(&l1_linesz, &l1_assoc, &l1_numsets, &l1_ctype);\n'
+                '\n'
+                '\tcpuid_cache_info_p->c_unified = (arm_cache_clidr_info.bits.Ctype1 == 0x4) ? 1 : 0;\n'
+                '\n'
+                '\tswitch (l1_ctype) {',
+            )
+            cc_body = checked_replace(
+                cc_body,
+                '\tcpuid_cache_info_p->c_linesz = 4 * (1 << (arm_cache_ccsidr_info.bits.LineSize + 2));\n'
+                '\tcpuid_cache_info_p->c_assoc = (arm_cache_ccsidr_info.bits.Assoc + 1);\n'
+                '\n'
+                '\t/* I cache size */\n'
+                '\tcpuid_cache_info_p->c_isize = (arm_cache_ccsidr_info.bits.NumSets + 1) * cpuid_cache_info_p->c_linesz * cpuid_cache_info_p->c_assoc;\n'
+                '\n'
+                '\t/* D cache size */\n'
+                '\tcpuid_cache_info_p->c_dsize = (arm_cache_ccsidr_info.bits.NumSets + 1) * cpuid_cache_info_p->c_linesz * cpuid_cache_info_p->c_assoc;',
+                '\tcpuid_cache_info_p->c_linesz = l1_linesz;\n'
+                '\tcpuid_cache_info_p->c_assoc = l1_assoc;\n'
+                '\tcpuid_cache_info_p->c_isize = l1_numsets * l1_linesz * l1_assoc;\n'
+                '\tcpuid_cache_info_p->c_dsize = l1_numsets * l1_linesz * l1_assoc;',
+            )
+            cc_body = checked_replace(
+                cc_body,
+                '\t\tarm_cache_ccsidr_info.value = machine_read_ccsidr();\n'
+                '\n'
+                '\t\tcpuid_cache_info_p->c_linesz = 4 * (1 << (arm_cache_ccsidr_info.bits.LineSize + 2));\n'
+                '\t\tcpuid_cache_info_p->c_assoc = (arm_cache_ccsidr_info.bits.Assoc + 1);\n'
+                '\t\tcpuid_cache_info_p->c_l2size = (arm_cache_ccsidr_info.bits.NumSets + 1) * cpuid_cache_info_p->c_linesz * cpuid_cache_info_p->c_assoc;',
+                '\t\tuint32_t l2_linesz = 0, l2_assoc = 0, l2_numsets = 0;\n'
+                '\t\tzorn_read_ccsidr(&l2_linesz, &l2_assoc, &l2_numsets, NULL);\n'
+                '\t\tcpuid_cache_info_p->c_linesz = l2_linesz;\n'
+                '\t\tcpuid_cache_info_p->c_assoc = l2_assoc;\n'
+                '\t\tcpuid_cache_info_p->c_l2size = l2_numsets * l2_linesz * l2_assoc;\n'
+                '\t\t(void)arm_cache_ccsidr_info;',
+            )
+            cc_body = checked_replace(
+                cc_body,
+                '\t\tvm_cache_geometry_colors = ((arm_cache_ccsidr_info.bits.NumSets + 1) * cpuid_cache_info_p->c_linesz) / PAGE_SIZE;',
+                '\t\tvm_cache_geometry_colors = (l2_numsets * l2_linesz) / PAGE_SIZE;',
+            )
+            cc_body = checked_replace(
+                cc_body,
+                '\t\tarm_cache_ccsidr_info.value = machine_read_ccsidr();\n'
+                '\t\tuint32_t c_linesz = 4 * (1 << (arm_cache_ccsidr_info.bits.LineSize + 2));\n'
+                '\t\tuint32_t c_assoc = (arm_cache_ccsidr_info.bits.Assoc + 1);\n'
+                '\t\t/* I cache size */\n'
+                '\t\tcpuid_cache_info_p->c_isize = (arm_cache_ccsidr_info.bits.NumSets + 1) * c_linesz * c_assoc;',
+                '\t\tuint32_t i_linesz = 0, i_assoc = 0, i_numsets = 0;\n'
+                '\t\tzorn_read_ccsidr(&i_linesz, &i_assoc, &i_numsets, NULL);\n'
+                '\t\tcpuid_cache_info_p->c_isize = i_numsets * i_linesz * i_assoc;',
+            )
+            new_source.write_text(cc_body)
+            cmd.extend(['-iquote', str(original.parent)])
         if obj.name == '1398-ZornUiSceneService269.o':
             cad_body = checked_replace(
                 original.read_text(),
@@ -2325,8 +2785,13 @@ extern "C" IOReturn zorn_adreno_init_pool(size_t bytes)
                     'extern "C" uint64_t zorn26_platform_trial_remaining_us(void);',
                     'extern "C" uint64_t zorn26_platform_trial_remaining_us(void);\n'
                     'extern "C" bool zorn26_qseed_seed_logical_back(void *, uint8_t *);\n'
+                    'extern "C" bool zorn26_dpu_is_slot_iova(uint32_t);\n'
+                    'extern "C" bool zorn26_dpu_finish_scan(bool);\n'
                     'extern "C" void zorn26_qseed_set_logical_target(void *, uint8_t *);\n'
+                    '#include "ZornQseedAdmission26.h"\n'
                     'extern "C" volatile uint32_t zorn_dpu_qseed_state = 0;\n'
+                    'extern "C" volatile uint32_t zorn_dpu_qseed_attempt = 0;\n'
+                    'extern "C" volatile uint32_t zorn_dpu_qseed_copy_diag = 0;\n'
                     'static inline uint32_t zorn26TargetAutoRefreshConfig() {\n'
                     '    uint32_t oneTe = 1;\n'
                     '    PE_parse_boot_argn("zorn_dpu_1te", &oneTe, sizeof(oneTe));\n'
@@ -2472,15 +2937,19 @@ extern "C" IOReturn zorn_adreno_init_pool(size_t bytes)
                     '                    __atomic_load_n(&publication, __ATOMIC_ACQUIRE) == 1 &&\n'
                     '                    readGeometry(current) && !memcmp(current, original, sizeof(current));\n'
                     '            };',
-                    '            if (!ordinaryWindow474(__atomic_load_n(&publication, __ATOMIC_ACQUIRE),\n'
-                    '                                   mach_absolute_time(), deadline, reserve) ||\n'
-                    '                ordinaryCopySnapshot474() < readyCopy || !readGeometry(original)) return false;\n'
-                    '            original[0] = G::Observed;\n'
+                    '''            if (!window()) { admission = QA::Closed; return false; }
+            if (!copyReady()) { admission = QA::CopyPending; return false; }
+            admission = QA::geometry(port, original);
+            if (admission != QA::Ready) return false;
+            if (!window()) { admission = QA::Closed; return false; }
+'''
                     '            bool qseedActive = false;\n'
                     '            ZornQseedScanout::Configuration scaledQseed{}, origQseed{};\n'
                     '            IOMemoryMap *qseedBackMap = nullptr;\n'
                     '            uint32_t wantQseed = 1;\n'
                     '            PE_parse_boot_argn("zorn_dpu_qseed", &wantQseed, sizeof(wantQseed));\n'
+                    '            if (!wantQseed || !clientMayOwn)\n'
+                    '                __atomic_store_n(&zorn_dpu_qseed_state, clientMayOwn ? QA::Disabled : QA::NoOwner, __ATOMIC_RELAXED);\n'
                     '            if (wantQseed && clientMayOwn) {\n'
                     '                namespace Q = ZornQseedRoundTrip;\n'
                     '                namespace C = ZornDpuCommandTransfer339;\n'
@@ -2552,8 +3021,9 @@ extern "C" IOReturn zorn_adreno_init_pool(size_t bytes)
                     '                    __atomic_load_n(&publication, __ATOMIC_ACQUIRE) != 1) return false;\n'
                     '                if (qseedActive) {\n'
                     '                    uint32_t a0 = 0, a1 = 0;\n'
-                    '                    return port.lease() && port.readMdp(T::Cmd::Vig0Source, a0) && a0 == ZORN_SCANOUT_BACK &&\n'
-                    '                        port.readMdp(T::Cmd::Vig1Source, a1) && a1 == ZORN_SCANOUT_BACK &&\n'
+                    '                    return port.lease() && port.readMdp(T::Cmd::Vig0Source, a0) &&\n'
+                    '                        port.readMdp(T::Cmd::Vig1Source, a1) && a0 == a1 &&\n'
+                    '                        (a0 == ZORN_SCANOUT_BACK || zorn26_dpu_is_slot_iova(a0)) &&\n'
                     '                        ZornQseedRoundTrip::matches(port, scaledQseed);\n'
                     '                }\n'
                     '                uint32_t current[G::Words]{};\n'
@@ -2567,6 +3037,12 @@ extern "C" IOReturn zorn_adreno_init_pool(size_t bytes)
                 )
                 cad_body = checked_replace(
                     cad_body,
+                    '            zorn26_end_native_scan535();\n            if (!safe) {',
+                    '            const bool restoredZc = zorn26_dpu_finish_scan(safe);\n'
+                    '            zorn26_end_native_scan535();\n            if (!safe || !restoredZc) {',
+                )
+                cad_body = checked_replace(
+                    cad_body,
                     '    out[R::Status] = R::RouteUnavailable;\n'
                     '    const uint32_t address = held[H::GopAddress], stride = held[H::GopStride];',
                     '    __atomic_store_n(&zorn_dpu_qseed_state, 20u, __ATOMIC_RELAXED);\n'
@@ -2575,8 +3051,45 @@ extern "C" IOReturn zorn_adreno_init_pool(size_t bytes)
                 )
                 cad_body = checked_replace(
                     cad_body,
+                    '        if (now >= deadline || deadline - now <= reserve) break;',
+                    '        if (now >= deadline) break;',
+                )
+                cad_body = checked_replace(
+                    cad_body,
+                    '                if (wake > deadline - reserve) wake = deadline - reserve;',
+                    '                if (wake > deadline) wake = deadline;',
+                )
+                cad_body = checked_replace(
+                    cad_body,
+                    '            const auto copy = ordinaryCopySnapshot474();\n'
+                    '            if (firstCopy && copy > firstCopy) {',
+                    '            const auto copy = ordinaryCopySnapshot474();\n'
+                    '            if (!copy) { __atomic_store_n(&zorn_dpu_qseed_state, 21u, __ATOMIC_RELAXED); __atomic_fetch_or(&zorn_dpu_qseed_copy_diag, 1u, __ATOMIC_RELAXED); }\n'
+                    '            else if (firstCopy && copy == firstCopy) { __atomic_store_n(&zorn_dpu_qseed_state, 22u, __ATOMIC_RELAXED); __atomic_fetch_or(&zorn_dpu_qseed_copy_diag, 2u, __ATOMIC_RELAXED); }\n'
+                    '            if (firstCopy && copy > firstCopy) {',
+                )
+                cad_body = checked_replace(
+                    cad_body,
                     '    if (!readyCopy) return;',
-                    '    if (!readyCopy) { __atomic_store_n(&zorn_dpu_qseed_state, 23u, __ATOMIC_RELAXED); return; }',
+                    '''    if (!readyCopy) {
+        // A late first frame is not a route failure. Re-open only the ordinary
+        // copy observation window. Ownership and display registers remain
+        // untouched until two increasing snapshots are observed.
+        __atomic_store_n(&zorn_dpu_qseed_state, 23u, __ATOMIC_RELAXED);
+        if (__atomic_load_n(&publication, __ATOMIC_ACQUIRE) != 1) __atomic_fetch_or(&zorn_dpu_qseed_copy_diag, 4u, __ATOMIC_RELAXED);
+        while (!readyCopy && mach_absolute_time() < admissionLimit) {
+            if (__atomic_load_n(&publication, __ATOMIC_ACQUIRE) == 2) return;
+            const auto now = mach_absolute_time();
+            if (now >= deadline) break;
+            IOSleep(125);
+            const auto copy = ordinaryCopySnapshot474();
+            if (firstCopy && copy > firstCopy) readyCopy = copy;
+            else if (!copy) __atomic_fetch_or(&zorn_dpu_qseed_copy_diag, 1u, __ATOMIC_RELAXED);
+            else if (firstCopy && copy == firstCopy) __atomic_fetch_or(&zorn_dpu_qseed_copy_diag, 2u, __ATOMIC_RELAXED);
+            else if (copy) firstCopy = copy;
+        }
+        if (!readyCopy) return;
+    }''',
                 )
                 cad_body = checked_replace(
                     cad_body,
@@ -2609,23 +3122,149 @@ extern "C" IOReturn zorn_adreno_init_pool(size_t bytes)
                 )
                 cad_body = checked_replace(
                     cad_body,
+                    'uint32_t ordinaryCopySnapshot474()\n'
+                    '{\n'
+                    '    uint32_t record[16]{};\n'
+                    '    return zorn26_present_snapshot245(record) ? ordinaryCopy474(record) : 0;\n'
+                    '}',
+                    'uint32_t ordinaryCopySnapshot474()\n'
+                    '{\n'
+                    '    uint32_t record[16]{};\n'
+                    '    for (unsigned attempt = 0; attempt < 32u; ++attempt) {\n'
+                    '        if (zorn26_present_snapshot245(record)) {\n'
+                    '            const auto copy = ordinaryCopy474(record);\n'
+                    '            if (copy) return copy;\n'
+                    '            __atomic_fetch_or(&zorn_dpu_qseed_copy_diag, 16u, __ATOMIC_RELAXED);\n'
+                    '        } else {\n'
+                    '            __atomic_fetch_or(&zorn_dpu_qseed_copy_diag, 8u, __ATOMIC_RELAXED);\n'
+                    '        }\n'
+                    '        IODelay(100);\n'
+                    '    }\n'
+                    '    return 0;\n'
+                    '}',
+                )
+                cad_body = checked_replace(
+                    cad_body,
                     '    if (ordinaryCopySnapshot474() < readyCopy ||\n'
                     '        !ordinaryWindow474(__atomic_load_n(&publication, __ATOMIC_ACQUIRE),\n'
                     '                           mach_absolute_time(), deadline, reserve)) return;\n'
                     '    if (!autonomous) {',
-                    '    if (ordinaryCopySnapshot474() < readyCopy ||\n'
-                    '        !ordinaryWindow474(__atomic_load_n(&publication, __ATOMIC_ACQUIRE),\n'
-                    '                           mach_absolute_time(), deadline, reserve)) { __atomic_store_n(&zorn_dpu_qseed_state, 27u, __ATOMIC_RELAXED); return; }\n'
-                    '    if (!autonomous) {',
+                    '''    const bool copied = ordinaryCopySnapshot474() >= readyCopy;
+    const auto verdict = QA::preflight(window(), copied, autonomous, pass);
+    if (verdict == QA::Preflight::Accept) break;
+    if (verdict == QA::Preflight::Missing) {
+        __atomic_store_n(&zorn_dpu_qseed_state, 27u, __ATOMIC_RELAXED);
+        return;
+    }
+    if (verdict == QA::Preflight::Retry) {
+        __atomic_fetch_or(&zorn_dpu_qseed_copy_diag, QA::EarlyCopyRetry, __ATOMIC_RELAXED);
+        waitForCopy();
+        if (window()) continue;
+    }
+    __atomic_store_n(&zorn_dpu_qseed_state, uint32_t(QA::Closed), __ATOMIC_RELAXED);
+    return;
+    }
+    if (!autonomous) {''',
                 )
                 cad_body = checked_replace(
                     cad_body,
-                    '        out[R::Status] = R::WriterUnavailable;\n'
-                    '        zorn26_with_native_writer527(',
-                    '        __atomic_store_n(&zorn_dpu_qseed_state, 28u, __ATOMIC_RELAXED);\n'
-                    '        out[R::Status] = R::WriterUnavailable;\n'
-                    '        zorn26_with_native_writer527(',
+                    '    } port{};\n    {\n        using namespace T::Cmd;',
+                    '''    } port{};
+    namespace QA = ZornQseedAdmission26;
+    namespace D = ZornDpuAutoRefreshTransfer340;
+    namespace P = ZornK80AutorefreshPeriod347;
+    auto window = [&] {
+        return ordinaryWindow474(__atomic_load_n(&publication, __ATOMIC_ACQUIRE),
+                                 mach_absolute_time(), deadline, reserve);
+    };
+    auto copyReady = [&] {
+        uint32_t record[16]{};
+        const bool valid = zorn26_present_snapshot245(record);
+        const uint32_t copied = valid ? ordinaryCopy474(record) : 0;
+        if (copied >= readyCopy) return true;
+        const uint32_t reason = valid ? QA::copyFailure(record, copied, readyCopy) : 1u;
+        __atomic_fetch_or(&zorn_dpu_qseed_copy_diag, reason, __ATOMIC_RELAXED);
+        return false;
+    };
+    unsigned pendingCopies = 0;
+    auto waitForCopy = [&](bool pending = false) {
+        if (!window()) return;
+        uint64_t wake = 0;
+        const auto budget = QA::copyBudget(''' + ('true' if args.zorn_swipe_bench else 'false') + ''', pending ? ++pendingCopies : 0);
+        clock_interval_to_deadline(budget.ms, NSEC_PER_MSEC, &wake);
+        if (budget.ms > 500 && wake > admissionLimit) wake = admissionLimit;
+        if (wake > deadline - reserve) wake = deadline - reserve;
+        QA::awaitCopy([&]{ return window() && mach_absolute_time() < wake; },
+            zorn26_watch_ordinary_copies541, copyReady,
+            [&](uint64_t epoch){ zorn26_wait_ordinary_copy541(epoch, wake); },
+            zorn26_stop_watching_copies541, budget.observations);
+    };
+    // Retry only a missing producer snapshot. After sleeping, re-read the
+    // complete route, SMMU and external TE before accepting any new copy.
+    for (unsigned pass = 0;; ++pass) {
+    {
+        using namespace T::Cmd;''',
                 )
+                cad_body = checked_replace(
+                    cad_body,
+                    '    namespace D = ZornDpuAutoRefreshTransfer340;\n'
+                    '    namespace P = ZornK80AutorefreshPeriod347;\n'
+                    '    uint32_t vsync = 0;',
+                    '    uint32_t vsync = 0;',
+                )
+                cad_body = checked_replace(
+                    cad_body,
+                    '''        auto native = [&](void *writer) {
+            namespace G = ZornVigMediaGeometry;
+            uint32_t original[G::Words]{};
+            auto readGeometry = [&](uint32_t (&record)[G::Words]) {
+                return G::sample([&]{ return port.lease(); },
+                    [&](uint32_t reg, uint32_t &value){ return port.readMdp(reg, value); }, record) == G::Observed;
+            };''',
+                    '''        namespace Phase = ZornScanoutPhase349;
+        static_assert(QA::WriterBase + Phase::RequestPending == QA::WriterPending);
+        static_assert(QA::WriterBase + Phase::Deadline == QA::WriterTimeout);
+        uint32_t admission = QA::Waiting;
+        auto native = [&](void *writer) {
+            namespace G = ZornVigMediaGeometry;
+            uint32_t original[G::Words]{};
+            auto readGeometry = [&](uint32_t (&record)[G::Words]) {
+                return QA::geometry(port, record) == QA::Ready;
+            };''',
+                )
+                cad_body = checked_replace(
+                    cad_body,
+                    '''        out[R::Status] = R::WriterUnavailable;
+        zorn26_with_native_writer527(phase, [](void *cookie, void *writer) {
+            return (*static_cast<decltype(native) *>(cookie))(writer);
+        }, &native);''',
+                    '''        out[R::Status] = R::WriterUnavailable;
+        const auto result = QA::run(window, [&](uint32_t attempt, uint32_t first) -> uint32_t {
+            admission = QA::Waiting;
+            __atomic_store_n(&zorn_dpu_qseed_state, admission, __ATOMIC_RELAXED);
+            __atomic_store_n(&zorn_dpu_qseed_attempt, (first << 8) | attempt, __ATOMIC_RELAXED);
+            phase[Phase::LockAttempts] = phase[Phase::LockWaitUs] = 0;
+            zorn26_with_native_writer527(phase, [](void *cookie, void *writer) {
+                return (*static_cast<decltype(native) *>(cookie))(writer);
+            }, &native);
+            return admission == QA::Waiting ? QA::WriterBase + phase[Phase::AdmitStatus] : admission;
+        }, [&](uint32_t why) {
+            if (why != QA::CopyPending) { port.delayMs(2); return; }
+            waitForCopy(true);
+        });
+        if (result != QA::Ready) __atomic_store_n(&zorn_dpu_qseed_state, result, __ATOMIC_RELAXED);''',
+                )
+            if args.zorn_swipe_surface_audit:
+                cad_body = '#include "ZornDpuProbe26.h"\nextern "C" void zorn26_bind_probe(void (*)(void *));\n' + cad_body
+                hook = '            zorn26_begin_native_scan535(&port, readScan, uint32_t(port.nowUs()));'
+                cad_body = checked_replace(cad_body, hook, hook + """
+            zorn26_bind_probe([](void *cookie) {
+                ZornSurfaceAudit26::probe(ZornSurfaceAudit26::counters, *static_cast<Port *>(cookie),
+                    [](uint32_t config) { return P::liveConfig(config); },
+                    ZORN_SCANOUT_BACK, ZORN_SCANOUT_STRIDE);
+            });""")
+                hook = '            zorn26_end_native_scan535();'
+                cad_body = checked_replace(cad_body, hook, '            zorn26_bind_probe(nullptr);\n' + hook)
             new_source.write_text(cad_body)
             cmd.extend(['-iquote', str(original.parent)])
         if obj.name == '1310-ZornGen7AppIo26.cpo' and args.zorn_perf_dvfs:
@@ -2634,10 +3273,300 @@ extern "C" IOReturn zorn_adreno_init_pool(size_t bytes)
                 '    view.descriptor->retain();*out=view.descriptor;*options=kIOMapAnywhere|kIOMapWriteCombineCache;return done(kIOReturnSuccess);',
                 '    view.descriptor->retain();*out=view.descriptor;*options=kIOMapAnywhere|(zorn_direct_wc_enabled?kIOMapWriteCombineCache:kIOMapCopybackCache);return done(kIOReturnSuccess);',
             )
+            if args.zorn_scan_lease:
+                aio_body = '#include "ZornScanLease26.h"\n' + aio_body
+                aio_body = checked_replace(
+                    aio_body,
+                    '    return done(owner_->dispatchApplicationProcess(*this,*execution_,*process_,method,input,inputBytes,output,outputBytes));',
+                    """    IOReturn dispatchRaw = owner_->dispatchApplicationProcess(*this,*execution_,*process_,method,input,inputBytes,output,outputBytes);
+    for (unsigned scanRetry = 0; dispatchRaw == static_cast<IOReturn>(ZornScanLease26::kRetryWait) && scanRetry < 2; ++scanRetry) {
+        if (tracing261) { zorn_failure_end261(failureToken261_); tracing261 = false; }
+        IOLockUnlock(serial_);
+        zorn26_wait_scan_ready();
+        IOLockLock(serial_);
+        if (!live_ || closing_ || viewError_ || !owner_ || !openingTask_) return done(kIOReturnNotReady);
+        if (current_task() != openingTask_) return done(kIOReturnNotPermitted);
+        tracing261 = zorn_failure_begin261(reinterpret_cast<uintptr_t>(this), failureToken261_, method, 0) != 0;
+        dispatchRaw = owner_->dispatchApplicationProcess(*this,*execution_,*process_,method,input,inputBytes,output,outputBytes);
+    }
+    if (dispatchRaw == static_cast<IOReturn>(ZornScanLease26::kRetryWait)) dispatchRaw = kIOReturnBusy;
+    return done(dispatchRaw);""",
+                )
+            if args.zorn_swipe_handover_wait:
+                aio_body = '#include "ZornHandover26.h"\nextern "C" uint32_t zorn_bench_epoch;\n' + aio_body
+                # r384: 60 Hz active-compositing poster pacing + non-poster client-local pacing on top of r381 in-ring CP_SMMU_TABLE_UPDATE.
+                aio_body = checked_replace(
+                    aio_body,
+                    'static uint32_t zornClientEvents240;',
+                    'static uint32_t zornClientEvents240;\n'
+                    'struct ZornClientPace26 {\n'
+                    '    uintptr_t client;\n'
+                    '    uint32_t lastFence;\n'
+                    '    uint32_t lastCompFence;\n'
+                    '    uint32_t flags;\n'
+                    '    uint64_t lastSubmitTime;\n'
+                    '};\n'
+                    'static ZornClientPace26 gZornClientPace26[64]{};\n'
+                    'static uintptr_t gZornCompositorClient26 = 0;\n'
+                    'static uint32_t gZornCompositorFence26 = 0;\n'
+                    'static uint64_t gZornCompositorTime26 = 0;\n'
+                    'static bool zorn26_is_poster_proc(const char *s) {\n'
+                    '    if (!s) return false;\n'
+                    '    for (; *s; ++s) if (strncmp(s, "Poster", 6) == 0) return true;\n'
+                    '    return false;\n'
+                    '}\n'
+                    'static void zorn26_pace_register(uintptr_t c, bool isCompositor, bool isPoster) {\n'
+                    '    if (isCompositor) __atomic_store_n(&gZornCompositorClient26, c, __ATOMIC_RELEASE);\n'
+                    '    for (unsigned i = 0; i < 64u; ++i) {\n'
+                    '        uintptr_t cur = __atomic_load_n(&gZornClientPace26[i].client, __ATOMIC_ACQUIRE);\n'
+                    '        if (cur == c) {\n'
+                    '            __atomic_store_n(&gZornClientPace26[i].lastFence, 0u, __ATOMIC_RELEASE);\n'
+                    '            __atomic_store_n(&gZornClientPace26[i].lastCompFence, 0u, __ATOMIC_RELEASE);\n'
+                    '            __atomic_store_n(&gZornClientPace26[i].flags, isPoster ? 1u : 0u, __ATOMIC_RELEASE);\n'
+                    '            __atomic_store_n(&gZornClientPace26[i].lastSubmitTime, 0ULL, __ATOMIC_RELEASE);\n'
+                    '            return;\n'
+                    '        }\n'
+                    '        if (cur == 0 && __atomic_compare_exchange_n(&gZornClientPace26[i].client, &cur, c, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {\n'
+                    '            __atomic_store_n(&gZornClientPace26[i].lastFence, 0u, __ATOMIC_RELEASE);\n'
+                    '            __atomic_store_n(&gZornClientPace26[i].lastCompFence, 0u, __ATOMIC_RELEASE);\n'
+                    '            __atomic_store_n(&gZornClientPace26[i].flags, isPoster ? 1u : 0u, __ATOMIC_RELEASE);\n'
+                    '            __atomic_store_n(&gZornClientPace26[i].lastSubmitTime, 0ULL, __ATOMIC_RELEASE);\n'
+                    '            return;\n'
+                    '        }\n'
+                    '    }\n'
+                    '}\n'
+                    'static void zorn26_pace_wait_poster(uintptr_t c) {\n'
+                    '    if (!c || c == __atomic_load_n(&gZornCompositorClient26, __ATOMIC_ACQUIRE)) return;\n'
+                    '    unsigned slot = 64u;\n'
+                    '    for (unsigned i = 0; i < 64u; ++i) {\n'
+                    '        if (__atomic_load_n(&gZornClientPace26[i].client, __ATOMIC_ACQUIRE) == c) {\n'
+                    '            slot = i;\n'
+                    '            break;\n'
+                    '        }\n'
+                    '    }\n'
+                    '    if (slot >= 64u || !(__atomic_load_n(&gZornClientPace26[slot].flags, __ATOMIC_ACQUIRE) & 1u)) return;\n'
+                    '    const uint64_t compAt = __atomic_load_n(&gZornCompositorTime26, __ATOMIC_ACQUIRE);\n'
+                    '    const uint64_t now = mach_absolute_time();\n'
+                    '    uint64_t activeWin = 0;\n'
+                    '    nanoseconds_to_absolutetime(30000000ULL, &activeWin);\n'
+                    '    if (!compAt || now < compAt || now - compAt > activeWin) return;\n'
+                    '    uint64_t minInterval = 0;\n'
+                    '    nanoseconds_to_absolutetime(16000000ULL, &minInterval);\n'
+                    '    const uint64_t lastSub = __atomic_load_n(&gZornClientPace26[slot].lastSubmitTime, __ATOMIC_ACQUIRE);\n'
+                    '    if (lastSub && now >= lastSub && now - lastSub < minInterval) {\n'
+                    '        if (assert_wait_deadline((event_t)&gZornClientPace26[slot], THREAD_UNINT, lastSub + minInterval) == THREAD_WAITING)\n'
+                    '            thread_block(THREAD_CONTINUE_NULL);\n'
+                    '    }\n'
+                    '    const uint32_t compFence = __atomic_load_n(&gZornCompositorFence26, __ATOMIC_ACQUIRE);\n'
+                    '    const uint32_t ownComp = __atomic_load_n(&gZornClientPace26[slot].lastCompFence, __ATOMIC_ACQUIRE);\n'
+                    '    if (!compFence || ownComp != compFence) return;\n'
+                    '    uint64_t deadline = 0;\n'
+                    '    clock_interval_to_deadline(12, kMillisecondScale, &deadline);\n'
+                    '    if (assert_wait_deadline((event_t)&gZornCompositorFence26, THREAD_UNINT, deadline) == THREAD_WAITING) {\n'
+                    '        if (__atomic_load_n(&gZornCompositorFence26, __ATOMIC_ACQUIRE) != compFence)\n'
+                    '            clear_wait(current_thread(), THREAD_AWAKENED);\n'
+                    '        else\n'
+                    '            thread_block(THREAD_CONTINUE_NULL);\n'
+                    '    }\n'
+                    '}\n'
+                    'static uint32_t zorn26_pace_target(uintptr_t c) {\n'
+                    '    if (!c || c == __atomic_load_n(&gZornCompositorClient26, __ATOMIC_ACQUIRE)) return 0u;\n'
+                    '    for (unsigned i = 0; i < 64u; ++i) {\n'
+                    '        if (__atomic_load_n(&gZornClientPace26[i].client, __ATOMIC_ACQUIRE) == c) {\n'
+                    '            const uint32_t own = __atomic_load_n(&gZornClientPace26[i].lastFence, __ATOMIC_ACQUIRE);\n'
+                    '            if (__atomic_load_n(&gZornClientPace26[i].flags, __ATOMIC_ACQUIRE) & 1u) {\n'
+                    '                const uint32_t comp = __atomic_load_n(&gZornCompositorFence26, __ATOMIC_ACQUIRE);\n'
+                    '                return comp > own ? comp : own;\n'
+                    '            }\n'
+                    '            return own;\n'
+                    '        }\n'
+                    '    }\n'
+                    '    return 0u;\n'
+                    '}\n'
+                    'static void zorn26_pace_record(uintptr_t c, uint32_t fence) {\n'
+                    '    if (!c || !fence) return;\n'
+                    '    const uint64_t now = mach_absolute_time();\n'
+                    '    if (c == __atomic_load_n(&gZornCompositorClient26, __ATOMIC_ACQUIRE)) {\n'
+                    '        __atomic_store_n(&gZornCompositorTime26, now, __ATOMIC_RELEASE);\n'
+                    '        __atomic_store_n(&gZornCompositorFence26, fence, __ATOMIC_RELEASE);\n'
+                    '        thread_wakeup((event_t)&gZornCompositorFence26);\n'
+                    '    }\n'
+                    '    const uint32_t compNow = __atomic_load_n(&gZornCompositorFence26, __ATOMIC_ACQUIRE);\n'
+                    '    for (unsigned i = 0; i < 64u; ++i) {\n'
+                    '        if (__atomic_load_n(&gZornClientPace26[i].client, __ATOMIC_ACQUIRE) == c) {\n'
+                    '            __atomic_store_n(&gZornClientPace26[i].lastFence, fence, __ATOMIC_RELEASE);\n'
+                    '            __atomic_store_n(&gZornClientPace26[i].lastCompFence, compNow, __ATOMIC_RELEASE);\n'
+                    '            __atomic_store_n(&gZornClientPace26[i].lastSubmitTime, now, __ATOMIC_RELEASE);\n'
+                    '            return;\n'
+                    '        }\n'
+                    '    }\n'
+                    '}',
+                )
+                aio_body = checked_replace(
+                    aio_body,
+                    '        appObservationBind(reinterpret_cast<uintptr_t>(this),proc_uniqueid(process),uint32_t(proc_pid(process)));',
+                    '        appObservationBind(reinterpret_cast<uintptr_t>(this),proc_uniqueid(process),uint32_t(proc_pid(process)));\n'
+                    '        const char *_zornPname = proc_best_name(process);\n'
+                    '        zorn26_pace_register(reinterpret_cast<uintptr_t>(this),\n'
+                    '            _zornPname && strcmp(_zornPname, "backboardd") == 0,\n'
+                    '            zorn26_is_poster_proc(_zornPname));',
+                )
+                hook = '    NativeAdrenoAbiWaitFence adjustedWait299{};'
+                aio_body = checked_replace(
+                    aio_body,
+                    hook,
+                    '    if (owner_ && (method == NativeAdrenoMethodSubmit || method == NativeAdrenoMethodSubmitBatch)) {\n'
+                    '        zorn26_pace_wait_poster(reinterpret_cast<uintptr_t>(this));\n'
+                    '        const uint32_t paceFence = zorn26_pace_target(reinterpret_cast<uintptr_t>(this));\n'
+                    '        if (paceFence) (void)owner_->awaitApplicationFenceIrq299(paceFence, 50000000ULL);\n'
+                    '    }\n' + hook,
+                )
+                aio_body = checked_replace(
+                    aio_body,
+                    '    return done(dispatchRaw);',
+                    '    if (!dispatchRaw && output && outputBytes >= sizeof(NativeAdrenoAbiSubmitReply) &&\n'
+                    '        (method == NativeAdrenoMethodSubmit || method == NativeAdrenoMethodSubmitBatch)) {\n'
+                    '        zorn26_pace_record(reinterpret_cast<uintptr_t>(this),\n'
+                    '            uint32_t(static_cast<const NativeAdrenoAbiSubmitReply *>(output)->fence));\n'
+                    '    }\n'
+                    '    return done(dispatchRaw);',
+                )
+            if args.zorn_swipe_bench:
+                aio_body = '#include "ZornBenchScan26.h"\n#include <kern/thread.h>\n' + aio_body
+                hook = '    zorn26_client_event240(17);'
+                aio_body = checked_replace(aio_body, hook, """
+    const auto submitTime = []() -> uint64_t {
+        uint64_t ns = 0;
+        absolutetime_to_nanoseconds(mach_absolute_time(), &ns);
+        return ns / 1000;
+    };
+    const auto submitTid = (method == NativeAdrenoMethodSubmit || method == NativeAdrenoMethodSubmitBatch)
+        ? thread_tid(current_thread()) : 0ULL;
+    const auto notifyAtEntry = submitTid ? __atomic_load_n(&zornBenchScan26.lastNotify, __ATOMIC_ACQUIRE) : 0;
+    ZornSubmitPath26::Scope path(zornBenchScan26.paths, submitTid, submitTid ? submitTime() : 0);
+    if (path.owned) path.owned->stamp.notify = notifyAtEntry;
+""" + hook)
+                hook = '    IOLockLock(serial_);bool tracing261=false;'
+                aio_body = checked_replace(aio_body, hook,
+                    '    if (path.owned) path.owned->stamp.request = submitTime();\n' + hook +
+                    '\n    if (path.owned) path.owned->stamp.locked = submitTime();')
             new_source.write_text(aio_body)
             cmd.extend(['-iquote', str(original.parent)])
         if obj.name == '1096-MiniIOMobileFramebuffer.cpo' and args.zorn_perf_dvfs:
-            fb_body = original.read_text()
+            presenter_header = source / 'ZornPresenterScope298.h'
+            presenter_body = (original.parent / presenter_header.name).read_text()
+            presenter_body = checked_replace(
+                presenter_body,
+                '#include "ZornScanoutPhase349.h"',
+                '#include "ZornScanoutPhase349.h"\n'
+                '#include "ZornQseedAdmission26.h"\n'
+                'extern "C" volatile uint32_t zorn_dpu_qseed_copy_diag;',
+            )
+            presenter_body = checked_replace(
+                presenter_body,
+                '        out.waitingOnProducer = !out.readable && !out.terminal;\n',
+                '        out.waitingOnProducer = !out.readable && !out.terminal;\n'
+                '        if (out.waitingOnProducer)\n'
+                '            __atomic_fetch_or(&zorn_dpu_qseed_copy_diag,\n'
+                '                ZornQseedAdmission26::PresentLeasePending, __ATOMIC_RELAXED);\n',
+            )
+            presenter_body = checked_replace(
+                presenter_body,
+                '        const bool hasWriter = needsWriter && tryWriter();\n'
+                '        if (needsWriter && !hasWriter) out.readable = false; // Keep this swap queued.\n',
+                '        const bool hasWriter = needsWriter && tryWriter();\n'
+                '        if (needsWriter && !hasWriter) {\n'
+                '            __atomic_fetch_or(&zorn_dpu_qseed_copy_diag,\n'
+                '                ZornQseedAdmission26::PresentWriterUnavailable, __ATOMIC_RELAXED);\n'
+                '            out.readable = false; // Keep this swap queued.\n'
+                '        }\n',
+            )
+            presenter_body = checked_replace(
+                presenter_body,
+                '                if (surfaces[layer] && !acquireSurface(surfaces[layer])) {\n'
+                '                    out.readable = false;\n'
+                '                    out.terminal = true;\n'
+                '                    break;\n'
+                '                }',
+                '                if (surfaces[layer] && !acquireSurface(surfaces[layer])) {\n'
+                '                    __atomic_fetch_or(&zorn_dpu_qseed_copy_diag,\n'
+                '                        ZornQseedAdmission26::PresentSurfaceAcquire, __ATOMIC_RELAXED);\n'
+                '                    out.readable = false;\n'
+                '                    out.terminal = true;\n'
+                '                    break;\n'
+                '                }',
+            )
+            presenter_body = checked_replace(
+                presenter_body,
+                '            firstFence = (count && leaseGpu) ? readSurfaceFence(firstSid) : 0;\n'
+                '            before = readPresentCounter();',
+                '            if (!count)\n'
+                '                __atomic_fetch_or(&zorn_dpu_qseed_copy_diag,\n'
+                '                    ZornQseedAdmission26::PresentNoSurface, __ATOMIC_RELAXED);\n'
+                '            firstFence = (count && leaseGpu) ? readSurfaceFence(firstSid) : 0;\n'
+                '            before = readPresentCounter();',
+            )
+            presenter_body = checked_replace(
+                presenter_body,
+                '            ledger = leaseGpu && readLedger(&tail, &retired);\n'
+                '            for (unsigned i = 0; i < Layers; ++i) {',
+                '            ledger = leaseGpu && readLedger(&tail, &retired);\n'
+                '            if (leaseGpu && !ledger)\n'
+                '                __atomic_fetch_or(&zorn_dpu_qseed_copy_diag,\n'
+                '                    ZornQseedAdmission26::PresentLedgerUnreadable, __ATOMIC_RELAXED);\n'
+                '            for (unsigned i = 0; i < Layers; ++i) {',
+            )
+            presenter_header.write_text(presenter_body)
+            fb_body = checked_replace(
+                original.read_text(),
+                '        if (!zorn26_native_writer_ready527(fb)) return false;',
+                '        if (!zorn26_native_writer_ready527(fb)) { r.phase[Phase350::AdmitStatus] = Phase350::WriterInactive; return false; }',
+            )
+            fb_body = checked_replace(
+                fb_body,
+                '                if (!IOLockTryLock(fLock)) return false;\n'
+                '                const auto now = mach_absolute_time();\n'
+                '                if (!fZornWriterRequest350.writerShouldYield(now)) {\n'
+                '                    deferred = deferLiveSwap(now);\n'
+                '                    if (!deferred) return true;\n'
+                '                }\n'
+                '                IOLockUnlock(fLock);\n'
+                '                return false;',
+                '                if (!IOLockTryLock(fLock)) {\n'
+                '                    __atomic_fetch_or(&zorn_dpu_qseed_copy_diag,\n'
+                '                        ZornQseedAdmission26::PresentWriterLockBusy, __ATOMIC_RELAXED);\n'
+                '                    return false;\n'
+                '                }\n'
+                '                const auto now = mach_absolute_time();\n'
+                '                if (!fZornWriterRequest350.writerShouldYield(now)) {\n'
+                '                    deferred = deferLiveSwap(now);\n'
+                '                    if (!deferred) return true;\n'
+                '                } else {\n'
+                '                    __atomic_fetch_or(&zorn_dpu_qseed_copy_diag,\n'
+                '                        ZornQseedAdmission26::PresentWriterYield, __ATOMIC_RELAXED);\n'
+                '                }\n'
+                '                IOLockUnlock(fLock);\n'
+                '                return false;',
+            )
+            fb_body = checked_replace(
+                fb_body,
+                '    struct Request { decltype(body) callback; void *context; } request{body, context};',
+                '    struct Request { decltype(body) callback; void *context; uint32_t *phase; } request{body, context, phase};',
+            )
+            fb_body = checked_replace(fb_body,
+                'static ZornPresentTrace245 zornPresentCostTrace278;',
+                '#include "ZornDragTiming26.h"\n'
+                'extern "C" uint32_t zorn_touch_epoch;\n'
+                '#include "ZornQseedAdmission26.h"\n'
+                'extern "C" volatile uint32_t zorn_dpu_qseed_copy_diag;\n'
+                'ZornDragTiming26 zornDragTiming26{};\n'
+                'static ZornPresentTrace245 zornPresentCostTrace278;')
+            fb_body = checked_replace(fb_body,
+                '        cost278.result(terminal,completed,copied278);',
+                '        cost278.result(terminal,completed,copied278);\n'
+                '        if (cost278.stage == ZornPresentCost278::Presented)\n'
+                '            zornDragTiming26.present(clock278.toMicros(clock278.now()),\n'
+                '                __atomic_load_n(&zorn_touch_epoch, __ATOMIC_ACQUIRE));')
             fb_body = checked_replace(
                 fb_body,
                 'static TUNABLE(uint32_t, gThreads, "fb_threads", 3);',
@@ -2663,6 +3592,18 @@ extern "C" IOReturn zorn_adreno_init_pool(size_t bytes)
                 '\tuint8_t *       fZornPermLogicalBase = nullptr;\n'
                 '\tbool            fZornPermLogical = false;',
             )
+            # NativeScan535 withdraws its own callback after its five-second sample.
+            # The display lease lasts until end_native_scan, including final restore.
+            hook = 'extern "C" void zorn26_begin_native_scan535('
+            fb_body = checked_replace(fb_body, hook,
+                'static void *zornDpuCookie26;\n'
+                'static bool (*zornDpuReader26)(void *, uint32_t &);\n' + hook)
+            hook = '    nativeScan535.cookie = cookie;'
+            fb_body = checked_replace(fb_body, hook, hook +
+                '\n    zornDpuCookie26 = cookie;\n    zornDpuReader26 = read;')
+            hook = '    nativeScan535.cookie = nullptr;'
+            fb_body = checked_replace(fb_body, hook, hook +
+                '\n    zornDpuReader26 = nullptr;\n    zornDpuCookie26 = nullptr;')
             fb_body = checked_replace(
                 fb_body,
                 'extern "C" void zorn26_with_native_writer527(uint32_t *phase,',
@@ -2676,9 +3617,23 @@ extern "C" IOReturn zorn_adreno_init_pool(size_t bytes)
                 '    __asm__ volatile("dsb sy" ::: "memory");\n'
                 '    return true;\n'
                 '}\n'
+                'static bool zorn26_dpu_read_scan(uint32_t &scan) {\n'
+                '    return zorn26_native_writer_ready527(gFramebuffer) && zornDpuReader26 &&\n'
+                '        zornDpuReader26(zornDpuCookie26, scan);\n'
+                '}\n'
+                '#include "ZornDpuSmmu26.h"\n'
+                'extern "C" bool zorn26_dpu_finish_scan(bool safe) {\n'
+                '    if (ZornDpuSmmu26::finishScan(safe && ZornDpuSmmu26::seedBack(gFramebuffer))) return true;\n'
+                '    __atomic_store_n(&zornGopTransferUncertain339, 1u, __ATOMIC_RELEASE);\n'
+                '    return false;\n'
+                '}\n'
                 'extern "C" void zorn26_qseed_set_logical_target(void *writer, uint8_t *backBase) {\n'
                 '    auto *fb = static_cast<IOMobileFramebuffer *>(writer);\n'
                 '    if (!fb || fb != gFramebuffer) return;\n'
+                '    if (!backBase && (!ZornDpuSmmu26::seedBack(fb) || !ZornDpuSmmu26::revertToBack())) {\n'
+                '        __atomic_store_n(&zornGopTransferUncertain339, 1u, __ATOMIC_RELEASE);\n'
+                '        return;\n'
+                '    }\n'
                 '    fb->fZornPermLogicalBase = backBase;\n'
                 '    fb->fZornPermLogical = (backBase != nullptr);\n'
                 '}\n'
@@ -2789,18 +3744,40 @@ extern "C" IOReturn zorn_adreno_init_pool(size_t bytes)
                 '        *reinterpret_cast<volatile uint64_t *>(out + i) = pair;\n'
                 '        i += 2;\n'
                 '    }\n'
-                '    for (; n - i >= 16; i += 16) {\n'
-                '        uint64_t w[8];\n'
-                '        __builtin_memcpy(w, from + i, sizeof(w));\n'
-                '        auto *dst = reinterpret_cast<uint64_t *>(out + i);\n'
-                '        __asm__ volatile(\n'
-                '            "stp %0, %1, [%8, #0]\\n"\n'
-                '            "stp %2, %3, [%8, #16]\\n"\n'
-                '            "stp %4, %5, [%8, #32]\\n"\n'
-                '            "stp %6, %7, [%8, #48]\\n"\n'
-                '            :: "r"(w[0]), "r"(w[1]), "r"(w[2]), "r"(w[3]),\n'
-                '               "r"(w[4]), "r"(w[5]), "r"(w[6]), "r"(w[7]), "r"(dst)\n'
-                '            : "memory");\n'
+                '    if ((reinterpret_cast<uintptr_t>(from + i) & 7u) == 0u) {\n'
+                '        for (; n - i >= 16; i += 16) {\n'
+                '            const auto *src = reinterpret_cast<const uint64_t *>(from + i);\n'
+                '            auto *dst = reinterpret_cast<uint64_t *>(out + i);\n'
+                '            uint64_t w0, w1, w2, w3, w4, w5, w6, w7;\n'
+                '            __asm__ volatile(\n'
+                '                "prfm pldl1strm, [%8, #128]\\n"\n'
+                '                "ldnp %0, %1, [%8, #0]\\n"\n'
+                '                "ldnp %2, %3, [%8, #16]\\n"\n'
+                '                "ldnp %4, %5, [%8, #32]\\n"\n'
+                '                "ldnp %6, %7, [%8, #48]\\n"\n'
+                '                "stnp %0, %1, [%9, #0]\\n"\n'
+                '                "stnp %2, %3, [%9, #16]\\n"\n'
+                '                "stnp %4, %5, [%9, #32]\\n"\n'
+                '                "stnp %6, %7, [%9, #48]\\n"\n'
+                '                : "=&r"(w0), "=&r"(w1), "=&r"(w2), "=&r"(w3),\n'
+                '                  "=&r"(w4), "=&r"(w5), "=&r"(w6), "=&r"(w7)\n'
+                '                : "r"(src), "r"(dst)\n'
+                '                : "memory");\n'
+                '        }\n'
+                '    } else {\n'
+                '        for (; n - i >= 16; i += 16) {\n'
+                '            uint64_t w[8];\n'
+                '            __builtin_memcpy(w, from + i, sizeof(w));\n'
+                '            auto *dst = reinterpret_cast<uint64_t *>(out + i);\n'
+                '            __asm__ volatile(\n'
+                '                "stnp %0, %1, [%8, #0]\\n"\n'
+                '                "stnp %2, %3, [%8, #16]\\n"\n'
+                '                "stnp %4, %5, [%8, #32]\\n"\n'
+                '                "stnp %6, %7, [%8, #48]\\n"\n'
+                '                :: "r"(w[0]), "r"(w[1]), "r"(w[2]), "r"(w[3]),\n'
+                '                   "r"(w[4]), "r"(w[5]), "r"(w[6]), "r"(w[7]), "r"(dst)\n'
+                '                : "memory");\n'
+                '        }\n'
                 '    }\n'
                 '    for (; n - i >= 2; i += 2) {\n'
                 '        uint64_t pair;\n'
@@ -2837,12 +3814,44 @@ extern "C" IOReturn zorn_adreno_init_pool(size_t bytes)
                 '    if (i < count) static_cast<volatile uint32_t *>(out)[i] = pixel;\n'
                 '}',
             )
+            hook = 'extern "C" void zorn26_gpu_signal_display_wait(void);'
+            wait_counter = ('extern "C" uint32_t zorn_bench_wait[ZornFenceWindow26::Fields] = {};\n'
+                            if args.zorn_swipe_bench else '')
+            fb_body = checked_replace(fb_body, hook, hook + '\n#include "ZornFenceWindow26.h"\n' +
+                wait_counter + 'extern "C" unsigned zorn26_wait_producer(uint64_t, unsigned);')
+            hook = '    uint64_t leaseObserved278=0;'
+            fb_body = checked_replace(fb_body, hook, hook + '\n    ZornFenceWindow26 fenceWindow{};')
+            hook = '        copied278 = outcome298.copied;'
+            counter = ('[](ZornFenceWindow26::Bin bin) { __atomic_fetch_add(&zorn_bench_wait[bin], 1u, __ATOMIC_RELAXED); }'
+                       if args.zorn_swipe_bench else '[](ZornFenceWindow26::Bin) {}')
+            fb_body = checked_replace(fb_body, hook, hook +
+                '\n        if (!outcome298.readable) __atomic_fetch_or(&zorn_dpu_qseed_copy_diag, ZornQseedAdmission26::PresentUnreadable, __ATOMIC_RELAXED);'
+                '\n        if (stopped339) __atomic_fetch_or(&zorn_dpu_qseed_copy_diag, ZornQseedAdmission26::PresentStopped, __ATOMIC_RELAXED);'
+                '\n        if (deferred) __atomic_fetch_or(&zorn_dpu_qseed_copy_diag, ZornQseedAdmission26::PresentDeferred, __ATOMIC_RELAXED);'
+                '\n        if (!outcome298.completed) __atomic_fetch_or(&zorn_dpu_qseed_copy_diag, ZornQseedAdmission26::PresentIncomplete, __ATOMIC_RELAXED);'
+                '\n        if (outcome298.terminal) __atomic_fetch_or(&zorn_dpu_qseed_copy_diag, ZornQseedAdmission26::PresentTerminal, __ATOMIC_RELAXED);' +
+                '\n        fenceWindow.observe(producerFence, micros(mach_absolute_time()),\n'
+                '            !terminal && !completed && outcome298.waitingOnProducer,\n'
+                '            !terminal && completed && copied278, ' + counter + ');')
+            dpu_stop_anchor = 'if (ZornDpuSmmu26::uncertain()) {'
+            if fb_body.count(dpu_stop_anchor) == 1:
+                fb_body = fb_body.replace(
+                    dpu_stop_anchor,
+                    dpu_stop_anchor + '\n\t\t\t\t__atomic_fetch_or(&zorn_dpu_qseed_copy_diag, ZornQseedAdmission26::PresentStopDpu, __ATOMIC_RELAXED);',
+                    1)
+            seed_stop_anchor = 'if (!scanned && !ZornDpuSmmu26::seedBack(this)) {'
+            if fb_body.count(seed_stop_anchor) == 1:
+                fb_body = fb_body.replace(
+                    seed_stop_anchor,
+                    seed_stop_anchor + '\n\t\t\t__atomic_fetch_or(&zorn_dpu_qseed_copy_diag, ZornQseedAdmission26::PresentStopSeedBack, __ATOMIC_RELAXED);',
+                    1)
             fb_body = checked_replace(
                 fb_body,
                 '            if (outcome298.waitingOnProducer) zorn_gen7_present_wait_progress384(progressEpoch);',
                 '            if (outcome298.waitingOnProducer) {\n'
                 '                zorn26_gpu_signal_display_wait();\n'
-                '                zorn_gen7_present_wait_progress384(progressEpoch);\n'
+                '                const auto us = fenceWindow.interval(producerFence, micros(mach_absolute_time()));\n'
+                '                fenceWindow.waited(zorn26_wait_producer(progressEpoch, us));\n'
                 '            }',
             )
             fb_body = checked_replace(
@@ -2989,8 +3998,365 @@ extern "C" IOReturn zorn_adreno_init_pool(size_t bytes)
                 '        done += 32;\n'
                 '    }',
             )
+            fb_body = checked_replace(
+                fb_body,
+                '\tbool scanned = false;\n'
+                '#if !defined(ZORN_IOS26)',
+                '\tbool scanned = false;\n'
+                '#if defined(ZORN_IOS26)\n'
+                '\tif (permLogical) {\n'
+                '\t\tif (swapWord(swap, SWAP_SURFACE(1)) == 0 && swapWord(swap, SWAP_SURFACE(2)) == 0 &&\n'
+                '\t\t    swapWord(swap, SWAP_SURFACE(3)) == 0 && surfaces[0] != NULL) {\n'
+                '\t\t\tint32_t zcSrc[4], zcDst[4];\n'
+                '\t\t\tmemcpy(zcSrc, swap + SWAP_SOURCE(0), sizeof(zcSrc));\n'
+                '\t\t\tmemcpy(zcDst, swap + SWAP_DEST(0), sizeof(zcDst));\n'
+                '\t\t\tconst bool gpuCoh = gZornFbCoh &&\n'
+                '\t\t\t    __atomic_load_n(&zorn_direct_io_coherent, __ATOMIC_ACQUIRE) == 2u &&\n'
+                '\t\t\t    __atomic_load_n(&zorn_direct_coherent_import_fallbacks, __ATOMIC_ACQUIRE) == 0u;\n'
+                '\t\t\tscanned = ZornDpuSmmu26::tryPresent(surfaces[0], zcSrc, zcDst, fWidth, fHeight, gpuCoh);\n'
+                '\t\t\tif (ZornDpuSmmu26::uncertain()) {\n'
+                '\t\t\t\t__atomic_fetch_or(&zorn_dpu_qseed_copy_diag, ZornQseedAdmission26::PresentStopDpu, __ATOMIC_RELAXED);\n'
+                '\t\t\t\t__atomic_store_n(&zornGopTransferUncertain339, 1u, __ATOMIC_RELEASE);\n'
+                '\t\t\t\tIOLockUnlock(fLock);\n'
+                '\t\t\t\treturn false;\n'
+                '\t\t\t}\n'
+                '\t\t\tif (scanned) {\n'
+                '\t\t\t\twrotePixels = true;\n'
+                '\t\t\t} else {\n'
+                '\t\t\t\t__atomic_fetch_add(&zorn_dpu_zc_stats[1], 1u, __ATOMIC_RELAXED);\n'
+                '\t\t\t}\n'
+                '\t\t} else {\n'
+                '\t\t\t__atomic_fetch_add(&zorn_dpu_zc_stats[1], 1u, __ATOMIC_RELAXED);\n'
+                '\t\t\t__atomic_store_n(&zorn_dpu_zc_stats[4], 16u, __ATOMIC_RELAXED);\n'
+                '\t\t}\n'
+                '\t\tif (!scanned && !ZornDpuSmmu26::seedBack(this)) {\n'
+                '\t\t\t__atomic_fetch_or(&zorn_dpu_qseed_copy_diag, ZornQseedAdmission26::PresentStopSeedBack, __ATOMIC_RELAXED);\n'
+                '\t\t\t__atomic_store_n(&zornGopTransferUncertain339, 1u, __ATOMIC_RELEASE);\n'
+                '\t\t\tIOLockUnlock(fLock);\n'
+                '\t\t\treturn false;\n'
+                '\t\t}\n'
+                '\t}\n'
+                '#endif\n'
+                '#if !defined(ZORN_IOS26)',
+            )
+            fb_body = checked_replace(
+                fb_body,
+                '\tif (wrotePixels) {\n'
+                '\t\t// All row helpers have returned. Complete this CPU\'s stores too.\n'
+                '\t\t__asm__ volatile("dsb sy" ::: "memory");\n'
+                '\t}',
+                '\tif (wrotePixels && !scanned) {\n'
+                '\t\t// All row helpers have returned. Complete this CPU\'s stores too.\n'
+                '\t\t__asm__ volatile("dsb sy" ::: "memory");\n'
+                '\t}\n'
+                '\tif (permLogical && !scanned && !ZornDpuSmmu26::revertToBack()) {\n'
+                '\t\t__atomic_store_n(&zornGopTransferUncertain339, 1u, __ATOMIC_RELEASE);\n'
+                '\t\tIOLockUnlock(fLock);\n'
+                '\t\treturn false;\n'
+                '\t}',
+            )
+            fb_body = checked_replace(
+                fb_body,
+                '    bool fZornPresenterStopped=false; // fSwapLock;failed frames remain retained.\n',
+                '    bool fZornPresenterStopped=false; // fSwapLock;failed frames remain retained.\n'
+                '    uint64_t fZornSwapSeq = 0, fZornSwapDone = 0;\n'
+                '    uint64_t fZornWaitTicket[SWAP_QUEUE]{};\n'
+                '    bool fZornQueuedUse[SWAP_QUEUE]{};\n'
+                '    uint32_t fZornInFlightGen[4]{};\n',
+            )
+            fb_body = checked_replace(
+                fb_body,
+                '\tfSwapsWaiting++;\n'
+                '#if UNIXNU_IOS26\n'
+                '    __atomic_fetch_add(&houji26Swaps, 1ULL, __ATOMIC_RELAXED);\n'
+                '#endif\n'
+                '\tIOLockWakeup(fSwapLock, fSwap, true);\n'
+                '\tIOLockUnlock(fSwapLock);\n'
+                '\treturn kIOReturnSuccess; // Queued; the presenter still owns completion.',
+                '\tfSwapsWaiting++;\n'
+                '\tconst uint64_t zornMySeq = ZornDpuSmmu26::isActive() ? ++fZornSwapSeq : 0;\n'
+                '\tfZornWaitTicket[slot] = zornMySeq;\n'
+                '\t__atomic_store_n(&fZornSwapSeq, fZornSwapSeq, __ATOMIC_RELEASE);\n'
+                '#ifdef ZORN_SCAN_LEASE\n'
+                '\tif (zornMySeq) {\n'
+                '\t\tif (retained[0] != NULL) {\n'
+                '\t\t\tzorn26_surface_kernel_use(retained[0], 1);\n'
+                '\t\t\tfZornQueuedUse[slot] = true;\n'
+                '\t\t} else {\n'
+                '\t\t\tfZornQueuedUse[slot] = false;\n'
+                '\t\t}\n'
+                '\t\tuint32_t qGen = UINT32_MAX;\n'
+                '\t\tif (retained[0] != NULL && retained[1] == NULL && retained[2] == NULL && retained[3] == NULL) {\n'
+                '\t\t\tconst uint32_t g = zorn26_bench_generation(retained[0]);\n'
+                '\t\t\tif (g != 0) qGen = g;\n'
+                '\t\t}\n'
+                '\t\tfZornInFlightGen[zornMySeq & 3u] = qGen;\n'
+                '\t\tconst uint64_t doneNow = __atomic_load_n(&fZornSwapDone, __ATOMIC_ACQUIRE);\n'
+                '\t\t__atomic_store_n(&ZornScanLease26::queued,\n'
+                '\t\t\t(fZornSwapSeq - doneNow == 1u) ? qGen : UINT32_MAX, __ATOMIC_RELEASE);\n'
+                '\t} else {\n'
+                '\t\tfZornQueuedUse[slot] = false;\n'
+                '\t}\n'
+                '#else\n'
+                '\tfZornQueuedUse[slot] = false;\n'
+                '#endif\n'
+                '#if UNIXNU_IOS26\n'
+                '    __atomic_fetch_add(&houji26Swaps, 1ULL, __ATOMIC_RELAXED);\n'
+                '#endif\n'
+                '\tIOLockWakeup(fSwapLock, fSwap, true);\n'
+                '\tIOLockUnlock(fSwapLock);\n'
+                '\treturn kIOReturnSuccess; // Queued; the presenter still owns completion.',
+            )
+            fb_body = checked_replace(
+                fb_body,
+                '        if(terminal){\n'
+                '            IOLockLock(fSwapLock);fZornPresenterStopped=true;\n'
+                '            IOLockWakeup(fSwapLock,&fSwapsWaiting,false);IOLockUnlock(fSwapLock);\n',
+                '        if(terminal){\n'
+                '            IOLockLock(fSwapLock);__atomic_store_n(&fZornPresenterStopped,true,__ATOMIC_RELEASE);\n'
+                '            IOLockWakeup(fSwapLock,&fSwapsWaiting,false);\n'
+                '            IOLockWakeup(fSwapLock,&fZornSwapDone,false);IOLockUnlock(fSwapLock);\n',
+            )
+            # Capture the ticket with the head before show() allows slot reuse.
+            # Early ordinary copies have no waiter and must not offset later tickets.
+            head = '        const uint64_t queuedAt278=fZornQueuedAt278[fSwapFirst];'
+            fb_body = checked_replace(fb_body, head, head +
+                '\n        const uint64_t zornTicket = fZornWaitTicket[fSwapFirst];'
+                '\n        const bool zornQueuedUse = fZornQueuedUse[fSwapFirst];')
+            fb_body = checked_replace(
+                fb_body,
+                '\t\tfor (unsigned layer = 0; layer < SWAP_LAYERS; layer++) {\n'
+                '\t\t\tif (surfaces[layer] != NULL) {\n'
+                '\t\t\t\tMiniIOSurfaceDrop(surfaces[layer]);\n'
+                '\t\t\t}\n'
+                '\t\t}',
+                '#ifdef ZORN_SCAN_LEASE\n'
+                '\t\tif (zornQueuedUse && surfaces[0] != NULL) {\n'
+                '\t\t\tzorn26_surface_kernel_use(surfaces[0], -1);\n'
+                '\t\t}\n'
+                '#endif\n'
+                '\t\tfor (unsigned layer = 0; layer < SWAP_LAYERS; layer++) {\n'
+                '\t\t\tif (surfaces[layer] != NULL) {\n'
+                '\t\t\t\tMiniIOSurfaceDrop(surfaces[layer]);\n'
+                '\t\t\t}\n'
+                '\t\t}',
+            )
+            fb_body = checked_replace(
+                fb_body,
+                '\t\tMiniIOSurfaceClearKept();               /* (the next frame is some milliseconds away) */',
+                '\t\tif (zornTicket) {\n'
+                '\t\t\tIOLockLock(fSwapLock);\n'
+                '\t\t\t__atomic_store_n(&fZornSwapDone, zornTicket, __ATOMIC_RELEASE);\n'
+                '\t\t\tfZornInFlightGen[zornTicket & 3u] = 0u;\n'
+                '#ifdef ZORN_SCAN_LEASE\n'
+                '\t\t\tconst uint64_t seqNow = fZornSwapSeq;\n'
+                '\t\t\tconst uint32_t nextQ = (zornTicket >= seqNow) ? 0u :\n'
+                '\t\t\t\t(seqNow - zornTicket == 1u ? fZornInFlightGen[seqNow & 3u] : UINT32_MAX);\n'
+                '\t\t\t__atomic_store_n(&ZornScanLease26::queued, nextQ, __ATOMIC_RELEASE);\n'
+                '#endif\n'
+                '\t\t\tIOLockWakeup(fSwapLock, &fZornSwapDone, false);\n'
+                '\t\t\tIOLockUnlock(fSwapLock);\n'
+                '\t\t}\n'
+                '\t\tMiniIOSurfaceClearKept();               /* (the next frame is some milliseconds away) */',
+            )
+            if args.zorn_swipe_bench:
+                hook = 'ZornDragTiming26 zornDragTiming26{};'
+                fb_body = checked_replace(fb_body, hook, hook + '\nZornDragTiming26 zornBenchTiming26{};\n'
+                    'extern "C" uint32_t zorn_bench_epoch = 0;\n'
+                    '#include "ZornBenchScan26.h"\nZornBenchScan26 zornBenchScan26{};')
+                hook = 'const IOReturn result = sendAsyncResult64WithOptions(ref, kIOReturnSuccess, args, 6, kIOUserNotifyOptionCanDrop);'
+                fb_body = checked_replace(fb_body, hook, hook + """
+        if (fBackboardCaller) {
+            const uint64_t scheduled = uint64_t(args[0]) | (uint64_t(args[1]) << 32);
+            zornBenchScan26.notified(result == kIOReturnSuccess, micros(scheduled), micros(mach_absolute_time()));
+        }""")
+                hook = 'extern "C" void zorn26_end_native_scan535()'
+                fb_body = checked_replace(fb_body, hook, """
+extern "C" void zorn26_bench_observed(uint32_t fence)
+{
+    zornBenchScan26.observed(fence, micros(mach_absolute_time()));
+}
+extern "C" void zorn26_bench_retire(uint32_t fence)
+{
+    zornBenchScan26.retired(fence, micros(mach_absolute_time()));
+}
+extern "C" uint32_t zorn26_bench_generation(MiniIOSurface *);
+extern "C" void zorn26_bench_submit(uint32_t fence, const void *owner, bool fresh, unsigned ibs)
+{
+    const auto now = micros(mach_absolute_time());
+    zornBenchScan26.submitted(fence, now);
+    zornBenchScan26.job(__atomic_load_n(&zorn_bench_epoch, __ATOMIC_ACQUIRE), fence, now,
+                        reinterpret_cast<uintptr_t>(owner), fresh, ibs, thread_tid(current_thread()));
+}
+extern "C" void zorn26_bench_capture(uint32_t fence)
+{
+    zornBenchScan26.captured(fence);
+}
+extern "C" void zorn26_bench_wait_ok(uint32_t fence, const void *owner)
+{
+    zornBenchScan26.waitOk(fence, reinterpret_cast<uintptr_t>(owner), micros(mach_absolute_time()),
+                           thread_tid(current_thread()));
+}
+""" + hook)
+                if args.zorn_swipe_surface_audit:
+                    fb_body = '#include "ZornSurfaceAudit26.h"\n' + fb_body
+                    hook = 'static void *zornDpuCookie26;'
+                    fb_body = checked_replace(fb_body, hook, hook + """
+static void (*zornProbe26)(void *);
+extern "C" void zorn26_bind_probe(void (*probe)(void *)) { zornProbe26 = probe; }
+""")
+                    hook = 'scanned = ZornDpuSmmu26::tryPresent('
+                    fb_body = checked_replace(fb_body, hook, """
+            if ((__atomic_load_n(&zorn_bench_epoch, __ATOMIC_ACQUIRE) & 1u) &&
+                ZornDpuFrame26::eligible(surfaces[0], zcSrc, zcDst, fWidth, fHeight)) {
+                uint32_t tail = 0, completed = 0;
+                if (!gpuReadLease || !gpuReadLease->gpu() || !zorn_gen7_present_ledger245(&tail, &completed))
+                    tail = completed = 0;
+                zorn26_surface_observe(surfaces[0], zorn26_bench_generation(surfaces[0]),
+                                       producerFence, tail, completed);
+                if (zornProbe26 && zornDpuCookie26 && zorn26_native_writer_ready527(this))
+                    zornProbe26(zornDpuCookie26);
+                else ZornSurfaceAudit26::counters.add(ZornSurfaceAudit26::Unavailable);
+            }
+            """ + hook)
+                    fb_body = checked_replace(fb_body, '#include "ZornDpuSmmu26.h"',
+                        '#define ZORN_DPU_OBSERVE_ONLY 1\n#include "ZornDpuSmmu26.h"')
+                if args.zorn_scan_lease:
+                    fb_body = checked_replace(fb_body, '#define ZORN_DPU_OBSERVE_ONLY 1',
+                        '#define ZORN_SCAN_LEASE 1')
+                    fb_body = checked_replace(
+                        fb_body,
+                        '\tnanoseconds_to_absolutetime(NSEC_PER_SEC / refreshHz(), &period);\n'
+                        '\tfVSyncTime += period;\n'
+                        '\tif (fVSyncTime <= now || fVSyncTime > now + 2 * period) {\n'
+                        '\t\tfVSyncTime = now + period;\n'
+                        '\t}',
+                        '\tnanoseconds_to_absolutetime(NSEC_PER_SEC / refreshHz(), &period);\n'
+                        '\tconst uint64_t te = __atomic_load_n(&zorn_dpu_last_te_abs, __ATOMIC_ACQUIRE);\n'
+                        '\tif (te && te <= now && now - te < 4 * period) {\n'
+                        '\t\tconst uint64_t steps = (now - te) / period + 1;\n'
+                        '\t\tfVSyncTime = te + steps * period;\n'
+                        '\t} else {\n'
+                        '\t\tfVSyncTime += period;\n'
+                        '\t\tif (fVSyncTime <= now || fVSyncTime > now + 2 * period) {\n'
+                        '\t\t\tfVSyncTime = now + period;\n'
+                        '\t\t}\n'
+                        '\t}',
+                    )
+                    hook = 'scanned = ZornDpuSmmu26::tryPresent('
+                    fb_body = checked_replace(fb_body, hook, """
+            uint32_t actualTail = 0, actualDone = 0;
+            if ((__atomic_load_n(&zorn_bench_epoch, __ATOMIC_ACQUIRE) & 1u) &&
+                gpuCoh && gpuReadLease && gpuReadLease->gpu() && producerFence &&
+                zorn_gen7_present_ledger245(&actualTail, &actualDone) &&
+                int32_t(actualDone - producerFence) >= 0 &&
+                ZornDpuFrame26::eligible(surfaces[0], zcSrc, zcDst, fWidth, fHeight) &&
+                ZornScopedImports26::receipts.matchedRetired(actualTail, actualDone,
+                    zorn26_bench_generation(surfaces[0])))
+                """ + hook)
+                    hook = '// Under the presenter lock, sample only the last confirmed source.'
+                    # The writer helper is inserted after the DPU include below.
+                hook = '#include "ZornDpuSmmu26.h"'
+                fb_body = checked_replace(fb_body, hook, hook + """
+#ifdef ZORN_SCAN_LEASE
+#include "ZornScanWriter26.inc"
+#endif
+// Under the presenter lock, sample only the last confirmed source. If an
+// active route cannot be verified, never substitute the old logical copy.
+static int zorn26_bench_target_points(IOMobileFramebuffer *fb)
+{
+    using namespace ZornDpuSmmu26;
+    if (uncertain() || !zorn26_native_writer_ready527(fb) || !fb->fZornPermLogical ||
+        !fb->fZornPermLogicalBase || fb->fWidth != ZornLogicalScanout480::Width ||
+        fb->fHeight != ZornLogicalScanout480::Height) return -1;
+    if (isActive()) {
+        ZornDpuLatch26::Sample sample{};
+        if (!LatchPort{}.sample(sample) || sample.fault || sample.pending ||
+            !sample.matches(gState.confirmed)) return -1;
+    }
+    if (gState.shownSlot < 0) {
+        if (gState.shownSurface || gState.confirmed.address != kScanoutBack ||
+            gState.confirmed.stride != kScanoutStride) return -1;
+        return ZornDpuFrame26::lit(fb->fZornPermLogicalBase, kScanoutStride,
+            fb->fWidth, fb->fHeight, uint64_t(kScanoutStride) * fb->fHeight);
+    }
+    if (!shownBound(fb->fWidth, fb->fHeight)) return -1;
+    auto *s = gState.shownSurface;
+    return ZornDpuFrame26::lit(s->pixels(), s->info.bytesPerRow, fb->fWidth, fb->fHeight,
+                               s->info.allocSize - s->info.offset);
+}
+extern "C" int zorn26_bench_lit_points()
+{
+    auto *fb = gFramebuffer;
+    if (!fb || !fb->fLock || !IOLockTryLock(fb->fLock)) return -1;
+    if (ZornDpuSmmu26::isActive()) ZornDpuSmmu26::settlePending();
+    const int lit = zorn26_bench_target_points(fb);
+    IOLockUnlock(fb->fLock);
+    return lit;
+}
+""")
+                hook = '    nativeScan535.cookie = cookie;'
+                fb_body = checked_replace(fb_body, hook, hook + '\n    zornBenchScan26.bind(cookie, read);')
+                hook = '    nativeScan535.cookie = nullptr;'
+                fb_body = checked_replace(fb_body, hook, hook + '\n    zornBenchScan26.bind(nullptr, nullptr);')
+                hook = '    uint64_t fZornQueuedAt278[SWAP_QUEUE]{};'
+                fb_body = checked_replace(fb_body, hook, hook +
+                    '\n    ZornBenchScan26::Admission fZornAdmission[SWAP_QUEUE]{};')
+                hook = '    const uint32_t producerFence = zorn_gen7_present_capture_fence26();'
+                fb_body = checked_replace(fb_body, hook,
+                    '    ZornBenchScan26::Admission path{};\n'
+                    '    path.begin = micros(mach_absolute_time());\n' + hook +
+                    '\n    path.captured = micros(mach_absolute_time());')
+                hook = '    if(fZornPresenterStopped){IOLockUnlock(fSwapLock);return kIOReturnNotReady;}\n#endif\n\tfStatSwapsLate'
+                fb_body = checked_replace(fb_body, hook, '    path.locked = micros(mach_absolute_time());\n' + hook)
+                hook = '\tMiniIOSurface *retained[SWAP_LAYERS] = {};'
+                fb_body = checked_replace(fb_body, hook, '    path.available = micros(mach_absolute_time());\n' + hook)
+                hook = '    fZornQueuedAt278[slot] = now;'
+                fb_body = checked_replace(fb_body, hook, hook + '\n    fZornAdmission[slot] = path;')
+                hook = '        const uint32_t admitted397 = fZornAdmitted397[fSwapFirst];'
+                fb_body = checked_replace(fb_body, hook, hook +
+                    '\n        zornBenchScan26.picked = fZornAdmission[fSwapFirst];')
+                hook = 'MiniIOSurfaceClearKept();               /* (the next frame is some milliseconds away) */'
+                fb_body = checked_replace(fb_body, hook,
+                    'zornBenchScan26.clearStartUs = micros(mach_absolute_time());\n'
+                    '        ' + hook + '\n'
+                    '        zornBenchScan26.clearEndUs = micros(mach_absolute_time());')
+                hook = '\tif (permLogical && !scanned && !ZornDpuSmmu26::revertToBack()) {'
+                fb_body = checked_replace(fb_body, hook,
+                    '    if (permLogical && wrotePixels && !scanned && gpuReadLease)\n'
+                    '        zornBenchScan26.stored(producerFence, micros(mach_absolute_time()));\n' + hook)
+                hook = '    fZornRuntimeCopied341 = wrotePixels ? drawn : 0;'
+                fb_body = checked_replace(fb_body, hook, hook + """
+    if (permLogical && wrotePixels && scanned &&
+        (__atomic_load_n(&zorn_bench_epoch, __ATOMIC_ACQUIRE) & 1u))
+        zornBenchScan26.add(ZornBenchScan26::Direct, 1);
+    if (permLogical && wrotePixels && !scanned) {
+        const uint32_t epoch = __atomic_load_n(&zorn_bench_epoch, __ATOMIC_ACQUIRE);
+        if (epoch & 1u)
+            zornBenchScan26.copy(epoch, !nativeScan535.row[7] && zorn26_native_writer_ready527(this),
+                phase ? micros(phase->queued) : 0, micros(mach_absolute_time()), producerFence,
+                admitted & ~ZornQueueAdmission397::ExtraSlot, phase ? micros(phase->selected) : 0,
+                phase ? micros(phase->cacheStart) : 0);
+        if (epoch & 1u) {
+            int32_t src[4], dst[4];
+            memcpy(src, swap + SWAP_SOURCE(0), sizeof(src));
+            memcpy(dst, swap + SWAP_DEST(0), sizeof(dst));
+            const bool other = swapWord(swap, SWAP_SURFACE(1)) || swapWord(swap, SWAP_SURFACE(2)) ||
+                               swapWord(swap, SWAP_SURFACE(3));
+            zornBenchScan26.add(ZornBenchScan26::layout(surfaces[0], other, src, dst, fWidth, fHeight), 1);
+            auto *s = surfaces[0];
+            zornBenchScan26.rotate(epoch, !other && s ? zorn26_bench_generation(s) : 0,
+                                   s && s->client, s && s->info.prohibitUseCount);
+        }
+    }""")
+                hook = '                __atomic_load_n(&zorn_touch_epoch, __ATOMIC_ACQUIRE));'
+                fb_body = checked_replace(fb_body, hook, hook + '\n'
+                    '        if (cost278.stage == ZornPresentCost278::Presented)\n'
+                    '            zornBenchTiming26.present(clock278.toMicros(clock278.now()),\n'
+                    '                __atomic_load_n(&zorn_bench_epoch, __ATOMIC_ACQUIRE));')
             new_source.write_text(fb_body)
-            cmd.extend(['-iquote', str(original.parent), '-DZORN_IOS26_FB_DEFAULT_HZ=120'])
+            perf_dir = BUILD['REPO'] / 'patches/gpu/ios26-perf-dvfs'
+            cmd.extend(['-iquote', str(source), '-iquote', str(original.parent), '-I', str(perf_dir), '-DZORN_IOS26_FB_DEFAULT_HZ=120'])
         if obj.name == '1245-ZornGen7RegisterMaps26.cpo' and args.zorn_perf_dvfs:
             rm_body = original.read_text()
             rm_body = checked_replace(
@@ -3049,7 +4415,12 @@ extern "C" IOReturn zorn_adreno_init_pool(size_t bytes)
             rm_body = checked_replace(
                 rm_body,
                 '    const bool config=word==0x800 || word==0x801 || word==0x802 || word==0x804 || word==0x805 || word==0xa98 || word==0xa99 || word==0x807 || word==0x808;',
-                '    const bool config=word==0x800 || word==0x801 || word==0x802 || word==0x804 || word==0x805 || word==0xa98 || word==0xa99 || word==0x807 || word==0x808 || word==0x3c01 || word==0x3c02;',
+                '    const bool config=word==0x800 || word==0x801 || word==0x802 || word==0x804 || word==0x805 || word==0xa98 || word==0xa99 || word==0x807 || word==0x808 || word==0x3c01 || word==0x3c02 || word==0x3cc0 || word==0x3cc2;',
+            )
+            rm_body = checked_replace(
+                rm_body,
+                '    const bool allowed=config || (!write && (word==0x806 || word==0x210 || word==0x201 || word==0x821 || word==0x830 || word==0x831 || word==0xb70 || word==0xb71 || word==0x23b0c || word==0x23b13 || word==0x980 || word==0x981));',
+                '    const bool allowed=config || (!write && (word==0x806 || word==0x210 || word==0x201 || word==0x821 || word==0x830 || word==0x831 || word==0xb70 || word==0xb71 || word==0x23b0c || word==0x23b13 || word==0x980 || word==0x981 || word==0x3cc4 || word==0x3cc5 || word==0x3cc6 || word==0x3cc7));',
             )
             new_source.write_text(rm_body)
             cmd.extend(['-iquote', str(original.parent)])
@@ -3107,6 +4478,7 @@ extern "C" IOReturn zorn_adreno_init_pool(size_t bytes)
             cmd.extend(['-iquote', str(original.parent)])
         if obj.name == '1284-ZornGen7HostTables26.cpo' and args.zorn_perf_dvfs:
             perf_dir = BUILD['REPO'] / 'patches/gpu/ios26-perf-dvfs'
+            shutil.copyfile(perf_dir / 'ZornGpuLoad26.h', source / 'ZornGpuLoad26.h')
             shutil.copyfile(perf_dir / 'ZornGpuDvfs26.inc', source / 'ZornGpuDvfs26.inc')
             ht_body = original.read_text()
             ht_body = checked_replace(
@@ -3220,7 +4592,8 @@ extern "C" IOReturn zorn_adreno_init_pool(size_t bytes)
             hr_body = checked_replace(
                 hr_body,
                 '#include <IOKit/IOLib.h>',
-                '#include <IOKit/IOLib.h>\n#include "ZornGpuLlcc26.inc"',
+                '#include <IOKit/IOLib.h>\n#include "ZornGpuLlcc26.inc"' +
+                ('\n#include "ZornScanLease26.h"' if args.zorn_scan_lease else ''),
             )
             hr_body = checked_replace(
                 hr_body,
@@ -3403,6 +4776,10 @@ extern "C" IOReturn zorn_adreno_init_pool(size_t bytes)
                 '                presentationCompleted245 = hwCompleted;\n'
                 '                presentationThread = current_thread();\n'
                 '                presentationIssuerHeld = false;\n'
+                '                // The fence-line read is a completed, cached\n'
+                '                // observation. It does not borrow the app issuer,\n'
+                '                // but it remains valid until endPresentation().\n'
+                '                __atomic_store_n(&presentationCopyFence394, producer, __ATOMIC_RELEASE);\n'
                 '                return 2;\n'
                 '            }\n'
                 '            presentationRetry552.refused(PresentWait550::Fence, producer);\n'
@@ -3433,6 +4810,21 @@ extern "C" IOReturn zorn_adreno_init_pool(size_t bytes)
                 '    presentationWake384.wait(observed, [&](ZornPresentWake384::Event::Key key) {\n'
                 '        return assert_wait_deadline_with_leeway((event_t)key, THREAD_UNINT, TIMEOUT_URGENCY_SYS_CRITICAL, deadline, TIMEOUT_NO_LEEWAY) == THREAD_WAITING;',
             )
+            # Preserve the one-argument ABI for all other callers. Only the
+            # presenter can request a longer first fallback on a known fence.
+            hook = 'extern "C" void zorn_gen7_present_wait_progress384(uint64_t observed)'
+            hr_body = checked_replace(hr_body, hook,
+                'extern "C" unsigned zorn26_wait_producer(uint64_t observed, unsigned us)')
+            hr_body = checked_replace(hr_body,
+                '    clock_interval_to_deadline(2000, NSEC_PER_USEC, &deadline);\n    presentationWake384.wait(observed,',
+                '    clock_interval_to_deadline(us == 4000 ? 4000 : 2000, NSEC_PER_USEC, &deadline);\n'
+                '    unsigned outcome = 0;\n    presentationWake384.wait(observed,')
+            hr_body = checked_replace(hr_body,
+                '    }, [] {\n        thread_block(THREAD_CONTINUE_NULL);\n    });\n}',
+                '    }, [&] {\n'
+                '        const auto reason = thread_block(THREAD_CONTINUE_NULL);\n'
+                '        outcome = reason == THREAD_TIMED_OUT ? 2u : 1u;\n'
+                '    });\n    return outcome;\n}\n' + hook + '\n{\n    (void)zorn26_wait_producer(observed, 2000);\n}')
             hr_body = checked_replace(
                 hr_body,
                 '    if (!tail || !completed || !presentationIssuerHeld || presentationThread != current_thread() ||',
@@ -3481,6 +4873,39 @@ extern "C" IOReturn zorn_adreno_init_pool(size_t bytes)
                 'restoreCompletedApplicationContext(pendingFence,s.appOperationKind==ZornGen7AppOperation26::Close?0u:1000000u)',
                 'restoreCompletedApplicationContext(pendingFence,s.appOperationKind==ZornGen7AppOperation26::Close?0u:3000000u)',
             )
+            hr_body = checked_replace(
+                hr_body, 'unsigned appAuthorityPhase=0;',
+                'unsigned appAuthorityPhase=0;mutable uint32_t prepareTrace=0;',
+            )
+            hr_body = checked_replace(
+                hr_body, '    if(s.hfi || !s.applicationIoPublishAttempted || !s.applicationIoService || s.kernelIoPublishAttempted ||',
+                '    if(phase==1 && s.appSerialHeld())s.prepareTrace+=0x10u;\n'
+                '    if(s.hfi || !s.applicationIoPublishAttempted || !s.applicationIoService || s.kernelIoPublishAttempted ||',
+            )
+            hr_body = checked_replace(
+                hr_body, '    if(phase==1)return !s.appExecution && !s.appOobTransition && !s.appOperationPending &&\n'
+                '        s.applicationQuiescent() && (!s.appExecutions ||\n'
+                '        (!s.hfi && s.appOobActive && s.physicalAuthorityHeld));',
+                '    if(phase==1){const bool ready=!s.appExecution && !s.appOobTransition && !s.appOperationPending &&\n'
+                '        s.applicationQuiescent() && (!s.appExecutions ||\n'
+                '        (!s.hfi && s.appOobActive && s.physicalAuthorityHeld));s.prepareTrace+=ready?2u:1u;return ready;}',
+            )
+            hr_body = checked_replace(
+                hr_body, '    auto raw=s.maps.createApplicationExecution(*this,s.gate,client,task,codeOwner,authority,p);',
+                '    s.prepareTrace=0;auto raw=s.maps.createApplicationExecution(*this,s.gate,client,task,codeOwner,authority,p);',
+            )
+            hr_body = checked_replace(
+                hr_body, '        if(first)raw=s.physicalOob.reserve(s.hfiOwner,s.maps,p->oob_);',
+                '        s.prepareTrace|=0x40u;if(first)raw=s.physicalOob.reserve(s.hfiOwner,s.maps,p->oob_);',
+            )
+            hr_body = checked_replace(
+                hr_body, '    if(raw || !bootstrapHealthy()){\n        if(p){__atomic_store_n(&s.stopped,1u,__ATOMIC_RELEASE);s.irq.stopAndMask();}',
+                '    if(raw || !bootstrapHealthy()){\n'
+                '        if(p){uint32_t empty=0;const uint32_t detail=0x80000000u|(first?0x01000000u:0u)|'
+                '((s.prepareTrace&0xffu)<<16)|(uint32_t(raw)&0xffffu);'
+                '__atomic_compare_exchange_n(&zorn_ring_stop_sub,&empty,detail,false,__ATOMIC_RELAXED,__ATOMIC_RELAXED);'
+                '__atomic_store_n(&s.stopped,1u,__ATOMIC_RELEASE);s.irq.stopAndMask();}',
+            )
             stop_needle = '__atomic_store_n(&s.stopped,1u,__ATOMIC_RELEASE);'
             assert stop_needle in hr_body
             hr_body = hr_body.replace(
@@ -3488,6 +4913,452 @@ extern "C" IOReturn zorn_adreno_init_pool(size_t bytes)
                 'do{uint32_t _ze=0;__atomic_compare_exchange_n(&gZornRingStopLine,&_ze,uint32_t(__LINE__),false,__ATOMIC_RELAXED,__ATOMIC_RELAXED);__atomic_store_n(&s.stopped,1u,__ATOMIC_RELEASE);}while(0);',
             )
             hr_body = hr_body + f'\n#include "{source / "ZornRingDvfs26.inc"}"\n'
+            if args.zorn_swipe_bench:
+                scope = hr_src.with_name('ZornWaitFenceScope299.h')
+                if not scope.is_file():
+                    scope = original.with_name('ZornWaitFenceScope299.h')
+                scope_body = checked_replace(scope.read_text(), '    SleepIrqFn &&sleepIrqNs)',
+                    '    SleepIrqFn &&sleepIrqNs, uint32_t stepLimitNs = 200000u)')
+                scope_body = checked_replace(scope_body,
+                    'remaining < 200000ULL ? remaining : 200000ULL;',
+                    'remaining < stepLimitNs ? remaining : stepLimitNs;')
+                (source / scope.name).write_text(scope_body)
+                hr_body = ('#include "ZornAppWait26.h"\n'
+                    'extern "C" uint32_t zorn_bench_epoch;\n'
+                    'uint32_t zorn_app_wait[ZornAppWait26::Fields * ZornAppWait26::Groups]{};\n'
+                    'extern "C" void zorn26_bench_capture(unsigned);\n'
+                    'extern "C" void zorn26_bench_wait_ok(unsigned, const void *);\n'
+                    'extern "C" void zorn26_bench_observed(unsigned);\n') + hr_body
+                hr_body = '#include "ZornBenchScan26.h"\n' + hr_body
+                hook = '    IOLockLock(s.appSerial);__atomic_store_n(&s.appSerialThread,current_thread(),__ATOMIC_RELEASE);'
+                hr_body = checked_replace(hr_body, hook, """
+    auto *benchGate = operation == ZornGen7AppOperation26::Submit
+        ? zornBenchScan26.paths.find(thread_tid(current_thread())) : nullptr;
+    if (benchGate) benchGate->gateRequest = nativeNow(nullptr);
+""" + hook + '\n    if (benchGate) benchGate->gateHeld = nativeNow(nullptr);')
+                hook = '            bool pending=false;raw=enterApplicationContext(client,*execution,&pending);'
+                hr_body = checked_replace(hr_body, hook,
+                    '            if (benchGate) benchGate->selecting = nativeNow(nullptr);\n' + hook)
+                hook = '    if(s.processSelected==p){if(p->state_.detached)return done(kIOReturnNotReady);'
+                hr_body = checked_replace(hr_body, hook, """
+    if (s.appOperationKind == ZornGen7AppOperation26::Submit) {
+        if (auto *stamp = zornBenchScan26.paths.find(thread_tid(current_thread())))
+            stamp->restored = nativeNow(nullptr);
+    }
+""" + hook)
+                hook = '    raw=dispatchProcessClient(client,process,caller.task,method,input,inputBytes,reply,outputBytes);'
+                hr_body = checked_replace(hr_body, hook, """
+    if (operation == ZornGen7AppOperation26::Submit) {
+        if (auto *stamp = zornBenchScan26.paths.find(thread_tid(current_thread())))
+            stamp->dispatch = nativeNow(nullptr);
+    }
+""" + hook)
+                for indent in (20, 28):
+                    hit = ' ' * indent + '__atomic_fetch_add(&zorn_wf_fast_hits[0],1u,__ATOMIC_RELAXED);'
+                    hr_body = checked_replace(hr_body, '\n' + hit, '\n' + hit + '\n' + ' ' * indent +
+                        'zorn26_bench_wait_ok(uint32_t(_wfReq.fence), &process.clientState_->submit);')
+                hr_body = checked_replace(hr_body, '    if(captured)return captured;',
+                    '    if(captured){zorn26_bench_capture(captured);return captured;}')
+                hr_body = '#include "ZornHandover26.h"\nZornHandover26 zornHandover26{};\n' + hr_body
+                hr_body = ('#include "ZornDrainObservation26.h"\n'
+                    'ZornDrainObservation26 zornDrainObservation26{};\n') + hr_body
+                # Observe the normal blocking path only. The existing copy
+                # lease fast path, locked capture and returned fence stay intact.
+                capture = '    auto &s = *owner->storage_;\n    s.lockIssuer();\n    uint32_t fence = 0;'
+                hr_body = checked_replace(hr_body, capture, """    auto &s = *owner->storage_;
+    const auto epoch = __atomic_load_n(&zorn_bench_epoch, __ATOMIC_ACQUIRE);
+    const auto candidate = (epoch & 1u) ? zornDrainObservation26.observe() : 0;
+    const auto beforeLock = (epoch & 1u) ? nativeNow(nullptr) : 0;
+    s.lockIssuer();
+    const auto locked = (epoch & 1u) ? nativeNow(nullptr) : 0;
+    uint32_t fence = 0;""")
+                capture_end = '    s.unlockIssuer();\n    return fence;'
+                hr_body = checked_replace(hr_body, capture_end, """    zorn26_bench_capture(fence);
+    s.unlockIssuer();
+    if (epoch & 1u)
+        zornDrainObservation26.record(candidate, epoch,
+            __atomic_load_n(&zorn_bench_epoch, __ATOMIC_ACQUIRE), fence, locked - beforeLock);
+    return fence;""")
+                if args.zorn_swipe_issuer_window:
+                    # No issued work, table or job is changed during the optional
+                    # gap. Keep appSerial, relinquish physical authorization and
+                    # use the original refresh to check it again before waitAll.
+                    hook = '    const auto locked = (epoch & 1u) ? nativeNow(nullptr) : 0;'
+                    hr_body = checked_replace(hr_body, hook, hook +
+                        '\n    zornHandover26.captured(epoch);')
+                    hook = '    bool nativePending=false;raw=quiesceKernelIo(waitBudgetUs,&nativePending);'
+                    hr_body = checked_replace(hr_body, hook, """
+    const auto windowEpoch = __atomic_load_n(&zorn_bench_epoch, __ATOMIC_ACQUIRE);
+    if ((windowEpoch & 1u) && waitBudgetUs > ZornHandover26::Window::LimitUs &&
+        s.appOperationPending && s.appOperationKind == ZornGen7AppOperation26::Submit &&
+        s.appOperationThread == current_thread() && s.appSerialHeld() && s.issuerHeld() &&
+        !IORecursiveLockHaveLock(&s.gate) && physicalContextHeld() && !guard(this) &&
+        target->clientState_->submit.outstanding() && s.native.lastSubmitted() > s.native.completedFence()) {
+        ZornHandover26::Window w{};
+        w.epoch = windowEpoch;
+        w.start = nativeNow(nullptr);
+        IOLockLock(s.waitGate);
+        w.sequence = s.irqCandidates;
+        IOLockUnlock(s.waitGate);
+        // Observe once under the original authorization. No job retirement.
+        const auto tail = s.native.lastSubmitted();
+        const auto probe = s.native.observeFence(tail, nullptr, 0, nullptr);
+        if (probe == NativeAdrenoRingFenceTimeout) {
+            s.physicalContextAuthorized = false;
+            zornHandover26.windowEpoch = windowEpoch;
+            s.unlockIssuer();
+            // No ring, mapping or client access while unlocked. A racing
+            // interrupt suppresses the sleep even if it preceded the arm.
+            IOLockLock(s.waitGate);
+            const auto us = w.left(nativeNow(nullptr),
+                __atomic_load_n(&zorn_bench_epoch, __ATOMIC_ACQUIRE), s.irqCandidates,
+                __atomic_load_n(&s.stopped, __ATOMIC_ACQUIRE) != 0);
+            if (us) {
+                uint64_t deadline = 0;
+                clock_interval_to_deadline(us, NSEC_PER_USEC, &deadline);
+                w.slept = assert_wait_deadline_with_leeway((event_t)&s.irqCandidates,
+                    THREAD_UNINT, TIMEOUT_URGENCY_SYS_CRITICAL, deadline, TIMEOUT_NO_LEEWAY) == THREAD_WAITING;
+            }
+            IOLockUnlock(s.waitGate);
+            if (w.slept) w.timer = thread_block(THREAD_CONTINUE_NULL) == THREAD_TIMED_OUT;
+            s.lockIssuer();
+            zornHandover26.closed(w, nativeNow(nullptr));
+            if (!physicalContextIdentity()) return finish(kIOReturnNotReady);
+            raw = refresh();
+            if (raw) return finish(raw);
+            if (!physicalContextHeld() || guard(this) || s.native.lastSubmitted() != tail ||
+                !w.charge(nativeNow(nullptr), waitBudgetUs)) return finish(kIOReturnNotReady);
+        } else if (probe != NativeAdrenoRingFenceComplete) {
+            return finish(kIOReturnNotReady);
+        }
+    }
+""" + hook)
+                # Only the physical restore passes a positive budget and a pending
+                # output. Time every return, preserving the two real waitAll calls,
+                # idle check, failure handling and original lock scope.
+                start = 'IOReturn ZornGen7HostRing26::quiesceKernelIo(uint32_t waitBudgetUs,bool *pendingFence)\n{'
+                end = '\n}\nIOReturn ZornGen7HostRing26::dispatchKernelIo('
+                assert hr_body.count(start) == hr_body.count(end) == 1
+                original_drain = hr_body.split(start, 1)[1].split(end, 1)[0]
+                timed_drain = original_drain
+                for phase, call in (
+                    ('app', 's.processSelected->clientState_->submit.waitAll(&clock,waitBudgetUs,pendingFence)'),
+                    ('runtime', 's.runtimeSubmit.waitAll(&clock,waitBudgetUs,pendingFence)'),
+                    ('idle', 'hhr_idle(&io,&s.ring)'),
+                ):
+                    timed_drain = checked_replace(timed_drain, call,
+                        f'profile.measure(timing, profile.{phase}, stamp, [&] {{ return {call}; }})')
+                # Local synchronous clock adapter. The original cookie and
+                # both callbacks are forwarded, with no extra fence read.
+                clock_site = '    NativeAdrenoRingClock clock{this,nativeNow,nativeIdle};'
+                timed_drain = checked_replace(timed_drain, clock_site, clock_site + """
+    ZornOwnerClock26 trace{&clock, &profile};
+    NativeAdrenoRingClock appClock{&trace, ZornOwnerClock26::now, ZornOwnerClock26::idle};""")
+                if args.zorn_swipe_owner_backoff:
+                    site = '    ZornOwnerClock26 trace{&clock, &profile};'
+                    timed_drain = checked_replace(timed_drain, site, site + """
+    trace.adaptiveIdle = [](void *context, ZornHandover26::Drain &d) -> int {
+        if (guard(context)) return 1;
+        auto &state = *static_cast<ZornGen7HostRing26 *>(context)->storage_;
+        if (IORecursiveLockHaveLock(&state.gate)) return nativeIdle(context);
+        // Same event and guard as nativeIdle. A wakeup never satisfies a
+        // fence. Only NativeAdrenoRing::wait may observe completion.
+        IOLockLock(state.waitGate);
+        const uint32_t us = d.step(nativeNow(nullptr));
+        if (!us || __atomic_load_n(&state.stopped, __ATOMIC_ACQUIRE)) {
+            IOLockUnlock(state.waitGate);
+            return guard(context);
+        }
+        uint64_t deadline = 0;
+        clock_interval_to_deadline(us, NSEC_PER_USEC, &deadline);
+        const auto armed = assert_wait_deadline_with_leeway((event_t)&state.irqCandidates,
+            THREAD_UNINT, TIMEOUT_URGENCY_SYS_CRITICAL, deadline, TIMEOUT_NO_LEEWAY);
+        IOLockUnlock(state.waitGate);
+        if (armed == THREAD_WAITING) {
+            const auto result = thread_block(THREAD_CONTINUE_NULL);
+            d.woke(us, result == THREAD_TIMED_OUT);
+        }
+        return guard(context);
+    };""")
+                timed_drain = checked_replace(timed_drain,
+                    'return s.processSelected->clientState_->submit.waitAll(&clock,waitBudgetUs,pendingFence)',
+                    """profile.selected = timing;
+            const bool publish = timing && s.issuerHeld() &&
+                __atomic_load_n(&presentationOwner, __ATOMIC_ACQUIRE) == this &&
+                __atomic_load_n(&s.runtimeReady, __ATOMIC_ACQUIRE) &&
+                !s.presentProgress.failed && !s.native.poisoned();
+            return zornDrainObservation26.during(epoch, publish ? s.native.lastSubmitted() : 0, publish, [&] {
+                return s.processSelected->clientState_->submit.waitAll(timing ? &appClock : &clock,waitBudgetUs,pendingFence);
+            })""")
+                hr_body = checked_replace(hr_body, start + original_drain + end,
+                    '#define ZORN_OWNER_CLOCK_IMPLEMENTATION\n#include "ZornOwnerClock26.h"\n'
+                    '#undef ZORN_OWNER_CLOCK_IMPLEMENTATION\n' + start + """
+    const auto epoch = waitBudgetUs && pendingFence ?
+        __atomic_load_n(&zorn_bench_epoch, __ATOMIC_ACQUIRE) : 0u;
+    const bool timing = (epoch & 1u) &&
+        __atomic_load_n(&storage_->physicalContextThread, __ATOMIC_ACQUIRE) == current_thread();
+    auto stamp = [] { return nativeNow(nullptr); };
+    const uint64_t began = timing ? stamp() : 0;
+    ZornHandover26::Drain profile{};
+    const auto runDrain = [&]() -> IOReturn {""" + timed_drain + """
+    };
+    const auto result = runDrain();
+    if (timing && epoch == __atomic_load_n(&zorn_bench_epoch, __ATOMIC_ACQUIRE)) {
+        const auto elapsed = stamp() - began;
+        using Op = ZornHandover26::Operation;
+        const auto &state = *storage_;
+        const bool application = state.appOperationPending && state.appOperationThread == current_thread();
+        const auto op = !application ? Op::Other :
+            state.appOperationKind == ZornGen7AppOperation26::Submit ? Op::Submit :
+            state.appOperationKind == ZornGen7AppOperation26::Map ? Op::Map : Op::Other;
+        zornHandover26.drained(op, profile, elapsed);
+    }
+    return result;""" + end)
+                if args.zorn_swipe_handover_wait:
+                    hook = '    if(app && waitExpired)s.appFenceWaitExpired=true;'
+                    hr_body = checked_replace(hr_body, hook, hook + """
+    if (app && !raw && (method == NativeAdrenoMethodSubmit || method == NativeAdrenoMethodSubmitBatch))
+        zornHandover26.submitted(reinterpret_cast<uintptr_t>(&connection), s.native.lastSubmitted());
+""")
+                hook = '    auto readHwFence=[&]()->uint32_t{'
+                hr_body = checked_replace(hr_body, hook,
+                    '    const auto epoch = __atomic_load_n(&zorn_bench_epoch, __ATOMIC_ACQUIRE);\n'
+                    '    ZornAppWait26 appWait{bool(epoch & 1u) && ZornAppWait26::group(uint32_t(fence))};\n'
+                    '    uint64_t firstBlockNs = 0;\n' + hook)
+                if args.zorn_swipe_adaptive_wait:
+                    hr_body = checked_replace(hr_body,
+                        'bool(epoch & 1u) && ZornAppWait26::group(uint32_t(fence))', 'bool(epoch & 1u)')
+                hook = '        pendingFence553.afterRead(token, uint32_t(fence), value);'
+                hr_body = checked_replace(hr_body, hook, hook + '\n        appWait.read(value >= fence);')
+                hook = '    auto sleepIrqNs=[&](uint64_t stepNs){'
+                hr_body = checked_replace(hr_body, hook, hook +
+                    '\n        if (!firstBlockNs) firstBlockNs = nowNs();'
+                    '\n        stepNs = appWait.step(stepNs);')
+                hr_body = checked_replace(hr_body,
+                    '            if(_wr==THREAD_WAITING)thread_block(THREAD_CONTINUE_NULL);',
+                    '            if (_wr == THREAD_WAITING) {\n'
+                    '                const auto result = thread_block(THREAD_CONTINUE_NULL);\n'
+                    '                appWait.woke(uint32_t(stepNs), result == THREAD_TIMED_OUT);\n'
+                    '            }')
+                hr_body = checked_replace(hr_body,
+                    '    return zorn26_await_fence_unlocked299(fence,timeoutNs,preflight,readHwFence,isStopped,nowNs,sleepIrqNs);',
+                    '    const auto result = zorn26_await_fence_unlocked299(fence,timeoutNs,preflight,readHwFence,\n'
+                    '        isStopped,nowNs,sleepIrqNs,ZornAppWait26::LongNs);\n'
+                    '    if ((epoch & 1u) && appWait.blocks &&\n'
+                    '        epoch == __atomic_load_n(&zorn_bench_epoch, __ATOMIC_ACQUIRE))\n'
+                    '        appWait.publish(zorn_app_wait, nowNs() - firstBlockNs);\n'
+                    '    return result;')
+                for hook, value in (
+                        ('                    if(_hw>=_wfComp && _hw<=_wfLast){', '_hw'),
+                        ('            if (hwCompleted >= producer) {', 'hwCompleted'),
+                        ('        const uint32_t value = __atomic_load_n(&words[1],__ATOMIC_ACQUIRE);', 'value')):
+                    hr_body = checked_replace(hr_body, hook, hook + '\n' +
+                        ' ' * (len(hook) - len(hook.lstrip()) + (4 if hook.endswith('{') else 0)) +
+                        'zorn26_bench_observed(' + value + ');')
+            if args.zorn_scan_lease:
+                hook = '                presentationIssuerHeld = false;'
+                hr_body = checked_replace(hr_body, hook, hook + """
+                if (hwCompleted == producer &&
+                    (__atomic_load_n(&zorn_bench_epoch, __ATOMIC_ACQUIRE) & 1u) &&
+                    s.tryLockPresentationIssuer()) {
+                    __asm__ volatile("dc civac, %0\\n\\tdsb sy" : : "r"(fenceLine) : "memory");
+                    const auto done = __atomic_load_n(&static_cast<const uint32_t *>(fenceLine)[1], __ATOMIC_ACQUIRE);
+                    if (done == producer && s.native.lastSubmitted() == producer &&
+                        !s.cpuBlocksPresentation() && !s.presentProgress.failed && !s.native.poisoned() &&
+                        !s.irq.halted() && !s.gmu.halted() && !s.domain.faulted() &&
+                        !__atomic_load_n(&s.stopped, __ATOMIC_ACQUIRE)) {
+                        presentationIssuerHeld = true;
+                        __atomic_store_n(&presentationCopyFence394, producer, __ATOMIC_RELEASE);
+                    } else s.unlockIssuer();
+                }""")
+                # A completed-fence fast path keeps the presentation registry
+                # lock and publishes a cached tail/completed pair, but it
+                # deliberately does not borrow the application's issuer.
+                # The cached pair is valid for this presenter thread and must
+                # remain readable by the ordinary-copy admission check.
+                hook = '    if (!tail || !completed || presentationThread != current_thread() ||'
+                hr_body = checked_replace(
+                    hr_body, hook,
+                    '    const bool cached = __atomic_load_n(&presentationCopyFence394, __ATOMIC_ACQUIRE) != 0;\n'
+                    '    if (!presentationIssuerHeld && !cached) return 0;\n' + hook)
+                if args.zorn_scan_lease:
+                    hr_body = checked_replace(
+                        hr_body,
+                        '    const bool retainContext303 = closeStillPending || zorn26_retain_application_context303(\n'
+                        '        raw,waitExpired,s.appOperationKind,applicationOperationHeld(),bootstrapHealthy());',
+                        '    const bool scanRetryWait = raw == static_cast<IOReturn>(ZornScanLease26::kRetryWait) && !s.hfi &&\n'
+                        '        s.appOperationKind == ZornGen7AppOperation26::Submit &&\n'
+                        '        applicationOperationHeld() && bootstrapHealthy();\n'
+                        '    const bool retainContext303 = closeStillPending || scanRetryWait || zorn26_retain_application_context303(\n'
+                        '        raw,waitExpired,s.appOperationKind,applicationOperationHeld(),bootstrapHealthy());',
+                    )
+                hr_body = checked_replace(
+                    hr_body,
+                    '    if(presentationIssuerHeld){\n'
+                    '        __atomic_store_n(&presentationCopyFence394, 0u, __ATOMIC_RELEASE);\n'
+                    '        presentationIssuerHeld=false;\n'
+                    '        __atomic_load_n(&presentationOwner, __ATOMIC_ACQUIRE)->storage_->unlockIssuer();\n'
+                    '    }\n'
+                    '    IOLockUnlock(__atomic_load_n(&presentationRegistry,__ATOMIC_ACQUIRE));',
+                    '    if(presentationIssuerHeld){\n'
+                    '        presentationIssuerHeld=false;\n'
+                    '        __atomic_load_n(&presentationOwner, __ATOMIC_ACQUIRE)->storage_->unlockIssuer();\n'
+                    '    }\n'
+                    '    __atomic_store_n(&presentationCopyFence394, 0u, __ATOMIC_RELEASE);\n'
+                    '    IOLockUnlock(__atomic_load_n(&presentationRegistry,__ATOMIC_ACQUIRE));')
+            # r381: In-ring CP_SMMU_TABLE_UPDATE (0x53) switching across exposed user processes.
+            hr_body = checked_replace(
+                hr_body,
+                '#include "ZornGen7SmmuDomain26.h"',
+                '#include "ZornGen7SmmuDomain26.h"\n'
+                'extern "C" void zorn26_ring_table_installed(const void *ring, uint64_t ttbr0);\n'
+                'extern "C" void zorn26_ring_use_table(const void *ring, uint64_t ttbr0);\n'
+                'extern "C" bool zorn26_ring_table_pending(const void *ring);\n'
+                'extern "C" IOReturn zorn26_domain_switch_process_in_ring(void *domainPtr, void *ringPtr, void *nextProcPtr, uint64_t *outTtbr0);',
+            )
+            hr_body = checked_replace(
+                hr_body,
+                '    ZornGen7ProcessTables26 *processSelected=nullptr,*processClients=nullptr,*kernelProcess=nullptr;',
+                '    ZornGen7ProcessTables26 *processSelected=nullptr,*processClients=nullptr,*kernelProcess=nullptr;\n'
+                '    ZornGen7ProcessTables26 *quiesceTarget=nullptr;\n'
+                '    thread_t quiesceThread=THREAD_NULL;',
+            )
+            hr_body = checked_replace(
+                hr_body,
+                'static void *operator new(size_t,void *p)noexcept{return p;}\n};',
+                'static void *operator new(size_t,void *p)noexcept{return p;}\n};\n'
+                'static ZornGen7HostRing26 *gHostRingOwner = nullptr;\n'
+                'static bool (*gRingIsDrainingFn)(const ZornGen7HostRing26 *, const void *) = nullptr;\n'
+                'static bool (*gRingInflightFn)(const ZornGen7HostRing26 *) = nullptr;\n'
+                'extern "C" bool zorn26_ring_is_draining_process(const void *ring, const void *proc) {\n'
+                '    auto *o = __atomic_load_n(&gHostRingOwner, __ATOMIC_ACQUIRE);\n'
+                '    auto *fn = __atomic_load_n(&gRingIsDrainingFn, __ATOMIC_ACQUIRE);\n'
+                '    return ring && o && ring == o && fn && proc && fn(o, proc);\n'
+                '}\n'
+                'extern "C" bool zorn26_ring_has_inflight_work() {\n'
+                '    auto *o = __atomic_load_n(&gHostRingOwner, __ATOMIC_ACQUIRE);\n'
+                '    auto *fn = __atomic_load_n(&gRingInflightFn, __ATOMIC_ACQUIRE);\n'
+                '    return o && fn && fn(o);\n'
+                '}',
+            )
+            hr_body = checked_replace(
+                hr_body,
+                '    s.nativeRaw=s.native.adoptLive(&nativeIo,&cache,s.ringCpu,HHR_BYTES,HHR_RING,fence,64,HHR_SCRATCH+0x100,r.wptr);\n'
+                '    if(s.nativeRaw || guard(this))return s.nativeRaw?s.nativeRaw:kIOReturnNotReady;s.nativeAdopted=true;',
+                '    s.nativeRaw=s.native.adoptLive(&nativeIo,&cache,s.ringCpu,HHR_BYTES,HHR_RING,fence,64,HHR_SCRATCH+0x100,r.wptr);\n'
+                '    if(s.nativeRaw || guard(this))return s.nativeRaw?s.nativeRaw:kIOReturnNotReady;\n'
+                '    s.nativeAdopted=true;\n'
+                '    __atomic_store_n(&gRingIsDrainingFn, +[](const ZornGen7HostRing26 *o, const void *proc) -> bool {\n'
+                '        const auto &st = *o->storage_;\n'
+                '        return st.quiesceThread == current_thread() && st.quiesceTarget == proc;\n'
+                '    }, __ATOMIC_RELEASE);\n'
+                '    __atomic_store_n(&gRingInflightFn, +[](const ZornGen7HostRing26 *o) -> bool {\n'
+                '        const auto &st = *o->storage_;\n'
+                '        return st.native.outstanding() > 0 || zorn26_ring_table_pending(&st.native);\n'
+                '    }, __ATOMIC_RELEASE);\n'
+                '    __atomic_store_n(&gHostRingOwner, this, __ATOMIC_RELEASE);',
+            )
+            hr_body = checked_replace(
+                hr_body,
+                '(s.issuerHeld() && (s.kernelIoActive || o->applicationOperationHeld()) && !s.nativeProcessTableLease &&',
+                '(s.issuerHeld() && (s.kernelIoActive || o->applicationOperationHeld() || o->physicalContextHeld()) && !s.nativeProcessTableLease &&',
+            )
+            hr_body = checked_replace(
+                hr_body,
+                '    if(s.physicalContextTarget && s.physicalContextTarget!=&p)return false;',
+                '    if (s.quiesceThread == current_thread() && s.quiesceTarget == &p &&\n'
+                '        (applicationOperationHeld() || physicalContextHeld() ||\n'
+                '         (current_task() == kernel_task && s.kernelIoActive && kernelClientExecutionHealthy()))) {\n'
+                '        bool member = false;\n'
+                '        for (auto *q = s.processClients; q; q = q->ringNext_) if (q == &p) member = true;\n'
+                '        return member;\n'
+                '    }\n'
+                '    if(s.physicalContextTarget && s.physicalContextTarget!=&p)return false;',
+            )
+            hr_body = checked_replace(
+                hr_body,
+                '    for(auto *p=s.processClients;p;p=p->ringNext_)\n'
+                '        if(p!=s.processSelected && p->clientState_ && (p->clientState_->submit.outstanding() || p->clientState_->submit.poisoned())){observe(33,kIOReturnNotReady);return kIOReturnNotReady;}\n'
+                '    observe(33,0);\n'
+                '    if(s.processSelected && s.processSelected->submitAttached_){',
+                '    for(auto *p=s.processClients;p;p=p->ringNext_)\n'
+                '        if(p->clientState_ && p->clientState_->submit.poisoned()){observe(33,kIOReturnNotReady);return kIOReturnNotReady;}\n'
+                '    observe(33,0);\n'
+                '    if(s.processSelected && s.processSelected->submitAttached_){',
+            )
+            hr_body = checked_replace(
+                hr_body,
+                '    auto raw=profile.measure(timing, profile.runtime, stamp, [&] { return s.runtimeSubmit.waitAll(&clock,waitBudgetUs,pendingFence); });observe(35,raw);if(raw)return raw;',
+                '    for (auto *q = s.processClients; q; q = q->ringNext_) {\n'
+                '        if (q == s.processSelected || !q->submitAttached_ || !q->clientState_) continue;\n'
+                '        if (!q->clientState_->submit.outstanding()) continue;\n'
+                '        s.quiesceTarget = q;\n'
+                '        s.quiesceThread = current_thread();\n'
+                '        const auto qraw = q->clientState_->submit.waitAll(&clock, waitBudgetUs, pendingFence);\n'
+                '        s.quiesceTarget = nullptr;\n'
+                '        s.quiesceThread = THREAD_NULL;\n'
+                '        if (qraw) { observe(34, qraw); return qraw; }\n'
+                '    }\n'
+                '    auto raw=profile.measure(timing, profile.runtime, stamp, [&] { return s.runtimeSubmit.waitAll(&clock,waitBudgetUs,pendingFence); });observe(35,raw);if(raw)return raw;',
+            )
+            hr_body = checked_replace(
+                hr_body,
+                '    if(s.native.outstanding() || s.runtimeSubmit.outstanding() ||\n'
+                '       (s.processSelected && s.processSelected->clientState_ && (s.processSelected->clientState_->submit.outstanding() || s.processSelected->clientState_->submit.poisoned()))){',
+                '    bool _anyProcessBusy = false;\n'
+                '    for (auto *q = s.processClients; q; q = q->ringNext_) {\n'
+                '        if (q->clientState_ && (q->clientState_->submit.outstanding() || q->clientState_->submit.poisoned())) { _anyProcessBusy = true; break; }\n'
+                '    }\n'
+                '    if(s.native.outstanding() || s.runtimeSubmit.outstanding() || _anyProcessBusy){',
+            )
+            hr_body = checked_replace(
+                hr_body,
+                '        if(operation==ZornGen7ProcessTableOperation26::Select){s.processSelected=p;s.native.requestContextReset();}\n'
+                '        else if(operation==ZornGen7ProcessTableOperation26::RestoreKernel){s.processSelected=nullptr;s.native.requestContextReset();}',
+                '        if(operation==ZornGen7ProcessTableOperation26::Select){s.processSelected=p;s.native.requestContextReset();zorn26_ring_table_installed(&s.native, p->image_.ttbr0);}\n'
+                '        else if(operation==ZornGen7ProcessTableOperation26::RestoreKernel){s.processSelected=nullptr;s.native.requestContextReset();zorn26_ring_table_installed(&s.native, 0);}',
+            )
+            hr_body = checked_replace(
+                hr_body,
+                '    _rcStage=4;if(!physicalContextHeld() || s.native.outstanding() || s.runtimeSubmit.outstanding() ||\n'
+                '       target->clientState_->submit.outstanding() || target->vm_.hasPendingSubmissionResources())return finish(kIOReturnNotReady);',
+                '    _rcStage=4;\n'
+                '    bool _rcBusy = false;\n'
+                '    for (auto *q = s.processClients; q; q = q->ringNext_) {\n'
+                '        if ((q->clientState_ && q->clientState_->submit.outstanding()) || q->vm_.hasPendingSubmissionResources()) { _rcBusy = true; break; }\n'
+                '    }\n'
+                '    if(!physicalContextHeld() || s.native.outstanding() || s.runtimeSubmit.outstanding() || _rcBusy)return finish(kIOReturnNotReady);',
+            )
+            hr_body = checked_replace(
+                hr_body,
+                '    if(!raw){s.processSelected=nullptr;s.native.requestContextReset();}',
+                '    if(!raw){s.processSelected=nullptr;s.native.requestContextReset();zorn26_ring_table_installed(&s.native, 0);}',
+            )
+            hr_body = checked_replace(
+                hr_body,
+                '    if(s.processSelected && s.processSelected!=p){',
+                '    if (s.appOperationKind == ZornGen7AppOperation26::Submit && !s.hfi &&\n'
+                '        s.processSelected && s.processSelected != p &&\n'
+                '        p->everExposed_ && p->state_.detached && !p->state_.poisoned &&\n'
+                '        p->vmAttached_ && !p->vmDetached_ && !p->vm_.poisoned() &&\n'
+                '        p->submitAttached_ && p->clientState_ && !p->clientState_->submit.poisoned() &&\n'
+                '        p->bankGrantReturned_ && !p->bankGrantRaw_ &&\n'
+                '        !s.native.poisoned() && !s.runtimeSubmit.poisoned() &&\n'
+                '        bootstrapHealthy()) {\n'
+                '        uint64_t nextTtbr0 = 0;\n'
+                '        const auto swRaw = zorn26_domain_switch_process_in_ring(&s.domain, this, p, &nextTtbr0);\n'
+                '        if (swRaw == kIOReturnSuccess && nextTtbr0 != 0) {\n'
+                '            s.processSelected = p;\n'
+                '            s.appOperationProcess = p;\n'
+                '            zorn26_ring_use_table(&s.native, nextTtbr0);\n'
+                '            if (auto *stamp = zornBenchScan26.paths.find(thread_tid(current_thread())))\n'
+                '                stamp->restored = nativeNow(nullptr);\n'
+                '            return done(kIOReturnSuccess);\n'
+                '        }\n'
+                '    }\n'
+                '    if (s.processSelected && (s.processSelected != p ||\n'
+                '        (s.appOperationKind != ZornGen7AppOperation26::Submit && zorn26_ring_table_pending(&s.native)))) {',
+            )
             new_source.write_text(hr_body)
             cmd.extend(['-iquote', str(hr_src.parent), '-iquote', str(original.parent)])
         if obj.name == '1159-NativeAdrenoRing.cpo' and args.zorn_perf_dvfs:
@@ -3511,6 +5382,127 @@ extern "C" IOReturn zorn_adreno_init_pool(size_t bytes)
                 '            else record[4+i] = ring_[(next_+i)&mask];\n'
                 '        }',
                 '        (void)words;',
+            )
+            if args.zorn_swipe_bench:
+                hook = '        if(value>seqno_ || value<completed_) {poison();return NativeAdrenoRingFencePoisoned;}'
+                if ring_body.count(hook) != 2:
+                    raise ValueError('NativeRing observation sites changed')
+                ring_body = 'extern "C" void zorn26_bench_observed(unsigned);\n' + ring_body.replace(
+                    hook, hook + '\n        zorn26_bench_observed(value);')
+            # r381: In-ring CP_SMMU_TABLE_UPDATE (0x53) + CP_THREAD_CONTROL(SYNC|BR).
+            ring_body = checked_replace(
+                ring_body,
+                '    RingResetWords = 26,',
+                '    RingResetWords = 26,\n'
+                '    RingSmmuTableUpdate = 0x53,\n'
+                '    RingTableWords = 7,',
+            )
+            ring_body = checked_replace(
+                ring_body,
+                'IOReturn NativeAdrenoRing::poison()',
+                'static const void *gRingTableOwner = nullptr;\n'
+                'static uint64_t gRingCommittedTtbr0 = 0;\n'
+                'static uint64_t gRingTargetTtbr0 = 0;\n'
+                'static uint64_t gRingInRingSwitches = 0;\n'
+                'extern "C" void zorn26_ring_table_installed(const void *ring, uint64_t ttbr0) {\n'
+                '    __atomic_store_n(&gRingTableOwner, ring, __ATOMIC_RELEASE);\n'
+                '    __atomic_store_n(&gRingCommittedTtbr0, ttbr0, __ATOMIC_RELEASE);\n'
+                '    __atomic_store_n(&gRingTargetTtbr0, ttbr0, __ATOMIC_RELEASE);\n'
+                '}\n'
+                'extern "C" void zorn26_ring_use_table(const void *ring, uint64_t ttbr0) {\n'
+                '    __atomic_store_n(&gRingTableOwner, ring, __ATOMIC_RELEASE);\n'
+                '    __atomic_store_n(&gRingTargetTtbr0, ttbr0, __ATOMIC_RELEASE);\n'
+                '}\n'
+                'extern "C" bool zorn26_ring_table_pending(const void *ring) {\n'
+                '    if (!ring || __atomic_load_n(&gRingTableOwner, __ATOMIC_ACQUIRE) != ring) return false;\n'
+                '    const uint64_t target = __atomic_load_n(&gRingTargetTtbr0, __ATOMIC_ACQUIRE);\n'
+                '    const uint64_t committed = __atomic_load_n(&gRingCommittedTtbr0, __ATOMIC_ACQUIRE);\n'
+                '    return target != 0 && target != committed;\n'
+                '}\n'
+                'extern "C" uint64_t zorn26_ring_in_ring_switches() {\n'
+                '    return __atomic_load_n(&gRingInRingSwitches, __ATOMIC_ACQUIRE);\n'
+                '}\n'
+                'IOReturn NativeAdrenoRing::poison()',
+            )
+            ring_body = checked_replace(
+                ring_body,
+                'IOReturn NativeAdrenoRing::emitPrologue(uint32_t at,bool reset,uint32_t *end)\n{\n'
+                '    const uint32_t mask=(uint32_t)(ring_bytes_/4-1);\n'
+                '    uint32_t words[RingPrologueWords+RingResetWords]={0};\n'
+                '    const uint32_t br=RingSyncThreads|RingThreadBr,syncBoth=RingSyncThreads|RingThreadBoth,both=RingThreadBoth,marker=0x101;\n'
+                '    const uint32_t count=RingPrologueWords+(reset?RingResetWords:0);\n'
+                '    size_t n=packet(words,0,RingThreadControl,&br,1);\n'
+                '    if(reset) {\n'
+                '        const uint64_t at4=fence_iova_+4;\n'
+                '        const uint32_t wait[4]={0,(uint32_t)at4,(uint32_t)(at4>>32),seqno_},all=RingResetAll,lrz=RingLrzFlushInvalidate,\n'
+                '            invalidate=RingCacheInvalidate;\n'
+                '        if(n)n=packet(words,n,RingWaitTimestamp,wait,4);\n'
+                '        if(n)n=packet(words,n,RingThreadControl,&syncBoth,1);\n'
+                '        if(n)n=packet(words,n,RingResetContextState,&all,1);\n'
+                '        if(n)n=packet(words,n,RingThreadControl,&syncBoth,1);\n'
+                '        if(n)n=packet(words,n,RingFenceOpcode,&lrz,1);\n'
+                '        if(n)n=packet(words,n,RingThreadControl,&br,1);\n'
+                '        if(n && AdrenoPM4Type4(RingPerfctrSramInit,1,&words[n])==AdrenoPM4Success) {words[n+1]=1;n+=2;} else n=0;\n'
+                '        if(n)n=packet(words,n,RingFenceOpcode,&invalidate,1);',
+                'IOReturn NativeAdrenoRing::emitPrologue(uint32_t at,bool reset,uint32_t *end)\n{\n'
+                '    const uint32_t mask=(uint32_t)(ring_bytes_/4-1);\n'
+                '    const bool needTable=reset && zorn26_ring_table_pending(this);\n'
+                '    const uint64_t table=needTable?__atomic_load_n(&gRingTargetTtbr0,__ATOMIC_ACQUIRE):0;\n'
+                '    uint32_t words[RingPrologueWords+RingResetWords+RingTableWords]={0};\n'
+                '    const uint32_t br=RingSyncThreads|RingThreadBr,syncBoth=RingSyncThreads|RingThreadBoth,both=RingThreadBoth,marker=0x101;\n'
+                '    const uint32_t count=RingPrologueWords+(reset?RingResetWords:0)+(needTable?RingTableWords:0);\n'
+                '    size_t n=packet(words,0,RingThreadControl,&br,1);\n'
+                '    if(reset) {\n'
+                '        const uint64_t at4=fence_iova_+4;\n'
+                '        const uint32_t wait[4]={0,(uint32_t)at4,(uint32_t)(at4>>32),seqno_},all=RingResetAll,lrz=RingLrzFlushInvalidate,\n'
+                '            invalidate=RingCacheInvalidate;\n'
+                '        if(n)n=packet(words,n,RingWaitTimestamp,wait,4);\n'
+                '        if(n)n=packet(words,n,RingThreadControl,&syncBoth,1);\n'
+                '        if(n)n=packet(words,n,RingResetContextState,&all,1);\n'
+                '        if(n)n=packet(words,n,RingThreadControl,&syncBoth,1);\n'
+                '        if(n)n=packet(words,n,RingFenceOpcode,&lrz,1);\n'
+                '        if(n)n=packet(words,n,RingThreadControl,&br,1);\n'
+                '        if(n && AdrenoPM4Type4(RingPerfctrSramInit,1,&words[n])==AdrenoPM4Success) {words[n+1]=1;n+=2;} else n=0;\n'
+                '        if(needTable) {\n'
+                '            const uint32_t update[4]={(uint32_t)table,(uint32_t)(table>>32),0,0};\n'
+                '            if(n)n=packet(words,n,RingSmmuTableUpdate,update,4);\n'
+                '            if(n)n=packet(words,n,RingThreadControl,&br,1);\n'
+                '        }\n'
+                '        if(n)n=packet(words,n,RingFenceOpcode,&invalidate,1);',
+            )
+            ring_body = checked_replace(
+                ring_body,
+                '    next_=rptr;seqno_=0;completed_=0;submissions_=0;\n    attached_=true;return kIOReturnSuccess;',
+                '    next_=rptr;seqno_=0;completed_=0;submissions_=0;\n    attached_=true;zorn26_ring_table_installed(this,0);return kIOReturnSuccess;',
+            )
+            ring_body = checked_replace(
+                ring_body,
+                '    next_=rptr_shadow_=pointer;seqno_=completed_=submissions_=0;attached_=true;return kIOReturnSuccess;',
+                '    next_=rptr_shadow_=pointer;seqno_=completed_=submissions_=0;attached_=true;zorn26_ring_table_installed(this,0);return kIOReturnSuccess;',
+            )
+            ring_body = checked_replace(
+                ring_body,
+                '    attached_=false;ring_=nullptr;fence_=nullptr;ring_bytes_=fence_bytes_=0;',
+                '    if(__atomic_load_n(&gRingTableOwner,__ATOMIC_ACQUIRE)==this)zorn26_ring_table_installed(nullptr,0);\n'
+                '    attached_=false;ring_=nullptr;fence_=nullptr;ring_bytes_=fence_bytes_=0;',
+            )
+            ring_body = checked_replace(
+                ring_body,
+                '    const bool reset=framed && reset_pending_;\n'
+                '    const uint32_t extra=framed?RingPrologueWords+(reset?RingResetWords:0)+RingFramedFenceWords:RingFenceWords;',
+                '    const bool needTable=framed && zorn26_ring_table_pending(this);\n'
+                '    const bool reset=framed && (reset_pending_ || needTable);\n'
+                '    const uint32_t extra=framed?RingPrologueWords+(reset?RingResetWords:0)+(needTable?RingTableWords:0)+RingFramedFenceWords:RingFenceWords;',
+            )
+            ring_body = checked_replace(
+                ring_body,
+                '    if(reset)reset_pending_=false;\n    return kIOReturnSuccess;',
+                '    if(reset)reset_pending_=false;\n'
+                '    if(needTable){\n'
+                '        __atomic_store_n(&gRingCommittedTtbr0,__atomic_load_n(&gRingTargetTtbr0,__ATOMIC_ACQUIRE),__ATOMIC_RELEASE);\n'
+                '        __atomic_fetch_add(&gRingInRingSwitches,1ull,__ATOMIC_RELAXED);\n'
+                '    }\n'
+                '    return kIOReturnSuccess;',
             )
             new_source.write_text(ring_body)
             cmd.extend(['-iquote', str(ring_src.parent), '-iquote', str(original.parent)])
@@ -3562,13 +5554,333 @@ extern "C" IOReturn zorn_adreno_init_pool(size_t bytes)
                 '        }\n'
                 '    }',
             )
+            smmu_body = checked_replace(
+                smmu_body,
+                '    for(unsigned i=0;i<2;++i){s.selectNativeHostPostCpBank(i);auto &e=s.endpoints[i];\n'
+                '        if(!e.fault_owner || !e.stream_owner){observe(46,kIOReturnNotReady,i);return finish(kIOReturnNotReady);}\n'
+                '        observe(46,0,i);\n'
+                '        const auto fault=e.fault_owner->verifyNoFault();observe(47,fault,i);if(fault)return finish(kIOReturnNotReady);\n'
+                '        const auto conflict=e.stream_owner->verifyActiveConflicts();observe(48,conflict,i);if(conflict)return finish(kIOReturnNotReady);\n'
+                '        if(s.failed()){observe(49,kIOReturnNotReady,i);return finish(kIOReturnNotReady);}\n'
+                '        observe(49,0,i);\n'
+                '    }',
+                '    const bool fastRoute = operation == ZornGen7ProcessTableOperation26::RestoreKernel ||\n'
+                '        (operation == ZornGen7ProcessTableOperation26::Select && p && p->everExposed_);\n'
+                '    const unsigned endpointLimit = fastRoute ? 1u : 2u;\n'
+                '    for(unsigned i=0;i<endpointLimit;++i){s.selectNativeHostPostCpBank(i);auto &e=s.endpoints[i];\n'
+                '        if(!e.fault_owner || !e.stream_owner){observe(46,kIOReturnNotReady,i);return finish(kIOReturnNotReady);}\n'
+                '        observe(46,0,i);\n'
+                '        const auto fault=e.fault_owner->verifyNoFault();observe(47,fault,i);if(fault)return finish(kIOReturnNotReady);\n'
+                '        const auto conflict = fastRoute ? e.stream_owner->verifyActive() : e.stream_owner->verifyActiveConflicts();\n'
+                '        observe(48,conflict,i);if(conflict)return finish(kIOReturnNotReady);\n'
+                '        if(s.failed()){observe(49,kIOReturnNotReady,i);return finish(kIOReturnNotReady);}\n'
+                '        observe(49,0,i);\n'
+                '    }',
+            )
+            # r381: Domain bridge for in-ring switching + quiesce-time draining process allowance.
+            smmu_body = checked_replace(
+                smmu_body,
+                '#include "ZornGen7HostGpuTables26.h"',
+                '#include "ZornGen7HostGpuTables26.h"\n'
+                'extern "C" bool zorn26_ring_is_draining_process(const void *ring, const void *proc);\n'
+                'extern "C" IOReturn zorn26_host_tables_switch_in_ring(void *ownerPtr, void *nextPtr, uint64_t *outTtbr0);',
+            )
+            smmu_body = checked_replace(
+                smmu_body,
+                'OSDefineMetaClassAndStructors(ZornGen7SmmuDomain26,OSObject)',
+                'OSDefineMetaClassAndStructors(ZornGen7SmmuDomain26,OSObject)\n'
+                'static ZornGen7SmmuDomain26 *gSmmuDomainOwner = nullptr;\n'
+                'static IOReturn (*gSmmuSwitchFn)(ZornGen7SmmuDomain26 *, void *, void *, uint64_t *) = nullptr;',
+            )
+            smmu_body = checked_replace(
+                smmu_body,
+                '    boot.retain();s.runtime_boot=&boot;',
+                '    boot.retain();s.runtime_boot=&boot;\n'
+                '    __atomic_store_n(&gSmmuSwitchFn, +[](ZornGen7SmmuDomain26 *dom, void *ringPtr, void *nextProcPtr, uint64_t *outTtbr0) -> IOReturn {\n'
+                '        if (!dom || !dom->storage_ || !normal()) return kIOReturnNotReady;\n'
+                '        auto &st = *dom->storage_;\n'
+                '        IORecursiveLockLock(&st.gate);\n'
+                '        IOReturn raw = kIOReturnNotReady;\n'
+                '        if (st.native_controller_mode && !st.failed() && st.runtime_ready &&\n'
+                '            st.runtime_grant_returned && !st.runtime_grant_raw && st.native_host_runtime_ready &&\n'
+                '            st.nativeControllerClaimHeld() && st.runtime_boot == ringPtr &&\n'
+                '            !st.host_post_cp_access && !st.host_runtime_mutation && !st.host_process_transition &&\n'
+                '            !st.runtime_mapping_halted && !st.process_submission_depth && st.host_gpu_tables &&\n'
+                '            st.global_fault_owner && !st.global_fault_owner->verifyNoFault()) {\n'
+                '            raw = zorn26_host_tables_switch_in_ring(st.host_gpu_tables, nextProcPtr, outTtbr0);\n'
+                '        }\n'
+                '        IORecursiveLockUnlock(&st.gate);\n'
+                '        return raw;\n'
+                '    }, __ATOMIC_RELEASE);\n'
+                '    __atomic_store_n(&gSmmuDomainOwner, this, __ATOMIC_RELEASE);',
+            )
+            smmu_body = checked_replace(
+                smmu_body,
+                'bool ZornGen7SmmuDomain26::nativeProcessSubmissionHeldForRing(const ZornGen7HostRing26 &ring) const',
+                'extern "C" IOReturn zorn26_domain_switch_process_in_ring(void *domainPtr, void *ringPtr, void *nextProcPtr, uint64_t *outTtbr0)\n'
+                '{\n'
+                '    if (!domainPtr || !ringPtr || !nextProcPtr || !outTtbr0) return kIOReturnBadArgument;\n'
+                '    *outTtbr0 = 0;\n'
+                '    auto *dom = __atomic_load_n(&gSmmuDomainOwner, __ATOMIC_ACQUIRE);\n'
+                '    auto *fn = __atomic_load_n(&gSmmuSwitchFn, __ATOMIC_ACQUIRE);\n'
+                '    if (!dom || domainPtr != dom || !fn) return kIOReturnNotReady;\n'
+                '    return fn(dom, ringPtr, nextProcPtr, outTtbr0);\n'
+                '}\n'
+                'bool ZornGen7SmmuDomain26::nativeProcessSubmissionHeldForRing(const ZornGen7HostRing26 &ring) const',
+            )
+            smmu_body = checked_replace(
+                smmu_body,
+                '        !s.host_post_cp_access && p->vmAttached_ && !p->vmDetached_ && !p->state_.detached &&',
+                '        !s.host_post_cp_access && p->vmAttached_ && !p->vmDetached_ &&\n'
+                '        (!p->state_.detached || zorn26_ring_is_draining_process(s.runtime_boot, p)) &&',
+            )
+            smmu_body = checked_replace(
+                smmu_body,
+                '    struct _ZornProcObsSlot { ZornGen7ProcessTables26 *proc; uint32_t tick; };\n'
+                '    static _ZornProcObsSlot _zornProcObs[8]{};\n'
+                '    static uint32_t _zornProcObsNext = 0;\n'
+                '    _ZornProcObsSlot *_obsSlot = nullptr;\n'
+                '    for(unsigned _oi=0;_oi<8u;++_oi){ if(_zornProcObs[_oi].proc==p){ _obsSlot=&_zornProcObs[_oi]; break; } }\n'
+                '    if(!_obsSlot || ((_obsSlot->tick++ & 63u) == 0u)){\n'
+                '        const auto observed=observeProcessRuntime(p,false);\n'
+                '        if(observed){IORecursiveLockUnlock(&s.gate);return zorn_failure_return261(ZornFailureDomainBegin261,kIOReturnNotPermitted,ZornFailureBackend261,ZornFailureGate261,2,uint32_t(observed));}\n'
+                '        if(!_obsSlot){\n'
+                '            _obsSlot=&_zornProcObs[_zornProcObsNext++ & 7u];\n'
+                '            _obsSlot->proc=p; _obsSlot->tick=1u;\n'
+                '        }\n'
+                '    }',
+                '    if (zorn26_ring_is_draining_process(s.runtime_boot, p)) {\n'
+                '        if (s.global_fault_owner->verifyNoFault()) {\n'
+                '            IORecursiveLockUnlock(&s.gate);\n'
+                '            return zorn_failure_return261(ZornFailureDomainBegin261,kIOReturnNotPermitted,ZornFailureBackend261,ZornFailureGate261,2,uint32_t(ZornSmmuSparse4KIoError));\n'
+                '        }\n'
+                '    } else {\n'
+                '        struct _ZornProcObsSlot { ZornGen7ProcessTables26 *proc; uint32_t tick; };\n'
+                '        static _ZornProcObsSlot _zornProcObs[8]{};\n'
+                '        static uint32_t _zornProcObsNext = 0;\n'
+                '        _ZornProcObsSlot *_obsSlot = nullptr;\n'
+                '        for(unsigned _oi=0;_oi<8u;++_oi){ if(_zornProcObs[_oi].proc==p){ _obsSlot=&_zornProcObs[_oi]; break; } }\n'
+                '        if(!_obsSlot || ((_obsSlot->tick++ & 63u) == 0u)){\n'
+                '            const auto observed=observeProcessRuntime(p,false);\n'
+                '            if(observed){IORecursiveLockUnlock(&s.gate);return zorn_failure_return261(ZornFailureDomainBegin261,kIOReturnNotPermitted,ZornFailureBackend261,ZornFailureGate261,2,uint32_t(observed));}\n'
+                '            if(!_obsSlot){\n'
+                '                _obsSlot=&_zornProcObs[_zornProcObsNext++ & 7u];\n'
+                '                _obsSlot->proc=p; _obsSlot->tick=1u;\n'
+                '            }\n'
+                '        }\n'
+                '    }',
+            )
             new_source.write_text(smmu_body)
             cmd.extend(['-iquote', str(smmu_src.parent), '-iquote', str(original.parent)])
+        if obj.name == '1290-ZornGen7HostGpuTables26.cpo' and args.zorn_perf_dvfs:
+            gt_src = obj.parent.parent / 'source/ZornGen7HostGpuTables26.cpp'
+            gt_hdr = gt_src.with_name('ZornGen7HostGpuTables26.h')
+            if gt_hdr.is_file():
+                shutil.copyfile(gt_hdr, source / 'ZornGen7HostGpuTables26.h')
+            gt_body = (gt_src if gt_src.is_file() else original).read_text()
+            gt_body = checked_replace(
+                gt_body,
+                '    if(observeRuntimeUser(io,bank,offset))return kIOReturnNotReady;',
+                '    if(!p.everExposed_ && observeRuntimeUser(io,bank,offset))return kIOReturnNotReady;',
+            )
+            gt_body = checked_replace(
+                gt_body,
+                '    if(p.vmAttached_ && !p.vmDetached_){if(p.vm_.auditLive())return kIOReturnNotReady;}',
+                '    if(p.vmAttached_ && !p.vmDetached_){\n'
+                '        if(!p.everExposed_){if(p.vm_.auditLive())return kIOReturnNotReady;}\n'
+                '        else if(p.vm_.poisoned())return kIOReturnNotReady;\n'
+                '    }',
+            )
+            gt_body = checked_replace(
+                gt_body,
+                '    auto fail=[&](){p->state_.poisoned=1;s.state[0].poisoned=1;return kIOReturnIOError;};\n'
+                '    auto status=ZornSmmuSparse4KObserveOwnedContext(&io,bank,&p->context_,&p->switchRead_);\n'
+                '    auto expected=p->image_;expected.ttbr1=s.image[0].ttbr1;\n'
+                '    if(status!=ZornSmmuSparse4KSuccess || !p->switchRead_.enabled || !p->switchRead_.readback_valid ||\n'
+                '       !nativeHostImage(p->switchRead_.readback,expected))return fail();\n'
+                '    status=ZornSmmuSparse4KWriteContextTtbr0(&io,offset,s.image[0].ttbr0,&p->restoreWrite_);',
+                '    auto fail=[&](){p->state_.poisoned=1;s.state[0].poisoned=1;return kIOReturnIOError;};\n'
+                '    auto status=ZornSmmuSparse4KWriteContextTtbr0(&io,offset,s.image[0].ttbr0,&p->restoreWrite_);',
+            )
+            gt_body = checked_replace(
+                gt_body,
+                '    p.everExposed_=true;s.selectedProcess=&p;\n'
+                '    p.state_.context_offset=offset;p.state_.detached=0;\n'
+                '    auto fail=[&](){p.state_.poisoned=1;s.state[0].poisoned=1;return kIOReturnIOError;};\n'
+                '    status=ZornSmmuSparse4KWriteContextTtbr0(&io,offset,p.image_.ttbr0,&p.switchWrite_);\n'
+                '    if(status!=ZornSmmuSparse4KSuccess)return fail();\n'
+                '    status=ZornSmmuSparse4KSyncContextTlb(&io,offset,p.asid_,0,budget,&p.switchSync_);\n'
+                '    if(status!=ZornSmmuSparse4KSuccess || !p.switchSync_.tlb_synchronized)return fail();\n'
+                '    status=ZornSmmuSparse4KObserveOwnedContext(&io,bank,&p.context_,&p.switchRead_);\n'
+                '    expected=p.image_;expected.ttbr1=s.image[0].ttbr1;\n'
+                '    if(status!=ZornSmmuSparse4KSuccess || !p.switchRead_.enabled || !p.switchRead_.readback_valid ||\n'
+                '       p.switchRead_.context_offset!=offset || !nativeHostImage(p.switchRead_.readback,expected))return fail();',
+                '    const bool wasExposed=p.everExposed_;\n'
+                '    p.everExposed_=true;s.selectedProcess=&p;\n'
+                '    p.state_.context_offset=offset;p.state_.detached=0;\n'
+                '    auto fail=[&](){p.state_.poisoned=1;s.state[0].poisoned=1;return kIOReturnIOError;};\n'
+                '    status=ZornSmmuSparse4KWriteContextTtbr0(&io,offset,p.image_.ttbr0,&p.switchWrite_);\n'
+                '    if(status!=ZornSmmuSparse4KSuccess)return fail();\n'
+                '    if(!wasExposed){\n'
+                '        status=ZornSmmuSparse4KSyncContextTlb(&io,offset,p.asid_,0,budget,&p.switchSync_);\n'
+                '        if(status!=ZornSmmuSparse4KSuccess || !p.switchSync_.tlb_synchronized)return fail();\n'
+                '        status=ZornSmmuSparse4KObserveOwnedContext(&io,bank,&p.context_,&p.switchRead_);\n'
+                '        expected=p.image_;expected.ttbr1=s.image[0].ttbr1;\n'
+                '        if(status!=ZornSmmuSparse4KSuccess || !p.switchRead_.enabled || !p.switchRead_.readback_valid ||\n'
+                '           p.switchRead_.context_offset!=offset || !nativeHostImage(p.switchRead_.readback,expected))return fail();\n'
+                '    }else{\n'
+                '        uint64_t rbTtbr0=0;\n'
+                '        if(!io.read64 || io.read64(io.cookie,offset+0x20,&rbTtbr0) || rbTtbr0!=p.image_.ttbr0)return fail();\n'
+                '    }',
+            )
+            gt_body = checked_replace(
+                gt_body,
+                '    auto status=ZornSmmuSparse4KWriteContextTtbr0(&io,offset,s.image[0].ttbr0,&p->restoreWrite_);\n'
+                '    if(status!=ZornSmmuSparse4KSuccess)return fail();\n'
+                '    status=ZornSmmuSparse4KSyncContextTlb(&io,offset,s.context[0].asid,0,budget,&p->restoreSync_);\n'
+                '    if(status!=ZornSmmuSparse4KSuccess || !p->restoreSync_.tlb_synchronized)return fail();\n'
+                '    status=ZornSmmuSparse4KObserveOwnedContext(&io,bank,&s.context[0],&p->restoreRead_);\n'
+                '    if(status!=ZornSmmuSparse4KSuccess || !p->restoreRead_.enabled || !p->restoreRead_.readback_valid ||\n'
+                '       p->restoreRead_.context_offset!=offset || !nativeHostImage(p->restoreRead_.readback,s.image[0]))return fail();',
+                '    auto status=ZornSmmuSparse4KWriteContextTtbr0(&io,offset,s.image[0].ttbr0,&p->restoreWrite_);\n'
+                '    if(status!=ZornSmmuSparse4KSuccess)return fail();\n'
+                '    uint64_t rbTtbr0=0;\n'
+                '    if(!io.read64 || io.read64(io.cookie,offset+0x20,&rbTtbr0) || rbTtbr0!=s.image[0].ttbr0)return fail();',
+            )
+            # r381: In-ring process switch metadata update + post-CP EPD1=0 / live-TTBR0 runtime observation.
+            gt_body = checked_replace(
+                gt_body,
+                'OSDefineMetaClassAndStructors(ZornGen7HostGpuTables26,OSObject)',
+                'OSDefineMetaClassAndStructors(ZornGen7HostGpuTables26,OSObject)\n'
+                'extern "C" bool zorn26_ring_has_inflight_work();\n'
+                'static ZornGen7HostGpuTables26 *gHostGpuTablesOwner = nullptr;\n'
+                'static IOReturn (*gHostTablesSwitchFn)(ZornGen7HostGpuTables26 *, void *, uint64_t *) = nullptr;\n'
+                'static bool (*gRuntimeContextMatchesFn)(const void *,\n'
+                '    ZornSmmuSparse4KStatus, const ZornSmmuSparse4KProgramResult &,\n'
+                '    size_t, const ZornSmmuSparse4KContextImage &, bool) = nullptr;',
+            )
+            gt_body = checked_replace(
+                gt_body,
+                '    p->storage_=new(bytes)Storage(gate,graph,memory,input,output,physical);return p->prepare();',
+                '    p->storage_=new(bytes)Storage(gate,graph,memory,input,output,physical);\n'
+                '    __atomic_store_n(&gHostGpuTablesOwner, p, __ATOMIC_RELEASE);\n'
+                '    return p->prepare();',
+            )
+            gt_body = checked_replace(
+                gt_body,
+                '    s.directVmAttempted=true;ZornGen7DirectVm26Region lower{s.pages[0],&s.arena[0],&s.state[0]};',
+                '    __atomic_store_n(&gRuntimeContextMatchesFn, +[](const void *storagePtr,\n'
+                '        ZornSmmuSparse4KStatus status, const ZornSmmuSparse4KProgramResult &r,\n'
+                '        size_t offset, const ZornSmmuSparse4KContextImage &want, bool allowLiveTtbr0) -> bool {\n'
+                '        const auto &s = *static_cast<const ZornGen7HostGpuTables26::Storage *>(storagePtr);\n'
+                '        if (!r.enabled || !r.readback_valid || r.context_offset != offset) return false;\n'
+                '        if (status != ZornSmmuSparse4KSuccess && status != ZornSmmuSparse4KStateMismatch) return false;\n'
+                '        auto norm = r.readback;\n'
+                '        if ((want.ttbr1 & 0x0000ffffffffffffULL) == 0 && (want.tcr & (1u << 23)) &&\n'
+                '            norm.tcr == (want.tcr & ~(1u << 23))) {\n'
+                '            norm.tcr = want.tcr;\n'
+                '        }\n'
+                '        if (allowLiveTtbr0 && norm.ttbr0 != want.ttbr0) {\n'
+                '            const uint16_t asid = uint16_t(norm.ttbr0 >> 48);\n'
+                '            const uint64_t root = norm.ttbr0 & 0x0000fffffffff000ULL;\n'
+                '            const bool ownedAsid = norm.ttbr0 == s.image[0].ttbr0 ||\n'
+                '                (root != 0 && (norm.ttbr0 & 0xfffULL) == 0 && asid >= s.actualBankCount &&\n'
+                '                 (s.processAsids[asid >> 6] & (UINT64_C(1) << (asid & 63))));\n'
+                '            if (!ownedAsid) return false;\n'
+                '            norm.ttbr0 = want.ttbr0;\n'
+                '        }\n'
+                '        return nativeHostImage(norm, want);\n'
+                '    }, __ATOMIC_RELEASE);\n'
+                '    __atomic_store_n(&gHostTablesSwitchFn, +[](ZornGen7HostGpuTables26 *owner, void *nextPtr, uint64_t *outTtbr0) -> IOReturn {\n'
+                '        if (!owner || !owner->storage_ || !nextPtr || !outTtbr0) return kIOReturnBadArgument;\n'
+                '        auto &s = *owner->storage_;\n'
+                '        if (!normal() || !IORecursiveLockHaveLock(&s.gate)) return kIOReturnNotReady;\n'
+                '        auto *old = s.selectedProcess;\n'
+                '        auto *proc = static_cast<ZornGen7ProcessTables26 *>(nextPtr);\n'
+                '        if (!old || old == proc || old->parent_ != owner || !old->everExposed_ ||\n'
+                '            old->state_.detached || old->state_.poisoned) return kIOReturnNotReady;\n'
+                '        if (proc->parent_ != owner || !proc->prepared_ || !proc->pinned_ || !proc->everExposed_ ||\n'
+                '            !proc->asidHeld_ || !proc->pages_ || proc->state_.poisoned || !proc->state_.detached ||\n'
+                '            !proc->vmAttached_ || proc->vmDetached_ || proc->vm_.poisoned()) return kIOReturnNotReady;\n'
+                '        if (!s.contextReady || !s.directVmReady || !s.programReady[0] ||\n'
+                '            s.state[0].poisoned || s.state[1].poisoned || s.context[0].upper ||\n'
+                '            proc->state_.context_offset != s.state[0].context_offset) return kIOReturnNotReady;\n'
+                '        if (proc->asid_ < s.actualBankCount ||\n'
+                '            !(s.processAsids[proc->asid_ >> 6] & (UINT64_C(1) << (proc->asid_ & 63))) ||\n'
+                '            proc->context_.asid != proc->asid_ || proc->context_.lower != &proc->arena_.config ||\n'
+                '            proc->context_.lower_tables != &proc->state_.tables) return kIOReturnNotReady;\n'
+                '        auto expected = proc->image_; expected.ttbr0 = s.image[0].ttbr0; expected.ttbr1 = s.image[0].ttbr1;\n'
+                '        if (!exactImage(expected, s.image[0])) return kIOReturnUnsupported;\n'
+                '        old->state_.detached = 1;\n'
+                '        proc->state_.detached = 0;\n'
+                '        s.selectedProcess = proc;\n'
+                '        *outTtbr0 = proc->image_.ttbr0;\n'
+                '        return kIOReturnSuccess;\n'
+                '    }, __ATOMIC_RELEASE);\n'
+                '    s.directVmAttempted=true;ZornGen7DirectVm26Region lower{s.pages[0],&s.arena[0],&s.state[0]};',
+            )
+            gt_body = checked_replace(
+                gt_body,
+                'extern "C" uint32_t zorn26_host_context_observation(unsigned bank)',
+                'static bool runtimeContextMatches(const void *storagePtr,\n'
+                '    ZornSmmuSparse4KStatus status, const ZornSmmuSparse4KProgramResult &r,\n'
+                '    size_t offset, const ZornSmmuSparse4KContextImage &want, bool allowLiveTtbr0)\n'
+                '{\n'
+                '    auto *fn = __atomic_load_n(&gRuntimeContextMatchesFn, __ATOMIC_ACQUIRE);\n'
+                '    return fn && fn(storagePtr, status, r, offset, want, allowLiveTtbr0);\n'
+                '}\n'
+                'extern "C" IOReturn zorn26_host_tables_switch_in_ring(void *ownerPtr, void *nextPtr, uint64_t *outTtbr0)\n'
+                '{\n'
+                '    if (!ownerPtr || !nextPtr || !outTtbr0) return kIOReturnBadArgument;\n'
+                '    *outTtbr0 = 0;\n'
+                '    auto *owner = __atomic_load_n(&gHostGpuTablesOwner, __ATOMIC_ACQUIRE);\n'
+                '    auto *fn = __atomic_load_n(&gHostTablesSwitchFn, __ATOMIC_ACQUIRE);\n'
+                '    if (!owner || ownerPtr != owner || !fn) return kIOReturnNotReady;\n'
+                '    return fn(owner, nextPtr, outTtbr0);\n'
+                '}\n'
+                'extern "C" uint32_t zorn26_host_context_observation(unsigned bank)',
+            )
+            gt_body = checked_replace(
+                gt_body,
+                '    return s.observeStatus[0]==ZornSmmuSparse4KSuccess && r.enabled && r.readback_valid && r.context_offset==offset &&\n'
+                '        nativeHostImage(r.readback,s.image[0])?kIOReturnSuccess:kIOReturnNotReady;',
+                '    return runtimeContextMatches(&s, s.observeStatus[0], r, offset, s.image[0], false) ? kIOReturnSuccess : kIOReturnNotReady;',
+            )
+            gt_body = checked_replace(
+                gt_body,
+                '        status=ZornSmmuSparse4KObserveOwnedContext(&io,bank,&p.context_,&p.switchRead_);\n'
+                '        expected=p.image_;expected.ttbr1=s.image[0].ttbr1;\n'
+                '        if(status!=ZornSmmuSparse4KSuccess || !p.switchRead_.enabled || !p.switchRead_.readback_valid ||\n'
+                '           p.switchRead_.context_offset!=offset || !nativeHostImage(p.switchRead_.readback,expected))return fail();',
+                '        status=ZornSmmuSparse4KObserveOwnedContext(&io,bank,&p.context_,&p.switchRead_);\n'
+                '        expected=p.image_;expected.ttbr1=s.image[0].ttbr1;\n'
+                '        if (!runtimeContextMatches(&s, status, p.switchRead_, offset, expected, false)) return fail();',
+            )
+            gt_body = checked_replace(
+                gt_body,
+                '    const auto status=ZornSmmuSparse4KObserveOwnedContext(&io,bank,&p.context_,&p.switchRead_);\n'
+                '    auto expected=p.image_;expected.ttbr1=s.image[0].ttbr1;\n'
+                '    return status==ZornSmmuSparse4KSuccess && p.switchRead_.enabled && p.switchRead_.readback_valid &&\n'
+                '        p.switchRead_.context_offset==offset && nativeHostImage(p.switchRead_.readback,expected)?\n'
+                '        kIOReturnSuccess:kIOReturnNotReady;',
+                '    const auto status=ZornSmmuSparse4KObserveOwnedContext(&io,bank,&p.context_,&p.switchRead_);\n'
+                '    auto expected=p.image_;expected.ttbr1=s.image[0].ttbr1;\n'
+                '    return runtimeContextMatches(&s, status, p.switchRead_, offset, expected, zorn26_ring_has_inflight_work()) ?\n'
+                '        kIOReturnSuccess : kIOReturnNotReady;',
+            )
+            new_source.write_text(gt_body)
+            cmd.extend(['-iquote', str(gt_src.parent), '-iquote', str(original.parent)])
         if obj.name == '1297-ZornGen7DirectVm26.cpo' and args.zorn_perf_dvfs:
             vm_src = obj.parent.parent / 'source/direct-runtime/ZornGen7DirectVm26.cpp'
             vm_hdr = vm_src.with_name('ZornGen7DirectVm26.h')
             if vm_hdr.is_file():
                 shutil.copyfile(vm_hdr, source / 'ZornGen7DirectVm26.h')
+            if args.zorn_scoped_imports:
+                hdr = source / 'ZornGen7DirectVm26.h'
+                hook = '    friend class ZornGen7DirectSubmit26;'
+                hdr.write_text(checked_replace(hdr.read_text(), hook,
+                    hook + '\n    friend class ZornGen7DirectClient26;'))
+
             vm_body = (vm_src if vm_src.is_file() else original).read_text()
             vm_body = checked_replace(
                 vm_body,
@@ -3679,8 +5991,65 @@ extern "C" IOReturn zorn_adreno_init_pool(size_t bytes)
                 'if(!mapping->memory->writeCombined())return kIOReturnSuccess;   /* maintained before every submission anyway */',
                 'if(!mapping->memory->writeCombined() || coherentMapping(mapping->writeback,mapping->shareability))return kIOReturnSuccess;   /* maintained before every submission anyway */',
             )
+            if args.zorn_swipe_bench:
+                vm_body = '#include "ZornBenchScan26.h"\n#include <kern/thread.h>\n' + vm_body
+                hook = '    status=ZornSmmuSparse4KLiveAuditContext(context_,lower.arena?&lower:nullptr,upper.arena?&upper:nullptr,&audit);'
+                vm_body = checked_replace(vm_body, hook, """
+    auto *stamp = zornBenchScan26.paths.find(thread_tid(current_thread()));
+    const auto auditBegin = stamp ? zorn_direct_vm_now_us() : 0;
+""" + hook + """
+    if (stamp && !status) stamp->stream.walked(auditBegin, zorn_direct_vm_now_us());""")
             new_source.write_text(vm_body)
             cmd.extend(['-iquote', str(vm_src.parent), '-iquote', str(original.parent)])
+        if obj.name == '1300-ZornGen7DirectClient26.cpo' and args.zorn_scoped_imports:
+            if BUILD['file_pin'](original)['sha256'] != 'f00d605df1eb3834335ee5799011c1f1fae88059edbaffe3e2a35633a373437b':
+                raise ValueError('Direct client source changed')
+            client = """#include "ZornGen7DirectVm26.h"
+#include "ZornScopedImports26.h"
+extern "C" uint32_t zorn26_scoped_generation(void *);
+ZornScopedImports26::Receipts ZornScopedImports26::receipts{};
+""" + original.read_text()
+            client = checked_replace(client, 'params->flags=NativeAdrenoParamsHostImport|NativeAdrenoParamsSubmitBatch;',
+                'params->flags=NativeAdrenoParamsHostImport|NativeAdrenoParamsSubmitBatch|ZornScopedImports26::Capability;')
+            hook = '    memcpy(&submit_request_,request,sizeof(*request));'
+            client = checked_replace(client, hook, '    if(request->reserved)return kIOReturnBadArgument;\n' + hook)
+            hook = '        request->reserved)return zorn_failure_return261(ZornFailureClientBatch261,'
+            client = checked_replace(client, hook,
+                '        (request->reserved && !(request->reserved & ZornScopedImports26::Scoped)))return zorn_failure_return261(ZornFailureClientBatch261,')
+            hook = '    ZornGen7DirectSubmit26Buffer *buffers=submit_buffers_;'
+            client = checked_replace(client, hook, '#include "ZornScopedClient26.inc"\n' + hook)
+            hook = '    reply->fence=fence;'
+            client = checked_replace(client, hook, """
+    ZornScopedImports26::receipts.publish(fence, imports, imports.first ?
+        zorn26_scoped_generation(imports.first) : 0);
+""" + hook)
+            if args.zorn_scan_lease:
+                client = '#include "ZornScanLease26.h"\nextern "C" bool zorn26_owned_backing(void *);\n' + client
+                client = checked_replace(
+                    client,
+                    '            if(*result)zorn_direct_method_stats[method][1]=zorn_direct_method_stats[method][1]+1;\n'
+                    '            zorn_direct_method_stats[method][2]=(uint32_t)*result;',
+                    '            if(*result!=static_cast<IOReturn>(ZornScanLease26::kRetryWait)){\n'
+                    '                if(*result)zorn_direct_method_stats[method][1]=zorn_direct_method_stats[method][1]+1;\n'
+                    '                zorn_direct_method_stats[method][2]=(uint32_t)*result;\n'
+                    '            }',
+                )
+                hook = '    const IOReturn status=submit_->submit(buffers,request->buffer_count,'
+                client = checked_replace(client, hook, """
+    const auto shown = __atomic_load_n(&ZornScanLease26::shown, __ATOMIC_ACQUIRE);
+    const auto pending = __atomic_load_n(&ZornScanLease26::pending, __ATOMIC_ACQUIRE);
+    const auto queued = __atomic_load_n(&ZornScanLease26::queued, __ATOMIC_ACQUIRE);
+    const uint32_t target = (!imports.several && imports.first) ? zorn26_scoped_generation(imports.first) : 0;
+    if ((shown || pending || queued) && ZornScanLease26::conflictAll(imports, zorn26_owned_backing,
+            zorn26_scoped_generation, shown, pending, queued)) {
+        if (queued || pending || zorn26_swap_in_flight()) {
+            return static_cast<IOReturn>(ZornScanLease26::kRetryWait);
+        }
+        if (!zorn26_reclaim_scan_for(target)) return kIOReturnBusy;
+    }
+""" + hook)
+            new_source.write_text(client)
+            cmd.extend(['-iquote', str(original.parent)])
         if obj.name == '1299-ZornGen7DirectSubmit26.cpo' and args.zorn_perf_dvfs:
             sub_src = obj.parent.parent / 'source/direct-runtime/ZornGen7DirectSubmit26.cpp'
             sub_hdr = sub_src.with_name('ZornGen7DirectSubmit26.h')
@@ -3730,6 +6099,35 @@ extern "C" IOReturn zorn_adreno_init_pool(size_t bytes)
                 '    if(_ringT0 && _ringT1 >= _ringT0) __atomic_fetch_add(&zorn_direct_submit_phases[2], _ringT1 - _ringT0, __ATOMIC_RELAXED);\n'
                 '    __atomic_fetch_add(&zorn_direct_submit_phases[3], 1ull, __ATOMIC_RELAXED);',
             )
+            if args.zorn_swipe_bench:
+                hook = '    if(job.fence>present_->retiredFence)present_->retiredFence=job.fence;'
+                sub_body = 'extern "C" void zorn26_bench_retire(unsigned);\n' + checked_replace(
+                    sub_body, hook, hook + '\n    zorn26_bench_retire(job.fence);')
+                hook = '    job->count=handle_count;job->fence=value;job->queue=queue;job->active=true;'
+                sub_body = 'extern "C" void zorn26_bench_submit(unsigned, const void *, bool, unsigned);\n' + checked_replace(
+                    sub_body, hook, hook + '\n    zorn26_bench_submit(value, this, !stats_.submissions, unsigned(count));')
+                hook = ('IOReturn ZornGen7DirectSubmit26::waitAll(const NativeAdrenoRingClock *clock,'
+                        'uint32_t timeout_us,bool *pendingFence)\n{')
+                sub_body = checked_replace(sub_body, hook, hook +
+                    '\n    if (auto *profile = ZornOwnerClock26::get(clock)) profile->entered = true;')
+                hook = '    const NativeAdrenoRingFence result=ring_->wait(fence,clock,timeout_us,&observed);'
+                sub_body = checked_replace(sub_body, hook, """
+    auto *ownerTiming = scope == FenceScope::Owner ? ZornOwnerClock26::get(clock) : nullptr;
+    auto now = [&] { return clock->now_us(clock->cookie); };
+    auto ringWait = [&] { return ring_->wait(fence,clock,timeout_us,&observed); };
+    const NativeAdrenoRingFence result = ownerTiming ? ownerTiming->ring(now, ringWait, timeout_us) : ringWait();""")
+                sub_body = checked_replace(sub_body,
+                    '    if (scope == FenceScope::Owner) return retireCompletedPrefix(observed);',
+                    """    if (scope == FenceScope::Owner) {
+        auto retire = [&] { return retireCompletedPrefix(observed); };
+        return ownerTiming ? ownerTiming->release(now, retire) : retire();
+    }""")
+                hook = '#include "ZornGen7DirectSubmit26.h"'
+                sub_body = checked_replace(sub_body, hook, hook + '\n#include "ZornOwnerClock26.h"')
+            if args.zorn_swipe_surface_audit:
+                sub_body = '#include "ZornSurfaceAudit26.h"\nextern "C" uint32_t zorn_bench_epoch;\n' + sub_body
+                hook = '    zorn26_bench_submit(value, this, !stats_.submissions, unsigned(count));'
+                sub_body = checked_replace(sub_body, hook, '#include "ZornSubmitSurfaceAudit26.inc"\n' + hook)
             new_source.write_text(sub_body)
             cmd.extend(['-iquote', str(sub_src.parent), '-iquote', str(original.parent)])
         if obj.name == '1324-ZornFt3683Source26-shared.o' and args.zorn_perf_dvfs:
@@ -3763,6 +6161,7 @@ extern "C" IOReturn zorn_adreno_init_pool(size_t bytes)
             ).replace(old_dma, '    struct geni_dma dma;', 1)
             (source / 'GeniSpi.h').write_text(geni_h)
             shutil.copyfile(geni_dir / 'GeniSpi.c', source / 'GeniSpi.c')
+            shutil.copyfile(BUILD['REPO'] / 'native/ios26/ZornGicSpiObservation26.h', source / 'ZornGicSpiObservation26.h')
             shutil.copyfile(perf_dir / 'ZornTouchGeniDma26.h', source / 'ZornTouchGeniDma26.h')
             ts_body = original.read_text()
             ts_body = checked_replace(
@@ -3781,7 +6180,7 @@ extern "C" IOReturn zorn_adreno_init_pool(size_t bytes)
                 '        detector_.previous = {};\n'
                 '        physicalTrace313.forceRelease();',
                 '        detector_.previous = {};\n'
-                '        __atomic_store_n(&zorn_touch_active_contacts, 0u, __ATOMIC_RELAXED);\n'
+                '        ZornTouchGeni26::reportContacts(0u);\n'
                 '        physicalTrace313.forceRelease();',
             )
             ts_body = checked_replace(
@@ -3789,7 +6188,7 @@ extern "C" IOReturn zorn_adreno_init_pool(size_t bytes)
                 '    if (!accepted) detector_.previous = previous;\n'
                 '    physicalTrace313.poll(true, &frame, accepted);',
                 '    if (!accepted) detector_.previous = previous;\n'
-                '    else __atomic_store_n(&zorn_touch_active_contacts, frame.count, __ATOMIC_RELAXED);\n'
+                '    else { ZornTouchGeni26::motion(previous, frame); ZornTouchGeni26::reportContacts(frame.count); }\n'
                 '    physicalTrace313.poll(true, &frame, accepted);',
             )
             new_source.write_text(ts_body)
@@ -3850,6 +6249,91 @@ extern "C" IOReturn zorn_adreno_init_pool(size_t bytes)
             v560_src = obj.parent.parent / 'source' / 'MiniIOSurface.cpp'
             mi_src = v560_src if v560_src.is_file() else original
             mi_body = mi_src.read_text()
+            if args.zorn_swipe_bench:
+                hook = 'static uint32_t zornSurfaceFence246[MINISURF_TABLE_SIZE];'
+                mi_body = checked_replace(mi_body, hook, hook + """
+// Under gSurfaceLock at publication. Never recycle a generation, even
+// when the SID is reused. Overflow permanently reports unknown.
+static uint32_t benchNextGeneration, benchGenerations[MINISURF_TABLE_SIZE];
+extern "C" uint32_t zorn26_bench_generation(MiniIOSurface *s)
+{
+    // The presenter holds the surface, preventing release/reuse of its slot.
+    return s && s->sid && s->sid < MINISURF_TABLE_SIZE ?
+        __atomic_load_n(&benchGenerations[s->sid], __ATOMIC_ACQUIRE) : 0;
+}""")
+                hook = 'gSurfaceTable[sid] = s;'
+                mi_body = checked_replace(mi_body, hook, """
+    const uint32_t generation = benchNextGeneration == 0xffffffffu ? 0 : ++benchNextGeneration;
+    __atomic_store_n(&benchGenerations[sid], generation, __ATOMIC_RELEASE);
+    """ + hook)
+            if args.zorn_swipe_surface_audit:
+                if args.zorn_scoped_imports:
+                    mi_body = '#include "ZornScopedImports26.h"\n' + mi_body
+                    hook = '#define MINISURF_MAX_DIMENSION'
+                    mi_body = checked_replace(mi_body, hook, """
+extern "C" uint32_t zorn26_scoped_generation(void *token)
+{
+    return zorn26_bench_generation(static_cast<MiniIOSurface *>(token));
+}
+""" + hook)
+                hook = 'static uint64_t gSurfaceOccupied[(MINISURF_TABLE_SIZE + 63) / 64];'
+                mi_body = checked_replace(mi_body, hook, '#include "ZornSurfaceAudit26.inc"\n' + hook)
+                if args.zorn_scan_lease:
+                    hook = '#include "ZornSurfaceAudit26.inc"'
+                    mi_body = checked_replace(mi_body, hook, hook + '\n#include "ZornScanLease26.inc"')
+                    hook = 'gSurfaceTable[sid] = s;'
+                    mi_body = checked_replace(mi_body, hook, 'scanAccess[sid] = {};\n    ' + hook)
+                    hook = 'map = surface->memory->createMappingInTask(fTask, 0, kIOMapAnywhere);'
+                    mi_body = checked_replace(mi_body, hook, """
+    auto &access = scanAccess[surface->sid];
+    if (access.held) return nullptr;
+    if (surfaceAudit[surface->sid].maps) access.cpu = true;
+    """ + hook)
+                    hook = 'sh->seed++;'
+                    mi_body = checked_replace(mi_body, hook, """
+            if (!scanAccess[sid].write()) {
+                IOLockUnlock(gSurfaceLock);
+                if (!zorn26_reclaim_scan()) return kIOReturnBusy;
+                IOLockLock(gSurfaceLock);
+                ref = findRef(sid, false);
+                if (!ref || !scanAccess[sid].write()) {
+                    IOLockUnlock(gSurfaceLock);
+                    return kIOReturnBusy;
+                }
+                sh = ref->surface->shared();
+            }
+            """ + hook)
+                hook = 'gSurfaceTable[sid] = s;'
+                mi_body = checked_replace(mi_body, hook,
+                    'surfaceAudit[sid] = {};\n    surfaceAudit[sid].generation = generation;\n    ' + hook)
+                hook = 'ref->map = map;'
+                mi_body = checked_replace(mi_body, hook, hook + '\n\tsurfaceAudit[surface->sid].map();')
+                hook = 'OSSafeReleaseNULL(ref->map);'
+                mi_body = checked_replace(mi_body, hook, hook + '\n\tsurfaceAudit[s->sid].unmap();')
+            mi_body = checked_replace(
+                mi_body,
+                'IOReturn\n'
+                'IOSurfaceRootUserClient::useCountCommon(uint32_t sid, uint32_t category, int delta)',
+                'extern "C" void\n'
+                'zorn26_surface_kernel_use(MiniIOSurface *s, int delta)\n'
+                '{\n'
+                '\tif (!s || !delta || !gSurfaceLock) return;\n'
+                '\tIOLockLock(gSurfaceLock);\n'
+                '\tif (delta > 0) {\n'
+                '\t\ts->useCount[0] += uint32_t(delta);\n'
+                '\t} else {\n'
+                '\t\tconst uint32_t sub = uint32_t(-delta);\n'
+                '\t\ts->useCount[0] = (s->useCount[0] > sub) ? (s->useCount[0] - sub) : 0u;\n'
+                '\t}\n'
+                '\tif (s->kbase) {\n'
+                '\t\ts->shared()->useCount = (uint64_t) s->useCount[1] << 32 | s->useCount[0];\n'
+                '\t\t__asm__ volatile("dmb ishst" ::: "memory");\n'
+                '\t}\n'
+                '\tIOLockUnlock(gSurfaceLock);\n'
+                '}\n\n'
+                'IOReturn\n'
+                'IOSurfaceRootUserClient::useCountCommon(uint32_t sid, uint32_t category, int delta)',
+            )
             mi_body = checked_replace(
                 mi_body,
                 'static void\n'
@@ -5045,7 +7529,15 @@ static void zorn26_hide_placeholders_reset_once(struct proc *p) {
             cmd.extend(['-I', str(source / 'ramblock')])
         if new_source is not None:
             cmd[source_index] = str(new_source)
-        if obj.name == '1230-ZornUfsOwner26.cpo' and (args.ui_swipe or args.zorn_buttons):
+        if args.zorn_scoped_imports and obj.name in ('1230-ZornUfsOwner26.cpo', '1095-MiniIOSurface.cpo'):
+            cmd.append('-DZORN_SCOPED_IMPORTS=1')
+        if args.zorn_swipe_surface_audit and obj.name == '1230-ZornUfsOwner26.cpo':
+            cmd.append('-DZORN_SWIPE_SURFACE_AUDIT=1')
+        if args.zorn_swipe_bench and obj.name in ('1230-ZornUfsOwner26.cpo', '1284-ZornGen7HostTables26.cpo'):
+            cmd.append('-DZORN_SWIPE_BENCH=1')
+            if args.zorn_swipe_peak_hold:
+                cmd.append('-DZORN_SWIPE_PEAK_HOLD=1')
+        if obj.name == '1230-ZornUfsOwner26.cpo' and (args.ui_swipe or args.zorn_buttons or args.zorn_swipe_bench):
             ui_base = BUILD['REPO'].parent / 'out/zorn/ios26-feasibility-20261107/source/os/ios26'
             cmd.extend([
                 '-I', str(source),
@@ -5245,6 +7737,7 @@ static void zorn26_hide_placeholders_reset_once(struct proc *p) {
         raise ValueError('Kernel has unresolved symbols')
     BUILD['write_json'](output / 'link.command.json', dict(arguments=link, cwd=str(output)))
     BUILD['write_json'](output / 'offline.json', dict(kernel=BUILD['file_pin'](kernel),
+        filelist=BUILD['file_pin'](new_list),
         baseline=BUILD['file_pin'](package_path), persistent_mount=args.persistent_mount,
         retained_apfs=apfs_binding,
         populated_migration_overlay=BUILD['file_pin'](args.populated_migration_overlay) if args.populated_migration_overlay else None,
@@ -5297,6 +7790,9 @@ static void zorn26_hide_placeholders_reset_once(struct proc *p) {
             if args.k80_platform_uuid else None,
         persistent_start_delay_ms=args.persistent_start_delay_ms,
         persistent_start_gpu_ready_ms=args.persistent_start_gpu_ready_ms,
+        swipe_surface_audit=args.zorn_swipe_surface_audit,
+        scoped_imports=args.zorn_scoped_imports,
+        scan_lease=args.zorn_scan_lease,
         boot_tag=args.boot_tag or old_tag, previous_boot_tag=link_record['previous_boot_tag'],
         root_overlay=BUILD['file_pin'](args.root_overlay) if args.root_overlay else None,
         verified_root_read_table=root_table,

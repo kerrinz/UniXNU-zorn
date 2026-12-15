@@ -48,6 +48,28 @@ public:
         OSSafeReleaseNULL(pairs);
         return IOHIDEventService::start(provider);
     }
+#ifdef ZORN_SWIPE_BENCH
+    // Reserve both events first. Once pressed, release even if a client
+    // disconnects or a physical input arrives during the short hold.
+    template<class Guard> bool benchLock(Guard allowed) {
+        if (!_clientLock || !_clients || !handleIsOpen(nullptr)) return false;
+        IOHIDEvent *up = IOHIDEvent::keyboardEvent(mach_absolute_time(), 0x0cu, 0x30u, false, 0);
+        if (!up) return false;
+        IOHIDEvent *down = IOHIDEvent::keyboardEvent(mach_absolute_time(), 0x0cu, 0x30u, true, 0);
+        if (!down || !allowed()) {
+            OSSafeReleaseNULL(down);
+            up->release();
+            return false;
+        }
+        dispatchEvent(down, 0);
+        down->release();
+        IOSleep(ZBTN_DEFAULT_HOLD_MS);
+        up->setTimeStamp(mach_absolute_time());
+        dispatchEvent(up, 0);
+        up->release();
+        return true;
+    }
+#endif
     void dispatchButton(uint32_t usage, bool down) {
         IOHIDEvent *ev = IOHIDEvent::keyboardEvent(mach_absolute_time(), 0x0cu, usage, down, 0);
         if (!ev) return;
@@ -120,7 +142,7 @@ static bool publishHid() {
     }
     dev->setName("ZornHardwareButtons26");
     dev->registerService();
-    gHid = dev;
+    __atomic_store_n(&gHid, dev, __ATOMIC_RELEASE);
     return true;
 }
 

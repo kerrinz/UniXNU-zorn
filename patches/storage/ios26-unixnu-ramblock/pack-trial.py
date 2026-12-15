@@ -5,6 +5,7 @@ import plistlib
 import gzip
 import hashlib
 from pathlib import Path
+import re
 import runpy
 import shutil
 import stat
@@ -37,6 +38,46 @@ def pinned(record):
     path = Path(record['path']).resolve(strict=True)
     require(BUILD['file_pin'](path)['sha256'] == record['sha256'], f'Input changed: {path}')
     return path
+
+
+def check_native_metal_trust(trial, link, extra_hashes):
+    filelist = trial / 'link.filelist'
+    if link.get('filelist'):
+        require(pinned(link['filelist']) == filelist, 'Unexpected kernel file list')
+    elif not filelist.exists():
+        return None
+    objects = [Path(line) for line in filelist.read_text().splitlines()]
+    metal = [obj for obj in objects if obj.name == 'ZornMetalBundleData.o' and obj.parent.name == 'native-metal-r3']
+    if not metal:
+        return None
+    require(len(metal) == 1, 'Expected one Route 3 Metal object')
+    required = {
+        '4d2ea4bf3d0267ee816bb36a8ad9a8fde536647a',
+        '56b698fb093c563fd163e8133d472180a61910b6',
+        '85498db678584eb198277f128b20e1ac9798056c',
+        'db7a2299cadc07f516b89313f5f70c4ef0d36e13',
+        'e890d0cfab16e7a3c56d1c7c643d2d2f608e411d',
+    }
+    require(required.issubset(extra_hashes), 'Missing 23G90 stock app CDHashes for NativeMetal')
+    binaries = {'metal': metal[0].parent / 'NativeAdrenoMetal.bundle/NativeAdrenoMetal'}
+    for obj in objects:
+        if obj.name == 'ZornPosterInitData.o':
+            binaries['poster'] = obj.parent / 'libzornposter26.dylib'
+    if (trial / 'source/ZornAudioBundle26.h').is_file():
+        binaries['audio'] = PROJECT / 'out/zorn/ios26-stock-app-scan-inputs-23g90/zorn-audio-hal/ZornAudio.driver/ZornAudio'
+    kernel = pinned(link['kernel']).read_bytes()
+    evidence = {}
+    for role, binary in binaries.items():
+        subprocess.run(['codesign', '--verify', '--strict', binary], check=True)
+        detail = subprocess.check_output(['codesign', '--display', '--verbose=4', binary],
+                                         stderr=subprocess.STDOUT, text=True)
+        match = re.search(r'^CDHash=([0-9a-f]{40})$', detail, re.M)
+        require(match and match[1] in extra_hashes, f'Missing or stale {role} CDHash')
+        require(kernel.count(binary.read_bytes()) == 1, f'Linked {role} differs from signed input')
+        evidence[role] = dict(**BUILD['file_pin'](binary), cdhash=match[1])
+        required.add(match[1])
+    require(sorted(required) == extra_hashes, 'Unexpected NativeMetal CDHash set')
+    return dict(binaries=evidence, cdhashes=extra_hashes)
 
 
 def verify_stock_root_cache(overlay, hfs_init=None):
@@ -231,6 +272,13 @@ def main():
         parser.error('--omit-keepsyms requires --stock-launchd-cache-development')
     stock_trust = None
     trial = args.trial.resolve(strict=True)
+    early_media = args.persistent_mount or args.isolated_migration or args.ramfs_control
+    link = BUILD['read_json'](trial / ('offline.json' if early_media else 'link-receipt.json'))
+    extra_hashes = sorted(value.lower() for value in args.extra_cdhash)
+    require(not extra_hashes or args.stock_trust_cache, 'Extra CDHashes require the pinned stock bundle')
+    require(len(set(extra_hashes)) == len(extra_hashes) and
+            all(re.fullmatch('[0-9a-f]{40}', value) for value in extra_hashes), 'Invalid or duplicate CDHash')
+    native_trust = check_native_metal_trust(trial, link, extra_hashes)
     if args.stock_trust_cache:
         require(args.persistent_mount, 'The 23G90 stock trust control requires persistent Data')
         prep = PROJECT / 'UniXNU-zorn/scripts/prepare-zorn-trustcache.py'
@@ -245,9 +293,6 @@ def main():
             for idx, off in enumerate(orig_offsets):
                 end = orig_offsets[idx + 1] if idx + 1 < orig_count else len(orig)
                 modules.append(orig[off:end])
-            extra_hashes = sorted(h.lower() for h in args.extra_cdhash)
-            for h in extra_hashes:
-                require(len(h) == 40, f'Invalid CDHash length: {h}')
             extra_mod = (struct.pack('<I16sI', 2,
                 uuid.uuid5(uuid.NAMESPACE_URL, 'zorn-extra-trust:' + ':'.join(extra_hashes)).bytes,
                 len(extra_hashes)) + b''.join(bytes.fromhex(h) + bytes([2, 0, 0, 0]) for h in extra_hashes))
@@ -260,8 +305,6 @@ def main():
             ext_path = trial / 'extended-trustcache.bundle'
             ext_path.write_bytes(struct.pack('<' + 'I' * (1 + len(new_offsets)), len(new_offsets), *new_offsets) + b''.join(modules))
             stock_trust = ext_path
-    early_media = args.persistent_mount or args.isolated_migration or args.ramfs_control
-    link = BUILD['read_json'](trial / ('offline.json' if early_media else 'link-receipt.json'))
     verify_keystore_output(link.get('keystore_output'))
     migration = link.get('populated_migration_overlay')
     if link.get('native_staging_pair'):
@@ -702,6 +745,8 @@ def main():
     if persistent_start_gpu_ready_ms:
         expected_cdc.append('rgate=1')
     BUILD['write_json'](trial / 'package-review.json', dict(
+        swipe_surface_audit=link.get('swipe_surface_audit', False),
+        scoped_imports=link.get('scoped_imports', False),
         boot_tag=link['boot_tag'], baseline_boot_tag=link['previous_boot_tag'],
         boot=pin(boot), kernel=pin(kernel), data_seed=pin(seed) if seed else None, ADT=pin(adt), menu=pin(menu),
         FD=pin(fd), BootShim=pin(shim), FAT=pin(fat), verified_members=members,
@@ -749,6 +794,7 @@ def main():
         signed_native_root=signed_native_root,
         signed_root_selector=signed_root_selector,
         stock_trust_cache=pin(stock_trust) if stock_trust else None,
+        native_metal_trust=native_trust,
         root_read_only=True,
         root_overlay=link.get('root_overlay'),
         persistent_data_formatted=False,

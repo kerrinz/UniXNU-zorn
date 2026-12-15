@@ -12,11 +12,15 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
+#include "ZornSpiWake26.h"
+#include "ZornGicSpiObservation26.h"
 
 extern "C" {
 kern_return_t clear_wait(thread_t thread, wait_result_t result);
 kern_return_t gic_v3_spi_attach(uint32_t intid, bool edge, void (*handler)(void *context, uint32_t intid), void *context);
-kern_return_t gic_v3_spi_attach_masked(uint32_t intid, bool edge, void (*handler)(void *, uint32_t), void *context);
+processor_t thread_bind(processor_t);
+processor_t cpu_to_processor(int cpu);
+int ml_get_boot_cpu_number(void);
 void gic_v3_spi_mask(uint32_t intid);
 void gic_v3_spi_unmask(uint32_t intid);
 }
@@ -29,10 +33,35 @@ extern "C" {
 // [0]=frames, [1]=totalUs, [2]=retries, [3]=mode(0=gpio,1=geni-poll,2=geni-irq),
 // [4]=actualMHz or (failStep<<16)|failCode, [5]=gpioIrqState(1=armed), [6]=gpioIrqCount, [7]=spiIrqCount
 volatile uint32_t zorn_touch_perf[8] = {0, 0, 0, 0, 0, 0, 0, 0};
+// Attach result (UINT32_MAX when disabled/unattempted), timeouts, re-probes.
+volatile uint32_t zorn_touch_spi_diag[6] = {UINT32_MAX, 0, 0};
 volatile uint32_t zorn_touch_active_contacts = 0;
+uint32_t zorn_touch_epoch = 0;
+// Absolute X/Y travel, matched single-finger steps and multi-contact reports.
+// No coordinates or contact IDs leave the detector.
+uint32_t zorn_touch_motion[4] = {};
 }
 
 namespace ZornTouchGeni26 {
+
+static inline void motion(const ZornContacts::Frame &prev, const ZornContacts::Frame &next)
+{
+    if (next.count > 1) __atomic_fetch_add(&zorn_touch_motion[3], 1u, __ATOMIC_RELAXED);
+    if (prev.count != 1 || next.count != 1 || prev.points[0].id != next.points[0].id) return;
+    const auto &a = prev.points[0];
+    const auto &b = next.points[0];
+    __atomic_fetch_add(&zorn_touch_motion[0], uint32_t(a.x > b.x ? a.x - b.x : b.x - a.x), __ATOMIC_RELAXED);
+    __atomic_fetch_add(&zorn_touch_motion[1], uint32_t(a.y > b.y ? a.y - b.y : b.y - a.y), __ATOMIC_RELAXED);
+    __atomic_fetch_add(&zorn_touch_motion[2], 1u, __ATOMIC_RELAXED);
+}
+
+static inline void reportContacts(uint32_t count)
+{
+    __atomic_store_n(&zorn_touch_active_contacts, count, __ATOMIC_RELAXED);
+    const uint32_t epoch = __atomic_load_n(&zorn_touch_epoch, __ATOMIC_RELAXED);
+    if ((epoch & 1u) != uint32_t(count != 0))
+        __atomic_store_n(&zorn_touch_epoch, epoch + 1u, __ATOMIC_RELEASE);
+}
 
 constexpr uint64_t GccBase = 0x00100000ULL;
 constexpr uint32_t GccGpll0Mode = 0x00000u;
@@ -102,13 +131,11 @@ struct MmioWin {
     }
 };
 
-struct SpiWaitState {
-    bool armed = false;
+struct SpiWaitState : ZornSpiWake26 {
     uint64_t expectedEnd = 0;
     uint64_t deadline = 0;
     uint64_t pollTail = 0;
     unsigned sleepsLeft = 0;
-    unsigned misses = 0;
     bool slept = false;
     bool woken = false;
 };
@@ -215,7 +242,8 @@ static void spiEngineSleep() {
     else
         res = thread_block(THREAD_CONTINUE_NULL);
     gSpiWait.slept = true;
-    gSpiWait.woken = (res != THREAD_TIMED_OUT);
+    gSpiWait.woken = res != THREAD_TIMED_OUT &&
+        __atomic_load_n(&gSpiIrqSeq, __ATOMIC_ACQUIRE) != seen;
     if (!gSpiWait.woken) {
         gic_v3_spi_mask(SeIntid);
         gSpiWait.sleepsLeft = 0;
@@ -548,7 +576,21 @@ static bool initGeniDma(ZornTouchIdBus &bus) {
     uint32_t wantSpiIrq = 1u;
     PE_parse_boot_argn("zorn_touch_spi_irq", &wantSpiIrq, sizeof(wantSpiIrq));
     if (wantSpiIrq) {
-        const kern_return_t kr = gic_v3_spi_attach_masked(SeIntid, false, spiEngineIrq, nullptr);
+        // As in ZornIrisDevice26, select the boot CPU before the sole
+        // masked attach. r303 requested MPIDR 0x100 but read back zero.
+        // This runs in the calibration worker outside its status lock.
+        processor_t bootProc = cpu_to_processor(ml_get_boot_cpu_number());
+        processor_t prior = bootProc ? thread_bind(bootProc) : nullptr;
+        if (bootProc) thread_block(THREAD_CONTINUE_NULL);
+        ZornGicSpiObservation26 obs{};
+        const kern_return_t kr = gic_v3_spi_attach_masked_observed(SeIntid, false, spiEngineIrq, nullptr, &obs);
+        if (bootProc) thread_bind(prior);
+        __atomic_store_n(&zorn_touch_spi_diag[3], uint32_t(obs.requestedRoute), __ATOMIC_RELAXED);
+        __atomic_store_n(&zorn_touch_spi_diag[4], uint32_t(obs.route), __ATOMIC_RELAXED);
+        const uint32_t check = (obs.readMask << 24) | (obs.priority << 16) | (obs.configuration << 8) |
+            (obs.enabled << 2) | (obs.group << 1) | obs.modifier;
+        __atomic_store_n(&zorn_touch_spi_diag[5], check, __ATOMIC_RELAXED);
+        __atomic_store_n(&zorn_touch_spi_diag[0], uint32_t(kr), __ATOMIC_RELAXED);
         if (kr == KERN_SUCCESS) {
             gSpiWait.armed = true;
             nanoseconds_to_absolutetime(120000ULL, &gSpiWait.pollTail);
@@ -649,11 +691,10 @@ static unsigned readMatrixFrameGeni(ZornTouchIdBus &bus, ZornFt::MatrixFrameResu
         if (sleeps) {
             gSpiWait.sleepsLeft = 0;
             if (gSpiWait.slept) {
-                if (gSpiWait.woken) {
-                    gSpiWait.misses = 0;
-                } else if (++gSpiWait.misses >= 16u) {
+                if (!gSpiWait.woken)
+                    __atomic_fetch_add(&zorn_touch_spi_diag[1], 1u, __ATOMIC_RELAXED);
+                if (!gSpiWait.completion(gSpiWait.woken)) {
                     gic_v3_spi_mask(SeIntid);
-                    gSpiWait.armed = false;
                     __atomic_store_n(&zorn_touch_perf[3], 1u, __ATOMIC_RELAXED);
                 }
             }
@@ -664,6 +705,10 @@ static unsigned readMatrixFrameGeni(ZornTouchIdBus &bus, ZornFt::MatrixFrameResu
         else result.error = 0u;
         bus.delay(150);
         if (!result.error) {
+            if (!sleeps && gSpiWait.polledFrame()) {
+                __atomic_store_n(&zorn_touch_spi_diag[2], gSpiWait.probes, __ATOMIC_RELAXED);
+                __atomic_store_n(&zorn_touch_perf[3], 2u, __ATOMIC_RELAXED);
+            }
             gGeniQualified = true;
             gConsecutiveErrors = 0;
             return 0u;

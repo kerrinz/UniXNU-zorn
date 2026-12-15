@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: BSD-2-Clause-Patent
 #include <kern/clock.h>
+#include "ZornTouchBoost26.h"
+#include "ZornGpuLoad26.h"
 #include <kern/thread.h>
 #include <kern/sched_prim.h>
 #include <pexpert/pexpert.h>
@@ -12,6 +14,8 @@ extern "C" int zorn26_host_ring_init_xo(void *hfi, uint64_t *busyOut, uint32_t *
 extern "C" int zorn26_host_ring_sample(void *hfi, uint64_t *busyOut, uint32_t *xoValidOut,
     uint32_t *outstandingOut, uint32_t *appOobOut);
 extern "C" int zorn26_host_ring_dcvs_vote(void *hfi, uint32_t gpuVote, uint32_t encodedBw, uint32_t diag[4]);
+extern "C" int zorn26_host_ring_gbif_prepare(void *hfi);
+extern "C" int zorn26_host_ring_gbif_sample(void *hfi, uint32_t lowOut[4]);
 extern "C" int zorn26_tsens_cpu_deci_c(void);
 extern "C" int zorn26_tsens_gpu_deci_c(void);
 extern "C" unsigned zorn26_tsens_valid_flag(void);
@@ -19,6 +23,18 @@ extern "C" uint64_t houji_dvfs_touch_time(void);
 extern "C" bool zorn26_ft3683_trace313(uint32_t (&out)[12]);
 extern "C" volatile uint64_t zorn_direct_submit_cost[12];
 extern "C" volatile uint32_t zorn_touch_active_contacts;
+#ifdef ZORN_SWIPE_BENCH
+extern "C" uint32_t zorn_bench_epoch;
+#endif
+extern "C" volatile uint32_t zorn_gpu_busy_permille = 0;
+extern "C" volatile uint32_t zorn_gpu_gbif_diag[6] = {};
+
+// Latest window permille, cumulative observed/top-bin/busy microseconds.
+extern "C" volatile uint64_t zorn_gpu_load_diag[4] = {};
+#ifdef ZORN_SWIPE_PEAK_HOLD
+#include "ZornPeakHold26.h"
+extern "C" uint32_t zorn_peak_votes[ZornPeakHold26::Count] = {};
+#endif
 
 namespace ZornGpuDvfs26 {
 
@@ -50,9 +66,6 @@ struct GovernorState {
     uint32_t curAb;
     uint32_t busyPermille;
     uint32_t peakBusyPermille;
-    uint32_t filtered;
-    uint32_t lowCount;
-    uint32_t quietCount;
     uint32_t reason;
     uint32_t changes;
     uint32_t failed;
@@ -62,7 +75,7 @@ struct GovernorState {
     unsigned thermalCoolTicks;
     bool thermalReady;
     bool thermalLimited;
-    bool filteredReady;
+    ZornGpuLoad26 load;
 };
 
 static Config gConfig{};
@@ -72,6 +85,7 @@ static uint64_t gLastDisplayWaitUs = 0;
 static uint64_t gPendingDisplayWait = 0;
 static uint32_t gGovernorArmed = 0;
 static uint32_t gEarlyWakes = 0;
+static uint32_t gDeferredDrops = 0;
 
 static bool waitForDemand(bool eligible, unsigned intervalMs, uint64_t previousAbs)
 {
@@ -100,13 +114,6 @@ static bool waitForDemand(bool eligible, unsigned intervalMs, uint64_t previousA
     }
     __atomic_add_fetch(&gEarlyWakes, 1u, __ATOMIC_RELAXED);
     return true;
-}
-
-static inline uint32_t levelAtLeast(uint64_t needKhz, uint32_t cap)
-{
-    uint32_t lvl = 1;
-    while (lvl < cap && gState.khz[lvl] < needKhz) ++lvl;
-    return lvl;
 }
 
 static inline uint32_t chooseThermalCap(uint32_t levels, bool valid, int deciC)
@@ -139,81 +146,6 @@ static inline uint32_t chooseThermalCap(uint32_t levels, bool valid, int deciC)
         gState.thermalCoolTicks = 0;
     }
     return gState.capLevel;
-}
-
-static inline uint32_t chooseLevel(uint32_t cur, uint32_t cap, uint32_t busy,
-    bool active, bool touched, bool wake, bool touchWake, bool displayWait, uint32_t queued)
-{
-    if (busy > 1000) busy = 1000;
-    if (!gState.filteredReady) {
-        gState.filteredReady = true;
-        gState.filtered = busy;
-    } else {
-        gState.filtered = (gState.filtered * 3u + busy) / 4u;
-    }
-    if (cur > cap) {
-        gState.lowCount = 0;
-        gState.reason = 6;
-        return cap;
-    }
-    const uint32_t load = (busy > gState.filtered) ? busy : gState.filtered;
-    uint64_t need = uint64_t(gState.khz[cur]) * load / 500u;
-    if (busy >= 650u)
-        need = 903000u;
-    else if (busy >= 500u && need < 770000u)
-        need = 770000u;
-    if (queued >= 2u && busy >= 450u)
-        need = 903000u;
-    uint32_t want = levelAtLeast(need, cap);
-    uint32_t floorLvl = 1;
-    gState.reason = 1;
-    if (touched && (active || queued > 0 || displayWait)) {
-        const uint32_t tKhz = (busy >= 450u) ? 903000u : 770000u;
-        floorLvl = levelAtLeast(tKhz, cap);
-        gState.reason = 2;
-    }
-    if (displayWait && (active || queued > 0)) {
-        const uint32_t dwKhz = (busy >= 450u) ? 903000u : 770000u;
-        const uint32_t dwFloor = levelAtLeast(dwKhz, cap);
-        if (dwFloor > floorLvl) {
-            floorLvl = dwFloor;
-            gState.reason = 8;
-        }
-    }
-    if (touchWake) {
-        const uint32_t twFloor = levelAtLeast(770000u, cap);
-        if (twFloor > floorLvl) floorLvl = twFloor;
-        gState.reason = 7;
-    }
-    if (wake) {
-        const uint32_t wakeFloor = levelAtLeast(680000u, cap);
-        if (wakeFloor > floorLvl) floorLvl = wakeFloor;
-        gState.reason = 3;
-    }
-    if (active || queued > 0) {
-        const uint32_t activeFloor = levelAtLeast(578000u, cap);
-        if (activeFloor > floorLvl) floorLvl = activeFloor;
-    }
-    if (want < floorLvl) want = floorLvl;
-    if (!active && queued == 0 && !wake && !touchWake) {
-        if (++gState.quietCount >= 20) {
-            want = 1;
-            gState.reason = 4;
-        }
-    } else {
-        gState.quietCount = 0;
-    }
-    if (want > cur) {
-        gState.lowCount = 0;
-        return want;
-    }
-    if (want == cur) {
-        gState.lowCount = 0;
-        return cur;
-    }
-    if (++gState.lowCount < 20) return cur;
-    gState.lowCount = 0;
-    return (want + 1u < cur) ? (cur - 1u) : want;
 }
 
 static uint64_t uptimeUs()
@@ -302,8 +234,21 @@ static void worker(void *, wait_result_t)
     uint32_t lastFtDowns = 0;
     bool haveFtBaseline = false;
     bool isIdle = true;
+    bool haveXo = gState.xoMode != 0;
     uint64_t lastSubmits = __atomic_load_n(&zorn_direct_submit_cost[0], __ATOMIC_RELAXED);
     unsigned thermalDiv = 0;
+#ifdef ZORN_SWIPE_PEAK_HOLD
+    ZornPeakHold26 peak{};
+#endif
+    uint32_t gbifState = 0;
+    uint32_t gbifPrev[4]{};
+    bool gbifHaveBase = false;
+    uint64_t gbifLastUs = 0;
+    uint32_t gbifMeasuredMbps = 0;
+    uint32_t gbifWantEnabled = 1;
+    PE_parse_boot_argn("zorn_gpu_gbif_ab", &gbifWantEnabled, sizeof(gbifWantEnabled));
+    const uint64_t fullDdrKbps = uint64_t(cfg.ddrKbps[cfg.ddrCount - 1u]) * 4ULL;
+    __atomic_store_n(&zorn_gpu_gbif_diag[5], abSupported ? 1u : 0u, __ATOMIC_RELAXED);
     __atomic_store_n(&gState.status, 1u, __ATOMIC_RELEASE);
 
     for (;;) {
@@ -342,20 +287,40 @@ static void worker(void *, wait_result_t)
 
         uint32_t busyPermille = 0;
         uint64_t busyNs = 0;
+        bool measured = false;
         if (gState.xoMode != 0 && xoValid) {
-            const uint64_t delta = curBusy >= lastBusy ? (curBusy - lastBusy) : 0;
-            lastBusy = curBusy;
-            if (delta <= dtUs * 192ULL / 10ULL + 19200ULL) {
-                const uint64_t dtNs = dtUs * 1000ULL;
-                busyNs = delta * 625ULL / 12ULL;
-                if (busyNs > dtNs) busyNs = dtNs;
-                busyPermille = uint32_t(busyNs * 1000ULL / dtNs);
+            if (haveXo && curBusy >= lastBusy && dtUs <= 1000000ULL) {
+                const uint64_t delta = curBusy - lastBusy;
+                if (delta <= dtUs * 192ULL / 10ULL + 19200ULL) {
+                    const uint64_t dtNs = dtUs * 1000ULL;
+                    busyNs = delta * 625ULL / 12ULL;
+                    if (busyNs > dtNs) busyNs = dtNs;
+                    busyPermille = uint32_t(busyNs * 1000ULL / dtNs);
+                    measured = true;
+                }
             }
+            lastBusy = curBusy;
+            haveXo = true;
         } else {
+            haveXo = false;
+        }
+        // Do not attribute several ticks to one interval after a failed read.
+        if (!measured) {
             busyPermille = (submitActive || queued > 0) ? 750u : 0u;
-            busyNs = (submitActive || queued > 0) ? (dtUs * 750ULL) : 0ULL;
+            busyNs = busyPermille ? dtUs * 750ULL : 0ULL;
+        }
+        const uint32_t elapsed = dtUs > 1000000ULL ? 1000000u : uint32_t(dtUs);
+        auto &load = gState.load;
+        load.sample(elapsed, uint32_t(busyNs / 1000ULL));
+        __atomic_store_n(&zorn_gpu_load_diag[0], load.average, __ATOMIC_RELAXED);
+        if (measured) {
+            __atomic_fetch_add(&zorn_gpu_load_diag[1], elapsed, __ATOMIC_RELAXED);
+            if (gState.curLevel == count)
+                __atomic_fetch_add(&zorn_gpu_load_diag[2], elapsed, __ATOMIC_RELAXED);
+            __atomic_fetch_add(&zorn_gpu_load_diag[3], busyNs / 1000ULL, __ATOMIC_RELAXED);
         }
         gState.busyPermille = busyPermille;
+        __atomic_store_n(&zorn_gpu_busy_permille, busyPermille, __ATOMIC_RELAXED);
         const uint32_t prevPeak = __atomic_load_n(&gState.peakBusyPermille, __ATOMIC_RELAXED);
         if (busyPermille > prevPeak)
             __atomic_store_n(&gState.peakBusyPermille, busyPermille, __ATOMIC_RELAXED);
@@ -372,15 +337,19 @@ static void worker(void *, wait_result_t)
         if (zorn26_ft3683_trace313(ftTrace)) {
             const uint32_t ftEvents = ftTrace[5] + ftTrace[6] + ftTrace[7];
             if (haveFtBaseline && ftEvents != lastFtDowns) {
-                ftTouchUntilUs = nowUs + 1000000ULL;
+                ftTouchUntilUs = nowUs + ZornTouchBoost26::HoldUs;
                 if (isIdle && appOob)
                     touchWakeUntilUs = nowUs + 80000ULL;
             }
             lastFtDowns = ftEvents;
             haveFtBaseline = true;
         }
-        if (__atomic_load_n(&zorn_touch_active_contacts, __ATOMIC_RELAXED) > 0)
-            ftTouchUntilUs = nowUs + 1000000ULL;
+        if (__atomic_load_n(&zorn_touch_active_contacts, __ATOMIC_RELAXED) > 0
+#ifdef ZORN_SWIPE_BENCH
+            || (__atomic_load_n(&zorn_bench_epoch, __ATOMIC_ACQUIRE) & 1u)
+#endif
+        )
+            ftTouchUntilUs = nowUs + ZornTouchBoost26::HoldUs;
         bool touched = (nowUs < ftTouchUntilUs);
         if (!touched) {
             const uint64_t touchTs = houji_dvfs_touch_time();
@@ -389,7 +358,7 @@ static void worker(void *, wait_result_t)
                 if (absNow >= touchTs) {
                     uint64_t touchNs = 0;
                     absolutetime_to_nanoseconds(absNow - touchTs, &touchNs);
-                    touched = (touchNs < 1000000000ULL);
+                    touched = ZornTouchBoost26::recent(touchNs);
                 }
             }
         }
@@ -407,42 +376,132 @@ static void worker(void *, wait_result_t)
         const uint64_t lastDwUs = __atomic_load_n(&gLastDisplayWaitUs, __ATOMIC_RELAXED);
         const bool displayWait = (pendingDw != 0ULL) ||
             (lastDwUs != 0ULL && nowUs >= lastDwUs && (nowUs - lastDwUs) < 150000ULL);
-        const uint32_t want = chooseLevel(gState.curLevel, cap, busyPermille,
-            active, touched, nowUs < wakeUntilUs, nowUs < touchWakeUntilUs, displayWait, queued);
-        if (want == gState.curLevel || want < 1 || want > count) continue;
+        if (abSupported && gbifWantEnabled && gbifState < 2u && appOob) {
+            if (gbifState == 0u) {
+                const int prc = zorn26_host_ring_gbif_prepare(hfi);
+                if (prc == 0) {
+                    gbifState = 1u;
+                    gbifHaveBase = false;
+                    gbifLastUs = 0;
+                    __atomic_store_n(&zorn_gpu_gbif_diag[0], 1u, __ATOMIC_RELAXED);
+                } else if (prc == -2) {
+                    gbifState = 2u;
+                    __atomic_store_n(&zorn_gpu_gbif_diag[0], 2u, __ATOMIC_RELAXED);
+                }
+            }
+            if (gbifState == 1u && (!gbifHaveBase || (nowUs > gbifLastUs && (nowUs - gbifLastUs) >= 50000ULL))) {
+                uint32_t curCnt[4]{};
+                const int src = zorn26_host_ring_gbif_sample(hfi, curCnt);
+                if (src == 0) {
+                    if (gbifHaveBase && nowUs > gbifLastUs) {
+                        const uint64_t dtGbifUs = nowUs - gbifLastUs;
+                        uint64_t beats = 0;
+                        for (unsigned idx = 0; idx < 4u; ++idx)
+                            beats += uint32_t(curCnt[idx] - gbifPrev[idx]);
+                        if (dtGbifUs >= 45000ULL && dtGbifUs <= 250000ULL &&
+                            beats * 32ULL <= (dtGbifUs + 1ULL) * fullDdrKbps / 1000ULL) {
+                            const uint64_t wholeBeatsPerUs = beats / dtGbifUs;
+                            const uint32_t rawMbps = uint32_t((wholeBeatsPerUs * 32ULL * 1000000ULL) >> 20);
+                            gbifMeasuredMbps = ((rawMbps + 49u) / 50u) * 50u;
+                            __atomic_store_n(&zorn_gpu_gbif_diag[1], gbifMeasuredMbps, __ATOMIC_RELAXED);
+                        }
+                    }
+                    for (unsigned idx = 0; idx < 4u; ++idx) gbifPrev[idx] = curCnt[idx];
+                    gbifLastUs = nowUs;
+                    gbifHaveBase = true;
+                } else if (src == -4) {
+                    gbifState = 0u;
+                    gbifHaveBase = false;
+                }
+            }
+        } else if (!active) {
+            gbifMeasuredMbps = 0u;
+            __atomic_store_n(&zorn_gpu_gbif_diag[1], 0u, __ATOMIC_RELAXED);
+        }
+
+        uint32_t want = load.choose(gState.khz, gState.curLevel, cap, elapsed,
+            active, touched, nowUs < wakeUntilUs, nowUs < touchWakeUntilUs, displayWait, queued, gState.reason, measured);
+        if (want < 1 || want > count) continue;
+#ifdef ZORN_SWIPE_PEAK_HOLD
+        // Restrict this experiment to the verified K80 frequency pair.
+        const bool earlyDrop = count > 1 && gState.khz[count] == 903000u &&
+            gState.khz[count - 1] == 834000u &&
+            peak.early(__atomic_load_n(&zorn_bench_epoch, __ATOMIC_ACQUIRE),
+                       elapsed, measured, displayWait && active, queued,
+                       gState.curLevel, count, cap, want, load.lowUs);
+        if (earlyDrop) --want;
+#endif
 
         const uint32_t rawBus = cfg.busFreq[want];
         uint32_t bus = rawBus < cfg.busMax ? rawBus : cfg.busMax;
-        if (want >= 7u || displayWait || (touched && active)) {
+        if (load.boostBus(want, displayWait, touched, active, gState.reason)) {
             if (cfg.busMax > bus) bus = cfg.busMax;
         }
         if (bus < 1) bus = 1;
         if (bus >= cfg.ddrCount) bus = cfg.ddrCount - 1u;
-        const uint32_t average = abSupported ? ZornGen7HostBandwidth26::freshAverageMbps(cfg.ddrKbps[bus]) : 0u;
+
+        const uint32_t defaultAb = abSupported ? ZornGen7HostBandwidth26::freshAverageMbps(cfg.ddrKbps[bus]) : 0u;
+        const bool useMeasuredAb = abSupported && gbifWantEnabled && gbifState == 1u && active && gbifMeasuredMbps > 0u;
+        uint32_t targetAb = defaultAb;
+        if (useMeasuredAb && gbifMeasuredMbps > targetAb) {
+            targetAb = ((gbifMeasuredMbps + 499u) / 500u) * 500u;
+        }
+        static uint64_t abPeakHoldUntilUs = 0;
+        if (targetAb >= gState.curAb) {
+            abPeakHoldUntilUs = nowUs + 200000ULL;
+        } else if (nowUs < abPeakHoldUntilUs && active) {
+            targetAb = gState.curAb;
+        }
+        const uint32_t abDelta = (targetAb > gState.curAb) ? (targetAb - gState.curAb) : (gState.curAb - targetAb);
+        const bool needLevelOrBus = (want != gState.curLevel) || (bus != gState.curBus);
+        const bool needAbOnly = abSupported && targetAb != 0u &&
+            ((targetAb > gState.curAb && abDelta >= 500u) ||
+             (targetAb < gState.curAb && abDelta >= 1000u));
+        if (!needLevelOrBus && !needAbOnly) continue;
+
         const uint32_t busRequest = (bus == gState.curBus) ? 0xffu : bus;
-        const uint32_t abRequest = (!abSupported || average == gState.curAb || !average) ? 0xffffu : average;
+        const uint32_t abRequest = (!abSupported || targetAb == gState.curAb || !targetAb) ? 0xffffu : targetAb;
         uint32_t encodedAb = 0xffff0000u;
         if (abSupported && abRequest != 0xffffu) {
             if (!ZornGen7HostBandwidth26::encodeAb(true, abRequest,
                     cfg.ddrKbps[cfg.ddrCount - 1u], encodedAb))
                 encodedAb = 0xffff0000u;
         }
+        if (!needLevelOrBus && encodedAb == 0xffff0000u) continue;
         const uint32_t encodedBw = busRequest | encodedAb;
 
         uint32_t diag[4]{};
         const int rc = zorn26_host_ring_dcvs_vote(hfi, want, encodedBw, diag);
+#ifdef ZORN_SWIPE_PEAK_HOLD
+        if (earlyDrop)
+            __atomic_fetch_add(&zorn_peak_votes[peak.finish(rc)], 1u, __ATOMIC_RELAXED);
+#endif
+        if (load.finishDownVote(gState.curLevel, want, rc))
+            __atomic_fetch_add(&gDeferredDrops, 1u, __ATOMIC_RELAXED);
         if (rc == 0) {
+            const bool wasAbOnly = !needLevelOrBus;
             gState.curLevel = want;
             gState.curBus = bus;
-            if (abRequest != 0xffffu) gState.curAb = abRequest;
-            ++gState.changes;
-            gState.lowCount = 0;
+            if (abRequest != 0xffffu) {
+                gState.curAb = abRequest;
+                __atomic_store_n(&zorn_gpu_gbif_diag[2], abRequest, __ATOMIC_RELAXED);
+            }
+            if (wasAbOnly) {
+                __atomic_fetch_add(&zorn_gpu_gbif_diag[3], 1u, __ATOMIC_RELAXED);
+            } else {
+                ++gState.changes;
+                load.lowUs = 0;
+            }
         } else if (rc == 1) {
             ++gState.busySkips;
         } else if (rc == -3) {
             gState.lastErr = 0xdead0004u;
             __atomic_store_n(&gState.status, 3u, __ATOMIC_RELEASE);
             return;
+        } else if (useMeasuredAb) {
+            gbifState = 3u;
+            __atomic_store_n(&zorn_gpu_gbif_diag[0], 3u, __ATOMIC_RELAXED);
+            __atomic_fetch_add(&zorn_gpu_gbif_diag[4], 1u, __ATOMIC_RELAXED);
         } else {
             ++gState.failed;
             gState.lastErr = (uint32_t(diag[0] & 0xffu) << 24) |
@@ -471,9 +530,8 @@ static void bindAndStart(const Config &cfg)
 
 } // namespace ZornGpuDvfs26
 
-extern "C" void zorn26_gpu_dvfs_snapshot(uint32_t out[12])
+extern "C" void zorn26_gpu_dvfs_snapshot(uint32_t (&out)[18])
 {
-    if (!out) return;
     const auto &st = ZornGpuDvfs26::gState;
     out[0] = __atomic_load_n(&st.status, __ATOMIC_ACQUIRE);
     out[1] = (st.curLevel >= 1 && st.curLevel <= st.numLevels) ? (st.khz[st.curLevel] / 1000u) : 0u;
@@ -487,6 +545,9 @@ extern "C" void zorn26_gpu_dvfs_snapshot(uint32_t out[12])
     out[9] = st.xoMode;
     out[10] = st.reason;
     out[11] = st.lastErr;
+    static_assert(ZornGpuLoad26::ResetCount == 5);
+    ZornGpuDvfs26::gState.load.takeResets(out + 12);
+    out[17] = __atomic_exchange_n(&ZornGpuDvfs26::gDeferredDrops, 0u, __ATOMIC_RELAXED);
 }
 
 extern "C" void zorn26_gpu_signal_display_wait(void)

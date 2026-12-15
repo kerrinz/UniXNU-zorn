@@ -24,9 +24,6 @@ protected:
 };
 OSDefineMetaClassAndStructors(ZornUiSwipeService26, ZornTouchEventService26);
 
-static char zornUiSwipeLine26[160];
-static uint32_t zornUiSwipeState26;
-
 namespace {
 struct ZornUiSwipeBackend26 {
     ZornUiSwipeService26 &service;
@@ -40,6 +37,12 @@ struct ZornUiSwipeBackend26 {
     void sleepMs(uint32_t ms) { IOSleep(ms); }
 };
 
+}
+
+#ifndef ZORN_SWIPE_BENCH
+static char zornUiSwipeLine26[160];
+static uint32_t zornUiSwipeState26;
+namespace {
 void zorn26_ui_swipe_worker(void *, wait_result_t) {
     IOSleep(75000);
     IOService *platform = IOService::getPlatform();
@@ -79,3 +82,4 @@ static void zorn26_ui_swipe_schedule() {
     if (kernel_thread_start(zorn26_ui_swipe_worker, nullptr, &thread) == KERN_SUCCESS && thread != THREAD_NULL)
         thread_deallocate(thread);
 }
+#endif

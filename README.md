@@ -14,9 +14,12 @@ On `hfs-nopersona-lsd-r253-perf-geni-irq-fix` (`--zorn-perf-dvfs`), SM8650 4-clu
 
 On `hfs-nopersona-lsd-r286-native-metal-r3-avg-low-fps`, Route 3 NativeMetal (replacing metal2vulkan/Turnip with `ZornMetalBundleData` + `AdrenoMetal` scheduled present + `WaitFence` fast path + Adreno 750 LLCC `GPU`/`GPUHTW` activation), WB GPU BO pool, efficiency-first SM8650 CPU/GPU DVFS (`kneeKhz=2265/2496/2592 MHz`, smooth thermal mitigation up to 105°C TSENS stop, instant 903 MHz GPU burst ramp with 231 MHz idle), and clean watchdog speaker mute are verified on device with `0 GPUERR`, `0` thermal reboots, `100%` `WaitFence` fast-path hit rate, peak `100.1 FPS`, sustained scrolling `70–97.5 FPS` (`lw=1.36–2.69 ms`), ProMotion `10 FPS` idle, and Liquid Glass + dynamic wallpaper working.
 
+On `hfs-nopersona-lsd-r384-free-wakeup-poster60`, DPU SMMU 1-scan zero-copy direct scanout (`zc=80000003`), scoped v1 imports, in-ring `CP_SMMU_TABLE_UPDATE`, Route 3 NativeMetal V2 (`GMEM5_FB` + `CA_FORCE_TRIPLE_BUFFERED_LATENCY` + `ca-free-wakeup`), and 60 Hz active-compositing poster pacing are verified on the automated swipe benchmark (`scored 79.64 wall / 82.81 fps`: `left 90.88`, `right 93.31`, `notification 79.14`, `control 67.67`) with `0 GPUERR`, `<= 70.9°C` GPU, and `<= 81.7°C` CPU.
+
 ## Repository layout
 
 - `native/`, `soc/sm8650/`, `patches/` and `scripts/` contain the kernel integration, board resources and build and verification tools.
+- **NativeMetal (Route 3)** uses [caihong’s PadNativeMetal](https://github.com/breezeczz/UniXNU-caihong/tree/cc0a82ec2bb4796e007ac712348a45fdab13546a/drivers/PadNativeMetal). The [K80 build script](scripts/build-zorn-native-metal-r3.py) stages the source and applies the board adaptations. See the [source and link checks](docs/ios26-frame-pipeline.md#nativemetal).
 - `board.toml`, `configs/`, `profiles/os/`, `feeds.toml` and `unixnu.lock` define the format-2 inputs. Select `ios-26.6.2-23G90` explicitly for the active profile. The catalog default still resolves the historical iPadOS 17 configuration.
 - [porting.toml](porting.toml) records the device scope. `docs/evidence/` holds exact input and run summaries.
 - [uefi-zorn](https://github.com/kerrinz/uefi-zorn) supplies the board firmware, BootShim, menu and image packing tools.

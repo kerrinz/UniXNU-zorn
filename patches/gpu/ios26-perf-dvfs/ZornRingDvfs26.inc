@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: BSD-2-Clause-Patent
+#include "ZornGpuLoad26.h"
 extern "C" {
+uint32_t zorn_gpu_queue_corrections;
 int zorn26_direct_read_gmu_word(void *hfi, uint32_t word, uint32_t *out);
 int zorn26_direct_write_gmu_word(void *hfi, uint32_t word, uint32_t value);
 int zorn26_direct_query_ab(void *hfi, uint32_t *supportedOut);
@@ -144,9 +146,12 @@ public:
             }
             const uint32_t subTail = s.native.lastSubmitted();
             const uint32_t subDone = s.native.completedFence();
-            const uint32_t hwQueued = (subTail > subDone) ? (subTail - subDone) : 0u;
             const uint32_t rtQueued = static_cast<uint32_t>(s.runtimeSubmit.outstanding());
-            const uint32_t queued = hwQueued > rtQueued ? hwQueued : rtQueued;
+            // Same issuer lock and completion ledger as beginPresentation.
+            const uint32_t queued = ZornGpuLoad26::demandDepth(subTail, subDone,
+                s.presentProgress.retiredFence, rtQueued);
+            if (subTail > subDone && queued < subTail - subDone)
+                __atomic_fetch_add(&zorn_gpu_queue_corrections, 1u, __ATOMIC_RELAXED);
             if (outstandingOut) *outstandingOut = queued;
             if (appOobOut) *appOobOut = s.appOobActive ? 1u : 0u;
         }
@@ -159,9 +164,86 @@ public:
         auto *ring = liveRing();
         if (!ring || !ring->storage_) return 1;
         auto &s = *ring->storage_;
+        if (s.hfi || &s.hfiOwner != hfi) return -3;
+        if (__atomic_load_n(&s.stopped, __ATOMIC_ACQUIRE) ||
+            s.irq.halted() || s.gmu.halted() || s.hfiHalted() || s.domain.faulted() ||
+            s.native.poisoned() || s.runtimeVm.poisoned() || s.runtimeSubmit.poisoned())
+            return -3;
+        if (!__atomic_load_n(&s.runtimeReady, __ATOMIC_ACQUIRE) ||
+            __atomic_load_n(&s.presentationRuntimeState, __ATOMIC_ACQUIRE) != 2u ||
+            s.appOobTransition || s.kernelIoActive || s.kernelTaskActive)
+            return 1;
+        return zorn26_direct_dcvs_vote(hfi, gpuVote, encodedBw, diag);
+    }
+
+    static int gbifPrepare(void *hfi)
+    {
+        constexpr uint32_t kEnableReg = 0x3cc0u;
+        constexpr uint32_t kSelectReg = 0x3cc2u;
+        constexpr uint32_t kBeatSel = 47u | (46u << 8) | (35u << 16) | (34u << 24);
+        auto *ring = liveRing();
+        if (!ring || !ring->storage_) return 1;
+        auto &s = *ring->storage_;
         if (!tryLockRing(s)) return 1;
         int rc = checkHealthyLocked(*ring, s, hfi);
-        if (rc == 0) rc = zorn26_direct_dcvs_vote(hfi, gpuVote, encodedBw, diag);
+        if (rc == 0) {
+            if (!s.appOobActive) {
+                rc = 1;
+            } else {
+                uint32_t enabled = 0, sel = 0;
+                if (s.irq.accessRingWord(kEnableReg, false, enabled) || enabled == UINT32_MAX ||
+                    s.irq.accessRingWord(kSelectReg, false, sel)) {
+                    rc = -1;
+                } else if (enabled & 15u) {
+                    rc = ((enabled & 15u) == 15u && sel == kBeatSel) ? 0 : -2;
+                } else {
+                    uint32_t wSel = kBeatSel;
+                    uint32_t wEn = enabled | 15u;
+                    if (s.irq.accessRingWord(kSelectReg, true, wSel) ||
+                        s.irq.accessRingWord(kEnableReg, true, wEn)) {
+                        rc = -1;
+                    }
+                }
+            }
+        }
+        unlockRing(s);
+        return rc;
+    }
+
+    static int gbifSample(void *hfi, uint32_t lowOut[4])
+    {
+        constexpr uint32_t kEnableReg = 0x3cc0u;
+        constexpr uint32_t kSelectReg = 0x3cc2u;
+        constexpr uint32_t kLow0Reg = 0x3cc4u;
+        constexpr uint32_t kBeatSel = 47u | (46u << 8) | (35u << 16) | (34u << 24);
+        if (!lowOut) return -1;
+        auto *ring = liveRing();
+        if (!ring || !ring->storage_) return 1;
+        auto &s = *ring->storage_;
+        if (!tryLockRing(s)) return 1;
+        int rc = checkHealthyLocked(*ring, s, hfi);
+        if (rc == 0) {
+            if (!s.appOobActive) {
+                rc = 1;
+            } else {
+                uint32_t enabled = 0, sel = 0;
+                if (s.irq.accessRingWord(kEnableReg, false, enabled) || enabled == UINT32_MAX ||
+                    s.irq.accessRingWord(kSelectReg, false, sel)) {
+                    rc = -1;
+                } else if ((enabled & 15u) != 15u || sel != kBeatSel) {
+                    rc = -4;
+                } else {
+                    for (unsigned idx = 0; idx < 4u; ++idx) {
+                        uint32_t val = 0;
+                        if (s.irq.accessRingWord(kLow0Reg + idx, false, val)) {
+                            rc = -1;
+                            break;
+                        }
+                        lowOut[idx] = val;
+                    }
+                }
+            }
+        }
         unlockRing(s);
         return rc;
     }
@@ -225,6 +307,16 @@ extern "C" int zorn26_host_ring_sample(void *hfi, uint64_t *busyOut, uint32_t *x
 extern "C" int zorn26_host_ring_dcvs_vote(void *hfi, uint32_t gpuVote, uint32_t encodedBw, uint32_t diag[4])
 {
     return ZornGen7DarwinBoardOwner::voteDcvs(hfi, gpuVote, encodedBw, diag);
+}
+
+extern "C" int zorn26_host_ring_gbif_prepare(void *hfi)
+{
+    return ZornGen7DarwinBoardOwner::gbifPrepare(hfi);
+}
+
+extern "C" int zorn26_host_ring_gbif_sample(void *hfi, uint32_t lowOut[4])
+{
+    return ZornGen7DarwinBoardOwner::gbifSample(hfi, lowOut);
 }
 
 extern "C" void zorn26_host_ring_diag_snapshot(uint32_t out[12])

@@ -2,9 +2,11 @@
 #pragma once
 
 #include "ZornEpssCap443.h"
+#include "ZornCpuRender26.h"
 #include <IOKit/IODeviceMemory.h>
 #include <IOKit/IOLib.h>
 #include <kern/clock.h>
+#include "ZornTouchBoost26.h"
 #include <kern/thread.h>
 #include <pexpert/pexpert.h>
 #include <stdint.h>
@@ -13,9 +15,15 @@ extern "C" uint64_t houji_cpu_idle_mach(int cpu);
 extern "C" uint64_t houji_dvfs_touch_time(void);
 extern "C" bool zorn26_ft3683_trace313(uint32_t (&out)[12]);
 extern "C" volatile uint64_t zorn_direct_submit_cost[12];
-extern "C" volatile uint32_t zorn_fb_coh_skips;
+extern "C" void houji_framebuffer_counts(uint64_t *, uint64_t *);
 extern "C" volatile uint32_t zorn_touch_active_contacts;
+#ifdef ZORN_SWIPE_BENCH
+extern "C" uint32_t zorn_bench_epoch;
+#endif
+extern "C" volatile uint32_t zorn_gpu_busy_permille;
+extern "C" volatile uint64_t zorn_gpu_load_diag[4];
 extern "C" bool zorn26_wait_persistent_start_gpu(unsigned timeoutMs);
+extern "C" { uint32_t zorn_ui_prefer_big = 0; }
 
 namespace ZornCpuDvfs26 {
 
@@ -125,6 +133,7 @@ static int gFilteredCpuDeciC = 0;
 static bool gFilteredCpuReady = false;
 static uint32_t gTsensValid = 0;
 static uint32_t gStatus = 0;
+static uint32_t gRenderClips = 0, gStartupClips = 0;
 static bool gStarted = false;
 
 static inline unsigned softThermalFloorCap(const uint32_t *khz, unsigned levels, unsigned domainIdx)
@@ -552,13 +561,19 @@ static void worker(void *, wait_result_t)
         idlePrev[core] = houji_cpu_idle_mach(int(core));
     uint64_t touchBoostTicks = 0;
     uint64_t frameBoostTicks = 0;
-    nanoseconds_to_absolutetime(1000000000ULL, &touchBoostTicks);
+    uint64_t gpuBusyHoldTicks = 0;
+    nanoseconds_to_absolutetime(ZornTouchBoost26::HoldNs, &touchBoostTicks);
     nanoseconds_to_absolutetime(300000000ULL, &frameBoostTicks);
+    nanoseconds_to_absolutetime(80000000ULL, &gpuBusyHoldTicks);
     uint64_t presentUntil = 0;
     uint64_t ftTouchUntil = 0;
+    uint64_t gpuBusyHoldUntil = 0;
     uint32_t lastFtEvents = 0;
     bool haveFtBaseline = false;
-    uint32_t lastSwaps = __atomic_load_n(&zorn_fb_coh_skips, __ATOMIC_RELAXED);
+    // A coherent acquire can happen multiple times, or precede a failed
+    // present. Use the writer's once-per-output progress for either path.
+    uint64_t lastPresents = 0;
+    houji_framebuffer_counts(nullptr, &lastPresents);
     unsigned ewmaBusy[DomainCount]{};
     unsigned thermalDiv = 0;
     uint32_t ddrEnabled = 1;
@@ -566,6 +581,11 @@ static void worker(void *, wait_result_t)
     initL3();
 
     bool fastPoll = false;
+    bool preferBig = false;
+    ZornCpuRender26 render;
+    ZornCpuStartup26 startup;
+    uint64_t startupUntil = 0;
+    clock_interval_to_deadline(90, NSEC_PER_SEC, &startupUntil);
     __atomic_store_n(&gStatus, 1u, __ATOMIC_RELEASE);
     for (;;) {
         IOSleep(fastPoll ? 10 : 20);
@@ -574,10 +594,11 @@ static void worker(void *, wait_result_t)
         lastTick = now;
         if (!dt) continue;
 
-        const uint32_t curSwaps = __atomic_load_n(&zorn_fb_coh_skips, __ATOMIC_RELAXED);
-        if (curSwaps != lastSwaps)
+        uint64_t curPresents = 0;
+        houji_framebuffer_counts(nullptr, &curPresents);
+        if (curPresents != lastPresents)
             presentUntil = now + frameBoostTicks;
-        lastSwaps = curSwaps;
+        lastPresents = curPresents;
         const bool presenting = now < presentUntil;
 
         unsigned busy[DomainCount]{};
@@ -604,12 +625,20 @@ static void worker(void *, wait_result_t)
             lastFtEvents = ftEvents;
             haveFtBaseline = true;
         }
-        if (__atomic_load_n(&zorn_touch_active_contacts, __ATOMIC_RELAXED) > 0)
+        if (__atomic_load_n(&zorn_touch_active_contacts, __ATOMIC_RELAXED) > 0
+#ifdef ZORN_SWIPE_BENCH
+            || (__atomic_load_n(&zorn_bench_epoch, __ATOMIC_ACQUIRE) & 1u)
+#endif
+        )
             ftTouchUntil = now + touchBoostTicks;
         const uint64_t touchTs = houji_dvfs_touch_time();
         const bool touched = (now < ftTouchUntil) ||
             (touchTs && now >= touchTs && (now - touchTs) < touchBoostTicks);
-        fastPoll = presenting || touched;
+        const uint32_t gpuBusy = __atomic_load_n(&zorn_gpu_busy_permille, __ATOMIC_RELAXED);
+        if (gpuBusy >= 400u)
+            gpuBusyHoldUntil = now + gpuBusyHoldTicks;
+        const bool gpuHot = (gpuBusy >= 400u) || (now < gpuBusyHoldUntil);
+        fastPoll = presenting || touched || gpuHot || (gpuBusy >= 250u);
 
         const bool updateThermal = (++thermalDiv >= 13);
         if (updateThermal) thermalDiv = 0;
@@ -625,6 +654,16 @@ static void worker(void *, wait_result_t)
         }
         const int filteredDeciC = gFilteredCpuReady ? gFilteredCpuDeciC : cpuDeciC;
         const int effDeciC = (cpuDeciC > filteredDeciC) ? cpuDeciC : filteredDeciC;
+        startup.update(tsensOk, effDeciC, touched, now >= startupUntil);
+        render.update(tsensOk, presenting, effDeciC,
+            unsigned(__atomic_load_n(&zorn_gpu_load_diag[0], __ATOMIC_RELAXED)));
+        const bool interactive = touched && presenting && tsensOk &&
+            __atomic_load_n(&gStatus, __ATOMIC_RELAXED) == 1u &&
+            effDeciC < (preferBig ? ThermalTripDeciC : ThermalCoolDeciC);
+        if (interactive != preferBig) {
+            preferBig = interactive;
+            __atomic_store_n(&zorn_ui_prefer_big, uint32_t(preferBig), __ATOMIC_RELAXED);
+        }
 
         for (unsigned idx = 0; idx < DomainCount; ++idx) {
             auto &dom = gDomains[idx];
@@ -671,6 +710,18 @@ static void worker(void *, wait_result_t)
                 wantIdx = capLevels - 1;
                 dom.lowCount = 0;
             }
+            const unsigned shared = render.constrain(idx, dom.khz, wantIdx);
+            if (shared < wantIdx) {
+                __atomic_fetch_add(&gRenderClips, 1u, __ATOMIC_RELAXED);
+                dom.lowCount = 0;
+                wantIdx = shared;
+            }
+            const unsigned startupVote = startup.constrain(idx, dom.khz, wantIdx);
+            if (startupVote < wantIdx) {
+                __atomic_fetch_add(&gStartupClips, 1u, __ATOMIC_RELAXED);
+                dom.lowCount = 0;
+                wantIdx = startupVote;
+            }
             if (wantIdx != dom.cur) {
                 if (!writeVote(dom, wantIdx)) {
                     dom.bad = true;
@@ -688,10 +739,10 @@ static void worker(void *, wait_result_t)
             const unsigned l3StMHz = ((l3St & 0xffu) * 19200u) / 1000u;
             gL3.stateMHz = l3StMHz ? l3StMHz : gL3.reqMHz;
             unsigned wantL3 = 0;
-            if (presenting && (touched || maxPBusy >= 220u)) {
+            if (gpuHot || (presenting && (touched || maxPBusy >= 220u))) {
                 wantL3 = gL3.count - 1u;
-            } else if (presenting || touched) {
-                const uint32_t targetKhz = presenting ? 1728000u : 1555200u;
+            } else if (gpuBusy >= 150u || presenting || touched) {
+                const uint32_t targetKhz = (presenting || gpuBusy >= 150u) ? 1728000u : 1555200u;
                 while (wantL3 + 1u < gL3.count && gL3.khz[wantL3] < targetKhz) ++wantL3;
             } else if (maxPBusy >= 780u) {
                 const uint32_t targetKhz = 1728000u;
@@ -701,8 +752,8 @@ static void worker(void *, wait_result_t)
             }
             if (tsensOk) {
                 uint32_t l3CapKhz = 0;
-                if (effDeciC >= 915) l3CapKhz = 1344000u;
-                else if (effDeciC >= 900) l3CapKhz = 1555200u;
+                if (effDeciC >= 1000) l3CapKhz = 1555200u;
+                else if (effDeciC >= 960) l3CapKhz = 1747200u;
                 if (l3CapKhz) {
                     unsigned capIdx = 0;
                     while (capIdx + 1u < gL3.count && gL3.khz[capIdx + 1u] <= l3CapKhz) ++capIdx;
@@ -729,9 +780,9 @@ static void worker(void *, wait_result_t)
             }
             if (gDdr.ready) {
                 unsigned wantDdr = 0u;
-                if (presenting && (touched || maxPBusy >= 220u)) {
+                if (gpuHot || (presenting && (touched || maxPBusy >= 220u))) {
                     wantDdr = DdrLevels - 1u;
-                } else if (presenting) {
+                } else if (gpuBusy >= 150u || presenting) {
                     wantDdr = 7u;
                 } else if (touched) {
                     wantDdr = 6u;
@@ -743,9 +794,9 @@ static void worker(void *, wait_result_t)
                     wantDdr = 2u;
                 }
                 if (tsensOk) {
-                    if (effDeciC >= 905) wantDdr = 2u;
-                    else if (effDeciC >= 870 && wantDdr > 5u) wantDdr = 5u;
-                    else if (effDeciC >= 840 && wantDdr > 7u) wantDdr = 7u;
+                    if (effDeciC >= 1020 && wantDdr > 3u) wantDdr = 3u;
+                    else if (effDeciC >= 990 && wantDdr > 5u) wantDdr = 5u;
+                    else if (effDeciC >= 950 && wantDdr > 7u) wantDdr = 7u;
                 }
                 if (wantDdr > gDdr.curLevel) {
                     gDdr.downCount = 0;

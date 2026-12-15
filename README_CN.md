@@ -12,9 +12,12 @@ v572 在操作提示后持续保持 2‑TE 普通呈现 552.84 秒。552 个连�
 
 性能与触控主线（`hfs-nopersona-lsd-r253-perf-geni-irq-fix`，`--zorn-perf-dvfs`）已实机验证 SM8650 四簇 CPU DVFS + TSENS 温控、Adreno 750 GMU HFI DCVS（最高 903 MHz）、一致性帧缓冲免刷缓存与硬件 QUP1 SE4 GENI SE DMA SPI（12 MHz）+ TLMM GPIO 162 负沿中断触控（`~135 Hz`、0 重试、`1.34–1.42 ms`/帧），交互窗口峰值 **`97.2 FPS`**、零致命 GPU 环停机（`stop=0/0/0 hb=0`）、静态待机温度回落至 `46.5°C / 45.1°C`（操作者确认跟手度与动画流畅度显著提升）。
 
+Route 3 NativeMetal 与零拷贝主线（`r286`、`hfs-nopersona-lsd-r384-free-wakeup-poster60`）已实机验证 Adreno 750 LLCC `GPU`/`GPUHTW`、DPU SMMU 1-scan 直扫零拷贝（`zc=80000003`）、作用域化 v1 导入、环内 `CP_SMMU_TABLE_UPDATE` 切换、NativeMetal V2（`GMEM5_FB` + `CA_FORCE_TRIPLE_BUFFERED_LATENCY` + `ca-free-wakeup`）及 60 Hz 活跃壁纸限流：自动化滑屏基准综合达 **`79.64 wall / 82.81 fps`**（左滑 `90.88`、右滑 `93.31`、通知中心 `79.14`、控制中心 `67.67`），`0 GPUERR`，GPU 峰值 `<= 70.9°C`、CPU `<= 81.7°C`。
+
 ## 目录
 
 - `native/`、`soc/sm8650/`、`patches/` 和 `scripts/` 存放内核集成、板级资源、构建与验证工具。
+- **NativeMetal（Route 3）** 复用 [caihong 的 PadNativeMetal](https://github.com/breezeczz/UniXNU-caihong/tree/cc0a82ec2bb4796e007ac712348a45fdab13546a/drivers/PadNativeMetal)。[K80 构建脚本](scripts/build-zorn-native-metal-r3.py)在复制源码后应用板级适配。见[源码、生成目录与链接核验](docs/ios26-frame-pipeline.md#nativemetal)。
 - `board.toml`、`configs/`、`profiles/os/`、`feeds.toml` 和 `unixnu.lock` 定义格式 2 构建输入。主线显式选择 `ios-26.6.2-23G90`，目录默认配置沿用历史 iPadOS 17 profile。
 - [porting.toml](porting.toml) 记录整机适配范围，`docs/evidence/` 存放精确输入与试验摘要。
 - [uefi-zorn](https://github.com/kerrinz/uefi-zorn) 提供板级固件、BootShim、菜单和镜像封装工具。
