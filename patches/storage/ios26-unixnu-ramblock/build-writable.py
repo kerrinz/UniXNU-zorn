@@ -2040,7 +2040,7 @@ IOReturn ZornGen7SmmuStream26::faultActiveForRuntime()""")
             am_body = checked_replace(
                 am_body,
                 '#include <IOKit/IOLib.h>',
-                '#include <IOKit/IOLib.h>\n#include <IOKit/IOLocks.h>',
+                '#include <IOKit/IOLib.h>\n#include <IOKit/IOLocks.h>\nextern "C" volatile uint32_t zorn_direct_wc_enabled;',
             )
             am_body = checked_replace(
                 am_body,
@@ -2065,6 +2065,11 @@ IOReturn ZornGen7SmmuStream26::faultActiveForRuntime()""")
             )
             am_body = checked_replace(
                 am_body,
+                '    if(pooled && pool.ready && pool.write_combined && !pool.quarantined && pool.cpu_bytes==cpu_bytes) {',
+                '    if(pooled && pool.ready && (pool.write_combined || !zorn_direct_wc_enabled) && !pool.quarantined && pool.cpu_bytes==cpu_bytes) {',
+            )
+            am_body = checked_replace(
+                am_body,
                 '        if(pool.physical<limit && pool.extents.bytes<=limit-pool.physical && pool.extents.take(owned,&offset)) {\n'
                 '            timing.route=NativeAdrenoAllocationTrace::Pool;\n'
                 '            pooled_=true;pool_offset_=offset;prepared_=true;write_combined_=true;\n'
@@ -2081,10 +2086,15 @@ IOReturn ZornGen7SmmuStream26::faultActiveForRuntime()""")
                 '        }\n'
                 '        if(took) {\n'
                 '            timing.route=NativeAdrenoAllocationTrace::Pool;\n'
-                '            pooled_=true;pool_offset_=offset;prepared_=true;write_combined_=true;\n'
+                '            pooled_=true;pool_offset_=offset;prepared_=true;write_combined_=pool.write_combined;\n'
                 '            bytes_=bytes;owned_bytes_=owned;cpu_page_bytes_=cpu_bytes;mapping_=pool.mapping+offset;\n'
                 '            span_capacity_=owned_span_capacity_=1;\n'
                 '            spans_=IONewData(NativeAdrenoPhysicalSpan,1);owned_spans_=IONewData(NativeAdrenoPhysicalSpan,1);',
+            )
+            am_body = checked_replace(
+                am_body,
+                '            {uint32_t reset=0;status=NativeAdrenoReassertWriteCombined(owned_spans_,1,&reset);}',
+                '            if(pool.write_combined){uint32_t reset=0;status=NativeAdrenoReassertWriteCombined(owned_spans_,1,&reset);}',
             )
             am_body = checked_replace(
                 am_body,
@@ -2112,7 +2122,6 @@ IOReturn ZornGen7SmmuStream26::faultActiveForRuntime()""")
                 '    }',
             )
             am_body += """
-extern "C" volatile uint32_t zorn_direct_wc_enabled;
 extern "C" IOReturn zorn_adreno_init_pool(size_t bytes)
 {
     if (NativeAdrenoMemory::poolBytes()) return kIOReturnSuccess;
@@ -3294,7 +3303,7 @@ extern "C" IOReturn zorn_adreno_init_pool(size_t bytes)
                 )
             if args.zorn_swipe_handover_wait:
                 aio_body = '#include "ZornHandover26.h"\nextern "C" uint32_t zorn_bench_epoch;\n' + aio_body
-                # r384: 60 Hz active-compositing poster pacing + non-poster client-local pacing on top of r381 in-ring CP_SMMU_TABLE_UPDATE.
+                # r387: 30 Hz (33 ms) active-compositing poster pacing for coalesced v417 CBs + non-poster client-local pacing on top of r381 in-ring CP_SMMU_TABLE_UPDATE.
                 aio_body = checked_replace(
                     aio_body,
                     'static uint32_t zornClientEvents240;',
@@ -3351,7 +3360,7 @@ extern "C" IOReturn zorn_adreno_init_pool(size_t bytes)
                     '    nanoseconds_to_absolutetime(30000000ULL, &activeWin);\n'
                     '    if (!compAt || now < compAt || now - compAt > activeWin) return;\n'
                     '    uint64_t minInterval = 0;\n'
-                    '    nanoseconds_to_absolutetime(16000000ULL, &minInterval);\n'
+                    '    nanoseconds_to_absolutetime(33000000ULL, &minInterval);\n'
                     '    const uint64_t lastSub = __atomic_load_n(&gZornClientPace26[slot].lastSubmitTime, __ATOMIC_ACQUIRE);\n'
                     '    if (lastSub && now >= lastSub && now - lastSub < minInterval) {\n'
                     '        if (assert_wait_deadline((event_t)&gZornClientPace26[slot], THREAD_UNINT, lastSub + minInterval) == THREAD_WAITING)\n'
@@ -4022,6 +4031,9 @@ extern "C" IOReturn zorn_adreno_init_pool(size_t bytes)
                 '\t\t\t}\n'
                 '\t\t\tif (scanned) {\n'
                 '\t\t\t\twrotePixels = true;\n'
+                '#ifdef ZORN_SCAN_LEASE\n'
+                '\t\t\t\tzorn26_note_swap_pending(swapWord(swap, SWAP_ID));\n'
+                '#endif\n'
                 '\t\t\t} else {\n'
                 '\t\t\t\t__atomic_fetch_add(&zorn_dpu_zc_stats[1], 1u, __ATOMIC_RELAXED);\n'
                 '\t\t\t}\n'
@@ -4062,7 +4074,8 @@ extern "C" IOReturn zorn_adreno_init_pool(size_t bytes)
                 '    uint64_t fZornSwapSeq = 0, fZornSwapDone = 0;\n'
                 '    uint64_t fZornWaitTicket[SWAP_QUEUE]{};\n'
                 '    bool fZornQueuedUse[SWAP_QUEUE]{};\n'
-                '    uint32_t fZornInFlightGen[4]{};\n',
+                '    uint32_t fZornInFlightGen[4]{};\n'
+                '    uint32_t fZornEndedSwapID = 0, fZornPendingSwapID = 0, fZornPresentedSwapID = 0, fZornRetiredSwapID = 0;\n',
             )
             fb_body = checked_replace(
                 fb_body,
@@ -4077,6 +4090,11 @@ extern "C" IOReturn zorn_adreno_init_pool(size_t bytes)
                 '\tconst uint64_t zornMySeq = ZornDpuSmmu26::isActive() ? ++fZornSwapSeq : 0;\n'
                 '\tfZornWaitTicket[slot] = zornMySeq;\n'
                 '\t__atomic_store_n(&fZornSwapSeq, fZornSwapSeq, __ATOMIC_RELEASE);\n'
+                '\t{\n'
+                '\t\tconst uint32_t zornSwapId = swapWord(swap, SWAP_ID);\n'
+                '\t\tif (zornSwapId && int32_t(zornSwapId - __atomic_load_n(&fZornEndedSwapID, __ATOMIC_ACQUIRE)) > 0)\n'
+                '\t\t\t__atomic_store_n(&fZornEndedSwapID, zornSwapId, __ATOMIC_RELEASE);\n'
+                '\t}\n'
                 '#ifdef ZORN_SCAN_LEASE\n'
                 '\tif (zornMySeq) {\n'
                 '\t\tif (retained[0] != NULL) {\n'
@@ -4115,7 +4133,8 @@ extern "C" IOReturn zorn_adreno_init_pool(size_t bytes)
                 '        if(terminal){\n'
                 '            IOLockLock(fSwapLock);__atomic_store_n(&fZornPresenterStopped,true,__ATOMIC_RELEASE);\n'
                 '            IOLockWakeup(fSwapLock,&fSwapsWaiting,false);\n'
-                '            IOLockWakeup(fSwapLock,&fZornSwapDone,false);IOLockUnlock(fSwapLock);\n',
+                '            IOLockWakeup(fSwapLock,&fZornSwapDone,false);IOLockUnlock(fSwapLock);\n'
+                '            thread_wakeup((event_t)&fZornPresentedSwapID);\n',
             )
             # Capture the ticket with the head before show() allows slot reuse.
             # Early ordinary copies have no waiter and must not offset later tickets.
@@ -4158,6 +4177,35 @@ extern "C" IOReturn zorn_adreno_init_pool(size_t bytes)
                 '\t\t\tIOLockUnlock(fSwapLock);\n'
                 '\t\t}\n'
                 '\t\tMiniIOSurfaceClearKept();               /* (the next frame is some milliseconds away) */',
+            )
+            fb_body = checked_replace(
+                fb_body,
+                '    fZornRuntimeCopied341 = wrotePixels ? drawn : 0;',
+                '#ifdef ZORN_SCAN_LEASE\n'
+                '    if (wrotePixels && !scanned) zorn26_note_swap_copied(swapWord(swap, SWAP_ID));\n'
+                '#endif\n'
+                '    fZornRuntimeCopied341 = wrotePixels ? drawn : 0;',
+            )
+            fb_body = checked_replace(
+                fb_body,
+                '\tcase kFBMethodSwapWait:                         /* a swap is on the screen as soon as it is made */\n'
+                '\t\tif (gTouchLat) {\n'
+                '\t\t\tredwood_tl("tl: w %llu %#llx %#llx at %llu\\n", args->scalarInputCount > 0 ? in[0] : 0,\n'
+                '\t\t\t    args->scalarInputCount > 1 ? in[1] : 0, args->scalarInputCount > 2 ? in[2] : 0, micros(mach_absolute_time()));\n'
+                '\t\t}\n'
+                '\t\treturn kIOReturnSuccess;',
+                '\tcase kFBMethodSwapWait:                         /* a swap is on the screen as soon as it is made */\n'
+                '\t\tif (gTouchLat) {\n'
+                '\t\t\tredwood_tl("tl: w %llu %#llx %#llx at %llu\\n", args->scalarInputCount > 0 ? in[0] : 0,\n'
+                '\t\t\t    args->scalarInputCount > 1 ? in[1] : 0, args->scalarInputCount > 2 ? in[2] : 0, micros(mach_absolute_time()));\n'
+                '\t\t}\n'
+                '#ifdef ZORN_SCAN_LEASE\n'
+                '\t\treturn zorn26_swap_wait(fOwner,\n'
+                '\t\t    args->scalarInputCount > 0 ? uint32_t(in[0]) : 0u,\n'
+                '\t\t    args->scalarInputCount > 1 ? in[1] : 0ULL);\n'
+                '#else\n'
+                '\t\treturn kIOReturnSuccess;\n'
+                '#endif',
             )
             if args.zorn_swipe_bench:
                 hook = 'ZornDragTiming26 zornDragTiming26{};'

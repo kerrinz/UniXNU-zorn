@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Build Route 3 NativeMetal (PadNativeMetal -> Adreno 750 0x43051401) for Redmi K80 (zorn) iOS 26 (arm64e).
+"""Build Route 3 NativeMetal (UniXNU/NativeMetal v417 -> Adreno 750 0x43051401) for Redmi K80 (zorn) iOS 26 (arm64e).
 
 Architecture (zero metal2vulkan, zero Vulkan/Turnip runtime, zero libLLVM, zero IOGPU.framework):
   - objc/NativeAdrenoMetalV2 : arm64e Objective-C++ _MTLDevice plugin (iOS 26 flat bundle)
-  - cpp/air-to-nir           : Direct Apple AIR -> Mesa NIR -> Adreno 750 IR3 compiler + Format-v3 cache
-  - cpp/pm4-a740             : Adreno 750 (a7xx_gen3) PM4 command-stream emitter (GMEM + UBWC4 + Sysmem)
-  - rust/native-metal-v2-ffi : Checked C ABI bridge + metal-plan + backend-xnu-adreno
+  - cpp/air-to-nir           : Direct Apple AIR -> Mesa NIR -> Adreno 750 IR3 compiler + Format-v3 cache (v115)
+  - cpp/pm4-a740             : Adreno 750 (a7xx_gen3) PM4 command-stream emitter (Concurrent Binning + GMEM + UBWC4 + Sysmem)
+  - rust/native-metal-v2-ffi : Checked C ABI bridge + lock-free metal-plan + unlocked backend-xnu-adreno
                                (native arm64e-apple-ios-pauth PAC via rust-nightly-20261103)
   - Mesa 85fda3b36405        : Prebuilt arm64e-apple-ios26.0 compiler-only static libs
 """
@@ -20,10 +20,15 @@ import shutil
 import subprocess
 import sys
 
+NATIVE_METAL_COMMIT = '9ab2d5afa41a32601cbdb9a6d870a22409c403e9'
 WORKSPACE = Path(os.environ.get('UNIXNU_WORKSPACE', Path(__file__).resolve().parents[2]))
 REPO = Path(__file__).resolve().parents[1]
 UPSTREAM = Path(os.environ.get('UNIXNU_UPSTREAM', WORKSPACE / 'UniXNU'))
-CAIHONG_DRV = Path(os.environ.get('UNIXNU_CAIHONG_DRV', WORKSPACE / 'UniXNU-caihong/drivers/PadNativeMetal'))
+NATIVE_METAL_DRV = Path(
+    os.environ.get('UNIXNU_NATIVE_METAL_DRV')
+    or os.environ.get('UNIXNU_CAIHONG_DRV')
+    or (WORKSPACE / 'NativeMetal')
+)
 TOOL_ROOT = WORKSPACE / 'out/zorn/ios26-feasibility-20261107/toolchains'
 RUST_BIN = TOOL_ROOT / 'rust-nightly-20261103/bin'
 TARGET_JSON = WORKSPACE / 'out/zorn/ios26-feasibility-20261107/reference/houji/graphics/ios26/arm64e-apple-ios-pauth.json'
@@ -31,14 +36,22 @@ MESA_SRC = WORKSPACE / 'out/zorn/turnip-upstream/src'
 MESA_BLD = WORKSPACE / 'out/zorn/turnip-upstream/build'
 SCOPED_V1 = os.environ.get('ZORN_METAL_SCOPED_V1') == '1'
 GMEM5_FB = os.environ.get('ZORN_METAL_GMEM5_FB') == '1'
+GMEM5_FB_MULTI = os.environ.get('ZORN_METAL_GMEM5_FB_MULTI') == '1'
 CA_TRIPLE = os.environ.get('ZORN_METAL_CA_TRIPLE') == '1'
 CA_FREE_WAKEUP = os.environ.get('ZORN_METAL_CA_FREE_WAKEUP') == '1'
-OUT = WORKSPACE / (
-    'out/zorn/scoped-v1-gmem5-wakeup/native-metal-r3' if (SCOPED_V1 and GMEM5_FB and CA_TRIPLE and CA_FREE_WAKEUP)
-    else 'out/zorn/scoped-v1-gmem5-triple/native-metal-r3' if (SCOPED_V1 and GMEM5_FB and CA_TRIPLE)
-    else 'out/zorn/scoped-v1-gmem5-d7/native-metal-r3' if (SCOPED_V1 and GMEM5_FB)
-    else 'out/zorn/scoped-v1/native-metal-r3' if SCOPED_V1
-    else 'out/zorn/native-metal-r3'
+CA_LOWLAT_OFF = os.environ.get('ZORN_METAL_CA_LOWLAT_OFF') == '1'
+TILE64K = os.environ.get('ZORN_METAL_TILE64K') == '1'
+TILE64K_FBADAPT = os.environ.get('ZORN_METAL_TILE64K_FBADAPT') == '1'
+OUT = Path(os.environ['ZORN_METAL_OUT']) if os.environ.get('ZORN_METAL_OUT') else WORKSPACE / (
+    'out/zorn/v421-scoped-gmem5-triple2/native-metal-r3' if (SCOPED_V1 and GMEM5_FB and CA_TRIPLE and CA_FREE_WAKEUP and CA_LOWLAT_OFF)
+    else 'out/zorn/v421-scoped-gmem5m-wakeup/native-metal-r3' if (SCOPED_V1 and GMEM5_FB and GMEM5_FB_MULTI and CA_TRIPLE and CA_FREE_WAKEUP)
+    else 'out/zorn/v421-scoped-gmem5-tile64k/native-metal-r3' if (SCOPED_V1 and GMEM5_FB and TILE64K_FBADAPT and CA_TRIPLE and CA_FREE_WAKEUP)
+    else 'out/zorn/v421-scoped-gmem5-tile64k-pure/native-metal-r3' if (SCOPED_V1 and GMEM5_FB and TILE64K and not TILE64K_FBADAPT and CA_TRIPLE and CA_FREE_WAKEUP)
+    else 'out/zorn/v421-scoped-gmem5-wakeup/native-metal-r3' if (SCOPED_V1 and GMEM5_FB and CA_TRIPLE and CA_FREE_WAKEUP)
+    else 'out/zorn/v421-scoped-wakeup/native-metal-r3' if (SCOPED_V1 and CA_TRIPLE and CA_FREE_WAKEUP)
+    else 'out/zorn/v417-scoped-triple/native-metal-r3' if (SCOPED_V1 and CA_TRIPLE)
+    else 'out/zorn/v417-scoped/native-metal-r3' if SCOPED_V1
+    else 'out/zorn/v417/native-metal-r3'
 )
 
 MESA_COMPILER_LIBS = [
@@ -75,7 +88,7 @@ def stage_and_patch_source() -> Path:
     src = OUT / 'src'
     if src.exists():
         shutil.rmtree(src)
-    shutil.copytree(CAIHONG_DRV, src)
+    shutil.copytree(NATIVE_METAL_DRV, src, ignore=shutil.ignore_patterns('.git', 'target'))
 
     # 1. backend-xnu-adreno/src/abi.rs: add ABI v1 constants and 416 B legacy submit struct.
     abi_rs = src / 'rust/backend-xnu-adreno/src/abi.rs'
@@ -175,6 +188,109 @@ def stage_and_patch_source() -> Path:
     )
     text = checked_replace(
         text,
+        '    pub fn call_tunnel_raw(\n'
+        '        connect: IoConnect,\n'
+        '        selector: u32,\n'
+        '        abi_method: u32,\n'
+        '        input: &[u8],\n'
+        '        output: &mut [u8],\n'
+        '    ) -> Result<usize, XnuAdrenoError> {\n'
+        '        let total_len = 8 + input.len();\n'
+        '        let mut stack_buf = [0u8; 4096];\n'
+        '        let mut heap_buf: Vec<u8>;\n'
+        '        let send_slice: &[u8] = if total_len <= stack_buf.len() {\n'
+        '            stack_buf[0..4].copy_from_slice(&NATIVE_ADRENO_TUNNEL_MAGIC.to_le_bytes());\n'
+        '            stack_buf[4..8].copy_from_slice(&abi_method.to_le_bytes());\n'
+        '            if !input.is_empty() {\n'
+        '                stack_buf[8..total_len].copy_from_slice(input);\n'
+        '            }\n'
+        '            &stack_buf[..total_len]\n'
+        '        } else {\n'
+        '            heap_buf = Vec::with_capacity(total_len);\n'
+        '            heap_buf.extend_from_slice(&NATIVE_ADRENO_TUNNEL_MAGIC.to_le_bytes());\n'
+        '            heap_buf.extend_from_slice(&abi_method.to_le_bytes());\n'
+        '            heap_buf.extend_from_slice(input);\n'
+        '            &heap_buf\n'
+        '        };\n'
+        '        let mut out_len = output.len();\n'
+        '        let (out_ptr, out_len_ptr) = if out_len == 0 {\n'
+        '            (core::ptr::null_mut(), core::ptr::null_mut())\n'
+        '        } else {\n'
+        '            (output.as_mut_ptr(), &mut out_len as *mut usize)\n'
+        '        };\n'
+        '        let kr: IoReturn = unsafe {\n'
+        '            IOConnectCallStructMethod(\n'
+        '                connect,\n'
+        '                selector,\n'
+        '                send_slice.as_ptr(),\n'
+        '                send_slice.len(),\n'
+        '                out_ptr,\n'
+        '                out_len_ptr,\n'
+        '            )\n'
+        '        };',
+        '    pub const DIRECT_WAIT_FENCE_SENTINEL: u32 = u32::MAX;\n\n'
+        '    pub fn call_tunnel_raw(\n'
+        '        connect: IoConnect,\n'
+        '        selector: u32,\n'
+        '        abi_method: u32,\n'
+        '        input: &[u8],\n'
+        '        output: &mut [u8],\n'
+        '    ) -> Result<usize, XnuAdrenoError> {\n'
+        '        let mut out_len = output.len();\n'
+        '        let (out_ptr, out_len_ptr) = if out_len == 0 {\n'
+        '            (core::ptr::null_mut(), core::ptr::null_mut())\n'
+        '        } else {\n'
+        '            (output.as_mut_ptr(), &mut out_len as *mut usize)\n'
+        '        };\n'
+        '        let kr: IoReturn = if selector == DIRECT_WAIT_FENCE_SENTINEL {\n'
+        '            let (in_ptr, in_len) = if input.is_empty() {\n'
+        '                (core::ptr::null(), 0)\n'
+        '            } else {\n'
+        '                (input.as_ptr(), input.len())\n'
+        '            };\n'
+        '            unsafe {\n'
+        '                IOConnectCallStructMethod(\n'
+        '                    connect,\n'
+        '                    abi_method,\n'
+        '                    in_ptr,\n'
+        '                    in_len,\n'
+        '                    out_ptr,\n'
+        '                    out_len_ptr,\n'
+        '                )\n'
+        '            }\n'
+        '        } else {\n'
+        '            let total_len = 8 + input.len();\n'
+        '            let mut stack_buf = [0u8; 4096];\n'
+        '            let mut heap_buf: Vec<u8>;\n'
+        '            let send_slice: &[u8] = if total_len <= stack_buf.len() {\n'
+        '                stack_buf[0..4].copy_from_slice(&NATIVE_ADRENO_TUNNEL_MAGIC.to_le_bytes());\n'
+        '                stack_buf[4..8].copy_from_slice(&abi_method.to_le_bytes());\n'
+        '                if !input.is_empty() {\n'
+        '                    stack_buf[8..total_len].copy_from_slice(input);\n'
+        '                }\n'
+        '                &stack_buf[..total_len]\n'
+        '            } else {\n'
+        '                heap_buf = Vec::with_capacity(total_len);\n'
+        '                heap_buf.extend_from_slice(&NATIVE_ADRENO_TUNNEL_MAGIC.to_le_bytes());\n'
+        '                heap_buf.extend_from_slice(&abi_method.to_le_bytes());\n'
+        '                heap_buf.extend_from_slice(input);\n'
+        '                &heap_buf\n'
+        '            };\n'
+        '            unsafe {\n'
+        '                IOConnectCallStructMethod(\n'
+        '                    connect,\n'
+        '                    selector,\n'
+        '                    send_slice.as_ptr(),\n'
+        '                    send_slice.len(),\n'
+        '                    out_ptr,\n'
+        '                    out_len_ptr,\n'
+        '                )\n'
+        '            }\n'
+        '        };',
+        'transport.rs call_tunnel_raw direct support',
+    )
+    text = checked_replace(
+        text,
         '    pub fn wait_fence_tunnel_raw(\n'
         '        connect: IoConnect,\n'
         '        selector: u32,\n'
@@ -200,7 +316,6 @@ def stage_and_patch_source() -> Path:
         '                core::ptr::null_mut(),\n'
         '            )\n'
         '        };',
-        '    pub const DIRECT_WAIT_FENCE_SENTINEL: u32 = u32::MAX;\n\n'
         '    pub fn wait_fence_tunnel_raw(\n'
         '        connect: IoConnect,\n'
         '        selector: u32,\n'
@@ -379,14 +494,18 @@ def stage_and_patch_source() -> Path:
     text = text.replace('target_os = "macos"', 'any(target_os = "macos", target_os = "ios")')
     text = checked_replace(
         text,
-        'NativeAdrenoAbiSubmit,\n    NativeAdrenoAbiSubmitAccess,',
-        'NativeAdrenoAbiSubmit, NativeAdrenoAbiSubmitV1,\n    NativeAdrenoAbiSubmitAccess,',
+        '    NativeAdrenoAbiPriority,\n'
+        '    NativeAdrenoAbiQueue, NativeAdrenoAbiQueueReply, NativeAdrenoAbiStatus, NativeAdrenoAbiSubmit,',
+        '    NativeAdrenoAbiPriority,\n'
+        '    NativeAdrenoAbiQueue, NativeAdrenoAbiQueueReply, NativeAdrenoAbiStatus, NativeAdrenoAbiSubmit,\n'
+        '    NativeAdrenoAbiSubmitV1,',
         'backend lib.rs import NativeAdrenoAbiSubmitV1',
     )
     text = checked_replace(
         text,
-        'NATIVE_ADRENO_ABI_VERSION,',
-        'NATIVE_ADRENO_ABI_VERSION, NATIVE_ADRENO_ABI_VERSION_V1, NATIVE_ADRENO_ABI_V1_MAX_BUFFERS,',
+        '    NATIVE_ADRENO_ABI_VERSION, NATIVE_ADRENO_HANDOFF_BASE, NATIVE_ADRENO_SUBMIT_SCOPED_IMPORTS,',
+        '    NATIVE_ADRENO_ABI_VERSION, NATIVE_ADRENO_ABI_VERSION_V1, NATIVE_ADRENO_ABI_V1_MAX_BUFFERS,\n'
+        '    NATIVE_ADRENO_HANDOFF_BASE, NATIVE_ADRENO_SUBMIT_SCOPED_IMPORTS,',
         'backend lib.rs import V1 constants',
     )
     text = checked_replace(
@@ -444,12 +563,34 @@ def stage_and_patch_source() -> Path:
     )
     text = checked_replace(
         text,
-        '    status_epoch_valid: bool,\n}',
-        '    status_epoch_valid: bool,\n'
+        '            submit_used_spans: Vec::new(),\n'
+        '            submit_ib2_place_map: metal_plan::FxHashMap::default(),\n        })',
+        '            submit_used_spans: Vec::new(),\n'
+        '            submit_ib2_place_map: metal_plan::FxHashMap::default(),\n'
+        '            status_supported,\n        })',
+        'backend lib.rs init status_supported',
+    )
+    text = checked_replace(
+        text,
+        '    submit_used_spans: Vec<(usize, usize)>,\n'
+        '    submit_ib2_place_map: metal_plan::FxHashMap<(u32, u32), usize>,\n}',
+        '    submit_used_spans: Vec<(usize, usize)>,\n'
+        '    submit_ib2_place_map: metal_plan::FxHashMap<(u32, u32), usize>,\n'
         '    status_supported: bool,\n}',
         'backend lib.rs status_supported field',
     )
     text = checked_replace(
+        text,
+        '            let close_q = NativeAdrenoAbiQueue { queue: q_rep.queue };\n'
+        '            let _ = transport.call_tunnel(method::CLOSE_QUEUE, as_bytes(&close_q), &mut []);\n'
+        '            return Err(e);\n'
+        '        }',
+        '            let close_q = NativeAdrenoAbiQueue { queue: q_rep.queue };\n'
+        '            let _ = transport.call_tunnel(method::CLOSE_QUEUE, as_bytes(&close_q), &mut []);\n'
+        '            return Err(e);\n'
+        '        }',
+        'dummy_noop',
+    ) if False else checked_replace(
         text,
         '        let mut st = NativeAdrenoAbiStatus::default();\n'
         '        if let Err(e) = transport.call_tunnel(method::GET_STATUS, &[], as_bytes_mut(&mut st)) {\n'
@@ -479,13 +620,6 @@ def stage_and_patch_source() -> Path:
         '            }\n'
         '        }',
         'backend lib.rs GET_STATUS unsupported fallback in new()',
-    )
-    text = checked_replace(
-        text,
-        '            status_epoch_valid,\n        })',
-        '            status_epoch_valid,\n'
-        '            status_supported,\n        })',
-        'backend lib.rs init status_supported',
     )
     text = checked_replace(
         text,
@@ -586,10 +720,82 @@ def stage_and_patch_source() -> Path:
         '        };',
         'backend lib.rs ABI v1 SubmitBatch dispatch',
     )
-    # Zorn ABI v1: owned BOs are CPU write-combining (WC) -> only need dsb sy, never dc cvac;
-    # imported IOSurfaces are IO-coherent (zorn_direct_io_coherent == 2) -> zero dc cvac/civac.
+    # Unlocked Phase-2 submit ABI v1 support (PreparedKernelSubmit + execute_prepared_submit_tunnel_raw)
     text = checked_replace(
         text,
+        'pub struct PreparedKernelSubmit {\n'
+        '    sub: NativeAdrenoAbiSubmit,',
+        'pub struct PreparedKernelSubmit {\n'
+        '    sub: NativeAdrenoAbiSubmit,\n'
+        '    is_abi_v1: bool,\n'
+        '    v1_submit_batch: bool,',
+        'backend lib.rs PreparedKernelSubmit v1 fields',
+    )
+    text = checked_replace(
+        text,
+        '        Ok(PreparedKernelSubmit {\n'
+        '            sub,',
+        '        Ok(PreparedKernelSubmit {\n'
+        '            sub,\n'
+        '            is_abi_v1: self.is_abi_v1,\n'
+        '            v1_submit_batch: self.v1_submit_batch,',
+        'backend lib.rs init PreparedKernelSubmit v1 fields',
+    )
+    text = checked_replace(
+        text,
+        '    let res = transport::iokit::call_tunnel_raw(\n'
+        '        connect,\n'
+        '        selector,\n'
+        '        method::SUBMIT,\n'
+        '        as_bytes(&prep.sub),\n'
+        '        as_bytes_mut(&mut rep),\n'
+        '    );',
+        '    let res = if prep.is_abi_v1 {\n'
+        '        if prep.v1_submit_batch {\n'
+        '            transport::iokit::call_tunnel_raw(\n'
+        '                connect,\n'
+        '                selector,\n'
+        '                method::SUBMIT_BATCH_V1,\n'
+        '                as_bytes(&prep.sub),\n'
+        '                as_bytes_mut(&mut rep),\n'
+        '            )\n'
+        '        } else if (prep.sub.buffer_count as usize) <= NATIVE_ADRENO_ABI_V1_MAX_BUFFERS {\n'
+        '            let mut leg = NativeAdrenoAbiSubmitV1 {\n'
+        '                buffer_count: prep.sub.buffer_count,\n'
+        '                reserved: prep.sub.reserved,\n'
+        '                queue: prep.sub.queue,\n'
+        '                wait_fence: prep.sub.wait_fence,\n'
+        '                wait_timeout_ns: prep.sub.wait_timeout_ns,\n'
+        '                ..NativeAdrenoAbiSubmitV1::default()\n'
+        '            };\n'
+        '            let n_ib = prep.sub.buffer_count as usize;\n'
+        '            leg.buffers[..n_ib].copy_from_slice(&prep.sub.buffers[..n_ib]);\n'
+        '            transport::iokit::call_tunnel_raw(\n'
+        '                connect,\n'
+        '                selector,\n'
+        '                method::SUBMIT,\n'
+        '                as_bytes(&leg),\n'
+        '                as_bytes_mut(&mut rep),\n'
+        '            )\n'
+        '        } else {\n'
+        '            Err(XnuAdrenoError::InvalidArgument(\n'
+        '                "ABI v1 without SubmitBatch exceeds 16 IBs",\n'
+        '            ))\n'
+        '        }\n'
+        '    } else {\n'
+        '        transport::iokit::call_tunnel_raw(\n'
+        '            connect,\n'
+        '            selector,\n'
+        '            method::SUBMIT,\n'
+        '            as_bytes(&prep.sub),\n'
+        '            as_bytes_mut(&mut rep),\n'
+        '        )\n'
+        '    };',
+        'backend lib.rs unlocked execute_prepared_submit_tunnel_raw v1 dispatch',
+    )
+    # Zorn ABI v1: owned BOs are CPU write-combining (WC) -> only need dsb sy, never dc cvac;
+    # imported IOSurfaces are IO-coherent (zorn_direct_io_coherent == 2) -> zero dc cvac/civac.
+    text = text.replace(
         '                if coherent {\n'
         '                    arm64_release_store_barrier();\n'
         '                } else {\n'
@@ -602,7 +808,6 @@ def stage_and_patch_source() -> Path:
         '                    arm64_clean_dcache_range(unsafe { ring_ptr.add(slice_start) }, total_ring_bytes);\n'
         '                    self.cpu_clean_count += 1;\n'
         '                }',
-        'backend lib.rs pm4_ring WC barrier on v1',
     )
     text = checked_replace(
         text,
@@ -618,7 +823,23 @@ def stage_and_patch_source() -> Path:
         '            } else if self.is_abi_v1 {\n'
         '                arm64_release_store_barrier();\n'
         '            }',
-        'backend lib.rs ib upload WC barrier on v1',
+        'backend lib.rs locked ib upload WC barrier on v1',
+    )
+    text = checked_replace(
+        text,
+        '                if !coherent {\n'
+        '                    arm64_clean_dcache_range(ptr, total_bytes);\n'
+        '                    self.cpu_clean_count += 1;\n'
+        '                }\n'
+        '                sub.buffers[idx]',
+        '                if !coherent && !self.is_abi_v1 {\n'
+        '                    arm64_clean_dcache_range(ptr, total_bytes);\n'
+        '                    self.cpu_clean_count += 1;\n'
+        '                } else if self.is_abi_v1 {\n'
+        '                    arm64_release_store_barrier();\n'
+        '                }\n'
+        '                sub.buffers[idx]',
+        'backend lib.rs unlocked ib upload WC barrier on v1',
     )
     text = checked_replace(
         text,
@@ -665,13 +886,13 @@ def stage_and_patch_source() -> Path:
     if SCOPED_V1:
         # Only negotiate on K80 v1 Method 17. The v2 Method 5 record is
         # larger, and its retry path is not compatible with legacy v1.
-        text = checked_replace(text,
-            '            if use_manifest || self.scoped_submit_supported {',
-            '            if use_manifest || self.scoped_submit_supported ||\n'
+        text = text.replace(
+            'if use_manifest || self.scoped_submit_supported {',
+            'if use_manifest || self.scoped_submit_supported ||\n'
             '                (self.v1_submit_batch && (self.params.flags & (1 << 30)) != 0) {',
-            'v1 resolve scoped imports')
-        hook = '            if self.v1_submit_batch {'
-        text = checked_replace(text, hook, hook + """
+        )
+        hook = 'if self.v1_submit_batch {'
+        scoped_pack = """
                 if (self.params.flags & (1 << 30)) != 0 && scoped_imports.is_some() && imports_all_valid {
                     let n = sub.buffer_count as usize;
                     if n <= sub.buffers.len() && resolved_imports.len() <= sub.buffers.len() - n {
@@ -682,7 +903,26 @@ def stage_and_patch_source() -> Path:
                             };
                         }
                     }
-                }""", 'v1 scoped import suffix')
+                }"""
+        text = checked_replace(text, hook, hook + scoped_pack, 'v1 locked scoped import suffix')
+        # Also pack scoped imports into `sub` inside prepare_submit_ib_segments_with_manifest.
+        text = checked_replace(
+            text,
+            '        let manifest_seq = if use_manifest {',
+            '        if self.v1_submit_batch && (self.params.flags & (1 << 30)) != 0 && !scoped_imports.is_empty() && imports_all_valid {\n'
+            '            let n = sub.buffer_count as usize;\n'
+            '            if n <= sub.buffers.len() && resolved_imports.len() <= sub.buffers.len() - n {\n'
+            '                sub.reserved = NATIVE_ADRENO_SUBMIT_SCOPED_IMPORTS | resolved_imports.len() as u32;\n'
+            '                for (dst, &(handle, _, write, _)) in sub.buffers[n..].iter_mut().zip(&resolved_imports) {\n'
+            '                    *dst = NativeAdrenoAbiSubmitBuffer {\n'
+            '                        handle, iova: 0, bytes: if write { 3 } else { 1 },\n'
+            '                    };\n'
+            '                }\n'
+            '            }\n'
+            '        }\n'
+            '        let manifest_seq = if use_manifest {',
+            'v1 unlocked scoped import suffix',
+        )
     backend_rs.write_text(text)
 
     # 4. rust/native-metal-v2-ffi/src/lib.rs: enable iOS target_os everywhere macOS was gated.
@@ -701,7 +941,16 @@ def stage_and_patch_source() -> Path:
         '        #[cfg(any(not(any(target_os = "macos", target_os = "ios")), test, feature = "host-mock"))]\n'
         '        let transport = {\n'
         '            let _ = accelerator_port;\n'
-        '            backend_xnu_adreno::transport::MockXnuTransport::default()\n'
+        '            #[cfg(feature = "host-mock")]\n'
+        '            {\n'
+        '                let mut tr = backend_xnu_adreno::transport::MockXnuTransport::default();\n'
+        '                tr.enforce_import_alias_class = true;\n'
+        '                tr\n'
+        '            }\n'
+        '            #[cfg(not(feature = "host-mock"))]\n'
+        '            {\n'
+        '                backend_xnu_adreno::transport::MockXnuTransport::default()\n'
+        '            }\n'
         '        };\n'
         '\n'
         '        let backend = match XnuAdrenoBackend::new(transport, 1) {\n'
@@ -721,7 +970,16 @@ def stage_and_patch_source() -> Path:
         '        #[cfg(any(not(any(target_os = "macos", target_os = "ios")), test, feature = "host-mock"))]\n'
         '        let transport = {\n'
         '            let _ = accelerator_port;\n'
-        '            backend_xnu_adreno::transport::MockXnuTransport::default()\n'
+        '            #[cfg(feature = "host-mock")]\n'
+        '            {\n'
+        '                let mut tr = backend_xnu_adreno::transport::MockXnuTransport::default();\n'
+        '                tr.enforce_import_alias_class = true;\n'
+        '                tr\n'
+        '            }\n'
+        '            #[cfg(not(feature = "host-mock"))]\n'
+        '            {\n'
+        '                backend_xnu_adreno::transport::MockXnuTransport::default()\n'
+        '            }\n'
         '        };\n'
         '\n'
         '        let backend = match XnuAdrenoBackend::new(transport, 1) {\n'
@@ -736,16 +994,22 @@ def stage_and_patch_source() -> Path:
     text = checked_replace(
         text,
         '        g.telemetry.submit_count = g.telemetry.submit_count.saturating_add(1);\n'
+        '        d.submit_seq_atomic.store(g.telemetry.submit_count, Ordering::Relaxed);\n'
         '        g.telemetry.last_submit_ns = g.start_time.elapsed().as_nanos() as u64;\n'
+        '        lrz_commit_pin.disarm_locked(&mut g);\n'
+        '        vsc_commit_pin.disarm_locked(&mut g);\n'
         '        let prof_submit_id = g.telemetry.submit_count;',
         '        g.telemetry.submit_count = g.telemetry.submit_count.saturating_add(1);\n'
+        '        d.submit_seq_atomic.store(g.telemetry.submit_count, Ordering::Relaxed);\n'
         '        g.telemetry.last_submit_ns = g.start_time.elapsed().as_nanos() as u64;\n'
+        '        lrz_commit_pin.disarm_locked(&mut g);\n'
+        '        vsc_commit_pin.disarm_locked(&mut g);\n'
         '        let prof_submit_id = g.telemetry.submit_count;\n'
         '        if prof_submit_id == 1 || prof_submit_id == 10 || (prof_submit_id % 60) == 0 {\n'
         '            let _ = std::io::Write::write_all(\n'
         '                &mut std::io::stderr(),\n'
         '                format!(\n'
-        '                    "K80NM perf sub={} gmem={} fused={} sysmem={} ubwc_p={} tex={}/{}/{} clean={}/{}MB ring={}/{} cmds={}\\n",\n'
+        '                    "K80NM perf sub={} gmem={} fused={} sysmem={} ubwc_p={} tex={}/{}/{} clean={}/{}MB ring={}/{} cmds={} vsc_mb={}\\n",\n'
         '                    prof_submit_id,\n'
         '                    g.telemetry.gmem_pass_count,\n'
         '                    g.telemetry.gmem_fused_pass_count,\n'
@@ -758,7 +1022,8 @@ def stage_and_patch_source() -> Path:
         '                    g.telemetry.cache_clean_bytes / (1024 * 1024),\n'
         '                    g.backend.pm4_ring_hits,\n'
         '                    g.backend.pm4_ring_fallbacks,\n'
-        '                    frozen.command_count,\n'
+        '                    prof_cmd_cnt,\n'
+        '                    g.vsc_bo.map_or(0, |v| v.3 / (1024 * 1024)),\n'
         '                ).as_bytes(),\n'
         '            );\n'
         '        }',
@@ -766,11 +1031,15 @@ def stage_and_patch_source() -> Path:
     )
     text = checked_replace(
         text,
-        '                if (prof_on && has_work && sub_idx >= 30 && (sub_idx % 40) == 0) || trigger_hit {',
-        '                let k80_auto_prof = !prof_on\n'
-        '                    && (prepared.telemetry.gmem_pass_count + prepared.telemetry.sysmem_pass_count) >= 5\n'
-        '                    && (sub_idx == 180 || (sub_idx >= 360 && (sub_idx % 240) == 0));\n'
-        '                if (prof_on && has_work && sub_idx >= 30 && (sub_idx % 40) == 0) || trigger_hit || k80_auto_prof {',
+        '                } else {\n'
+        '                    prof_on && has_work && sub_idx >= 30 && (sub_idx % 40) == 0\n'
+        '                };',
+        '                } else {\n'
+        '                    let k80_auto_prof = !prof_on\n'
+        '                        && total_rp >= 5\n'
+        '                        && (sub_idx == 180 || (sub_idx >= 360 && (sub_idx % 240) == 0));\n'
+        '                    (prof_on && has_work && sub_idx >= 30 && (sub_idx % 40) == 0) || k80_auto_prof\n'
+        '                };',
         'ffi K80NM periodic auto-profile trigger',
     )
     text = checked_replace(
@@ -784,13 +1053,50 @@ def stage_and_patch_source() -> Path:
         '                            if emitted >= 24 { break; }\n'
         '                            let _ = std::io::Write::write_all(\n'
         '                                &mut std::io::stderr(),\n'
-        '                                format!("K80NM prof {}\n", line).as_bytes(),\n'
+        '                                format!("K80NM prof {}\\n", line).as_bytes(),\n'
         '                            );\n'
         '                            emitted += 1;\n'
         '                        }\n'
         '                    }',
         'ffi K80NM line-by-line prof stderr output',
     )
+    text = checked_replace(
+        text,
+        '                            let _ = writeln!(\n'
+        '                                report,\n'
+        '                                "  #{:02} {:8} {:4}x{:<4} mrt={} tiles={:<2} draws={:<4} c0=f{}/{}{}{} {} bar={} gap={:6.1}us fl={}{}{}{} -> {:7.1} us",\n'
+        '                                idx, kind_s, e.width, e.height, e.mrt, e.tiles, e.draws,\n'
+        '                                e.c0_fmt, c0_lay, if (e.flags & 256) != 0 { "L" } else { "" }, if (e.flags & 512) != 0 { "S" } else { "" },\n'
+        '                                ds_s, e.barriers_before, gap_us,\n'
+        '                                if (e.flags & 1024) != 0 { "F" } else { "." },\n'
+        '                                if (e.flags & 2048) != 0 { "B" } else { "." },\n'
+        '                                if (e.flags & 4096) != 0 { "R" } else { "." },\n'
+        '                                fs_s,\n'
+        '                                us\n'
+        '                            );',
+        '                            let _ = (gap_us, &ds_s);\n'
+        '                            let _ = writeln!(\n'
+        '                                report,\n'
+        '                                "  #{:02} {:8} {:6.1}us {:4}x{:<4} t={} d={:<3} f{}/{}{}{} b={} fl={}{}{}{}",\n'
+        '                                idx, kind_s, us, e.width, e.height, e.tiles, e.draws,\n'
+        '                                e.c0_fmt, c0_lay, if (e.flags & 256) != 0 { "L" } else { "" }, if (e.flags & 512) != 0 { "S" } else { "" },\n'
+        '                                e.barriers_before,\n'
+        '                                if (e.flags & 1024) != 0 { "F" } else { "." },\n'
+        '                                if (e.flags & 2048) != 0 { "B" } else { "." },\n'
+        '                                if (e.flags & 4096) != 0 { "R" } else { "." },\n'
+        '                                fs_s\n'
+        '                            );',
+        'ffi K80NM compact prof format for PBLOG line limit',
+    )
+    if TILE64K_FBADAPT:
+        text = checked_replace(
+            text,
+            '                                                if us >= 1600.0 {\n'
+            '                                                    g.linear_fb_adapt.upsert(e.sig, true, 120, 0);',
+            '                                                if us >= 750.0 {\n'
+            '                                                    g.linear_fb_adapt.upsert(e.sig, true, 120, 0);',
+            'ffi lib.rs zorn 2.74M-px linear_fb_adapt 750us threshold',
+        )
     ffi_rs.write_text(text)
 
     # 4b. cpp/pm4-a740/src/ib_writer.cpp: drop writes to A750 CP_PROTECT-locked registers
@@ -817,24 +1123,74 @@ def stage_and_patch_source() -> Path:
     if GMEM5_FB:
         emitter = src / 'cpp/pm4-a740/src/emitter.cpp'
         emitter_text = emitter.read_text()
+        if GMEM5_FB_MULTI:
+            gmem5_patch = (
+                '                            if (limits.chip_id == NM_ADRENO750_CHIP_ID &&\n'
+                '                                ((rp.sample_count ? rp.sample_count : 1u) == 1u) &&\n'
+                '                                !rp.has_depth_stencil &&\n'
+                '                                rp.color_count == 1u &&\n'
+                '                                rp.colors[0].layout == NM_LAYOUT_LINEAR &&\n'
+                '                                fb_has_loaded_color &&\n'
+                '                                !has_general_midpass_barrier &&\n'
+                '                                gmem_active_tiles == 5u &&\n'
+                '                                ((fb_fetch_barrier_count <= 1u && (pass_draw_count < 4u || pass_draw_count >= 7u)) ||\n'
+                '                                 (fb_fetch_barrier_count >= 2u && pass_draw_count >= 4u && pass_draw_count <= 128u && vsc_pipes_ok))) {\n'
+                '                                a750_linear_heavy_fb_keep_gmem = true;\n'
+                '                            }'
+            )
+            gmem5_label = 'emitter.cpp allow multi-barrier 5-tile K80 1125x2436 FB-fetch in GMEM+VSC'
+        else:
+            gmem5_patch = (
+                '                            if (gmem_active_tiles == 5u && fb_fetch_barrier_count <= 1u &&\n'
+                '                                (pass_draw_count < 4u || pass_draw_count >= 7u)) {\n'
+                '                                a750_linear_heavy_fb_keep_gmem = true;\n'
+                '                            }'
+            )
+            gmem5_label = 'emitter.cpp allow bar<=1 draws<4 or >=7 5-tile K80 1125x2436 FB-fetch in GMEM'
         emitter_text = checked_replace(
             emitter_text,
-            '                            if (!pre_vsc_fb_guard_disabled() &&\n'
-            '                                gmem_active_tiles > 4u &&\n'
-            '                                (pass_draw_count >= 4u ||\n'
-            '                                 fb_fetch_barrier_count >= 2u ||\n'
-            '                                 static_cast<uint64_t>(fb_fetch_barrier_count) * gmem_active_tiles > 12ULL)) {',
-            '                            if (!pre_vsc_fb_guard_disabled() &&\n'
-            '                                ((gmem_active_tiles > 5u &&\n'
-            '                                  (pass_draw_count >= 4u ||\n'
-            '                                   fb_fetch_barrier_count >= 2u ||\n'
-            '                                   static_cast<uint64_t>(fb_fetch_barrier_count) * gmem_active_tiles > 12ULL)) ||\n'
-            '                                 (gmem_active_tiles == 5u &&\n'
-            '                                  (fb_fetch_barrier_count >= 2u ||\n'
-            '                                   (pass_draw_count >= 4u && pass_draw_count <= 6u))))) {',
-            'emitter.cpp allow bar<=1 draws>=7 5-tile K80 1125x2436 FB-fetch in GMEM',
+            '                                if (fb_adapt_has_sig(t_fb_adapt.promote_sigs, t_fb_adapt.promote_count, sig)) {\n'
+            '                                    a750_linear_heavy_fb_keep_gmem = true;\n'
+            '                                } else {\n'
+            '                                    pending_fb_probe_sig = sig;\n'
+            '                                }\n'
+            '                            }',
+            '                                if (fb_adapt_has_sig(t_fb_adapt.promote_sigs, t_fb_adapt.promote_count, sig)) {\n'
+            '                                    a750_linear_heavy_fb_keep_gmem = true;\n'
+            '                                } else {\n'
+            '                                    pending_fb_probe_sig = sig;\n'
+            '                                }\n'
+            '                            }\n' + gmem5_patch,
+            gmem5_label,
         )
+        if TILE64K_FBADAPT:
+            emitter_text = checked_replace(
+                emitter_text,
+                '                                (fb_fetch_barrier_count >= 1u) &&\n'
+                '                                (pass_draw_count <= 32u);',
+                '                                (fb_fetch_barrier_count >= 1u) &&\n'
+                '                                (pass_draw_count <= 128u);',
+                'emitter.cpp raise a750_linear_fb_candidate draw cap to 128',
+            )
         emitter.write_text(emitter_text)
+
+    # 4c. cpp/air-to-nir/src/ir3_pipeline.cpp: upstream NativeMetal@2728550b references
+    #     two downstream Mesa hooks not present in stock Mesa 85fda3b36405.
+    ir3_pipeline = src / 'cpp/air-to-nir/src/ir3_pipeline.cpp'
+    ir3_text = ir3_pipeline.read_text()
+    ir3_text = checked_replace(
+        ir3_text,
+        'void ir3_sched_set_tight_sy_cap(int cap);\n',
+        '__attribute__((weak)) void ir3_sched_set_tight_sy_cap(int cap) { (void)cap; }\n',
+        'ir3_pipeline.cpp weak stub ir3_sched_set_tight_sy_cap',
+    )
+    ir3_text = checked_replace(
+        ir3_text,
+        '        ir3_nir_cap_icache_loop_unroll(nir);\n',
+        '        // Dropped: ir3_nir_cap_icache_loop_unroll is absent in NativeMetal@2728550b / Mesa 85fda3b36405.\n',
+        'ir3_pipeline.cpp drop missing ir3_nir_cap_icache_loop_unroll',
+    )
+    ir3_pipeline.write_text(ir3_text)
 
     # 5. objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm: iOS 26 SDK + ZornGen7AppIoService26 adaptations.
     mm = src / 'objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm'
@@ -919,6 +1275,7 @@ def stage_and_patch_source() -> Path:
         '    return NO;\n'
         '}\n'
         'static std::atomic<uint64_t> gZornUpdateBegan{0}, gZornLastAsk{0};\n'
+        'static std::atomic<uint64_t> gZornWakeCalls{0}, gZornBeginCalls{0}, gZornWakeDue{0}, gZornWakeAhead{0}, gZornWakeGrid{0};\n'
         'static double zornHostSeconds(uint64_t t) {\n'
         '    static mach_timebase_info_data_t base;\n'
         '    if (!base.denom) mach_timebase_info(&base);\n'
@@ -941,14 +1298,28 @@ def stage_and_patch_source() -> Path:
         + (
             '    if (proc && !strcmp(proc, "backboardd")) {\n'
             '        setenv("CA_FORCE_TRIPLE_BUFFERED_LATENCY", "1", 1);\n'
-            '        auto setOption = reinterpret_cast<void (*)(unsigned, bool)>(dlsym(RTLD_DEFAULT, "CASetDebugOption"));\n'
+            + (
+                '        setenv("CA_DISABLE_LOW_LATENCY", "1", 1);\n'
+                '        setenv("CA_DISABLE_CLIENT_PREFERRED_LATENCY", "1", 1);\n'
+                if CA_LOWLAT_OFF else ''
+            )
+            + '        auto setOption = reinterpret_cast<void (*)(unsigned, bool)>(dlsym(RTLD_DEFAULT, "CASetDebugOption"));\n'
             '        auto optionName = reinterpret_cast<const char *(*)(unsigned)>(dlsym(RTLD_DEFAULT, "CAGetDebugOptionEnvVariableName"));\n'
             '        unsigned index = ~0u;\n'
-            '        unsigned optLogged = 0;\n'
+            + (
+                '        unsigned idxLowLat = ~0u, idxCliLat = ~0u, optHiLogged = 0;\n'
+                if CA_LOWLAT_OFF else ''
+            )
+            + '        unsigned optLogged = 0;\n'
             '        for (unsigned i = 0; optionName && i < 1024; ++i) {\n'
             '            const char *name = optionName(i);\n'
             '            if (!name) break;\n'
             '            if (!strcmp(name, "CA_FORCE_TRIPLE_BUFFERED_LATENCY")) index = i;\n'
+            + (
+                '            if (!strcmp(name, "CA_DISABLE_LOW_LATENCY")) idxLowLat = i;\n'
+                '            if (!strcmp(name, "CA_DISABLE_CLIENT_PREFERRED_LATENCY")) idxCliLat = i;\n'
+                if CA_LOWLAT_OFF else ''
+            )
             + (
                 '            if (optLogged < 24u && (\n'
                 '                    strstr(name, "TRIPLE") || strstr(name, "SWAP") || strstr(name, "BUFFER") ||\n'
@@ -959,10 +1330,30 @@ def stage_and_patch_source() -> Path:
                 '            }\n'
                 if CA_FREE_WAKEUP else ''
             )
+            + (
+                '            if (i > 191u && optHiLogged < 32u && (\n'
+                '                    strstr(name, "TRIPLE") || strstr(name, "SWAP") || strstr(name, "BUFFER") ||\n'
+                '                    strstr(name, "SURFACE") || strstr(name, "LATENCY") || strstr(name, "VSYNC") ||\n'
+                '                    strstr(name, "WAKEUP") || strstr(name, "PAGE") || strstr(name, "RELBUF") ||\n'
+                '                    strstr(name, "QUEUE") || strstr(name, "FRAME") || strstr(name, "LIMIT"))) {\n'
+                '                fprintf(stderr, "K80NM ca_opt_hi %u=%s\\n", i, name);\n'
+                '                ++optHiLogged;\n'
+                '            }\n'
+                if CA_LOWLAT_OFF else ''
+            )
             + '        }\n'
             '        const bool set = setOption && index != ~0u;\n'
             '        if (set) setOption(index, true);\n'
             '        fprintf(stderr, "K80NM ca_triple proc=%s set=%d idx=%u\\n", proc, set ? 1 : 0, index);\n'
+            + (
+                '        const bool setLowLat = setOption && idxLowLat != ~0u;\n'
+                '        const bool setCliLat = setOption && idxCliLat != ~0u;\n'
+                '        if (setLowLat) setOption(idxLowLat, true);\n'
+                '        if (setCliLat) setOption(idxCliLat, true);\n'
+                '        fprintf(stderr, "K80NM ca_lowlat_off lowlat=%d(%u) clilat=%d(%u)\\n",\n'
+                '                setLowLat ? 1 : 0, idxLowLat, setCliLat ? 1 : 0, idxCliLat);\n'
+                if CA_LOWLAT_OFF else ''
+            )
             + (
                 '        const double refresh = 1.0 / 120.0;\n'
                 '        Class display = objc_getClass("CAWindowServerDisplay");\n'
@@ -976,21 +1367,49 @@ def stage_and_patch_source() -> Path:
                 '            static auto wakeGrid = reinterpret_cast<double (*)(id, SEL)>(method_getImplementation(wake));\n'
                 '            static auto beginOriginal = reinterpret_cast<uint64_t (*)(id, SEL, void *, uint64_t)>(method_getImplementation(begin));\n'
                 '            method_setImplementation(begin, imp_implementationWithBlock(^uint64_t(id self, void *update, uint64_t software) {\n'
+                '                const uint64_t bc = gZornBeginCalls.fetch_add(1, std::memory_order_relaxed) + 1;\n'
+                '                if (bc == 1 || bc == 120) {\n'
+                '                    fprintf(stderr, "K80NM ca_begin calls=%llu\\n", (unsigned long long)bc);\n'
+                '                    fflush(stderr);\n'
+                '                }\n'
                 '                const uint64_t now = mach_absolute_time();\n'
                 '                const uint64_t asked = gZornLastAsk.load(std::memory_order_relaxed);\n'
                 '                gZornUpdateBegan.store(asked && now - asked < zornHostTicks(0.003) ? asked : now, std::memory_order_relaxed);\n'
                 '                return beginOriginal(self, beginSel, update, software);\n'
                 '            }));\n'
                 '            method_setImplementation(wake, imp_implementationWithBlock(^double(id self) {\n'
+                '                const uint64_t wc = gZornWakeCalls.fetch_add(1, std::memory_order_relaxed) + 1;\n'
                 '                const double grid = wakeGrid(self, wakeSel);\n'
                 '                gZornLastAsk.store(mach_absolute_time(), std::memory_order_relaxed);\n'
                 '                const uint64_t began = gZornUpdateBegan.load(std::memory_order_relaxed);\n'
-                '                if (grid <= 0 || !began) return grid;\n'
-                '                const double now = zornHostSeconds(mach_absolute_time()), start = zornHostSeconds(began);\n'
-                '                if (now - start > 1.0) return grid;\n'
-                '                const double due = start + refresh - 0.0005, ahead = start + 1.25 * refresh + 0.001;\n'
-                '                if (now < due) return due < grid ? due : grid;\n'
-                '                return now > ahead ? now : ahead;\n'
+                '                double ret = grid;\n'
+                '                if (grid <= 0 || !began) {\n'
+                '                    gZornWakeGrid.fetch_add(1, std::memory_order_relaxed);\n'
+                '                } else {\n'
+                '                    const double now = zornHostSeconds(mach_absolute_time()), start = zornHostSeconds(began);\n'
+                '                    if (now - start > 1.0) {\n'
+                '                        gZornWakeGrid.fetch_add(1, std::memory_order_relaxed);\n'
+                '                    } else {\n'
+                '                        const double due = start + refresh - 0.0005, ahead = start + 1.25 * refresh + 0.001;\n'
+                '                        if (now < due) {\n'
+                '                            gZornWakeDue.fetch_add(1, std::memory_order_relaxed);\n'
+                '                            ret = due < grid ? due : grid;\n'
+                '                        } else {\n'
+                '                            gZornWakeAhead.fetch_add(1, std::memory_order_relaxed);\n'
+                '                            ret = now > ahead ? now : ahead;\n'
+                '                        }\n'
+                '                    }\n'
+                '                }\n'
+                '                if (wc == 1 || wc == 120) {\n'
+                '                    fprintf(stderr, "K80NM ca_wake_stat calls=%llu begin=%llu grid=%llu due=%llu ahead=%llu\\n",\n'
+                '                            (unsigned long long)wc,\n'
+                '                            (unsigned long long)gZornBeginCalls.load(std::memory_order_relaxed),\n'
+                '                            (unsigned long long)gZornWakeGrid.load(std::memory_order_relaxed),\n'
+                '                            (unsigned long long)gZornWakeDue.load(std::memory_order_relaxed),\n'
+                '                            (unsigned long long)gZornWakeAhead.load(std::memory_order_relaxed));\n'
+                '                    fflush(stderr);\n'
+                '                }\n'
+                '                return ret;\n'
                 '            }));\n'
                 '            fprintf(stderr, "K80NM ca_wakeup on (8.33 ms)\\n");\n'
                 '        } else {\n'
@@ -1032,33 +1451,18 @@ def stage_and_patch_source() -> Path:
     )
     text = checked_replace(
         text,
-        '    static BOOL sScheduledPresentEnabled = YES;\n'
-        '    static dispatch_once_t sSchedPresentOnce;\n'
-        '    dispatch_once(&sSchedPresentOnce, ^{\n'
-        '        const char *optIn = getenv("NATIVE_METAL_SCHEDULED_PRESENT");\n'
-        '        const char *forceSync = getenv("NATIVE_METAL_PRESENT_CPU_SYNC");\n'
-        '        const char *forcePost = getenv("NATIVE_METAL_POST_COMPLETE_PRESENT");\n'
-        '        if ((optIn && optIn[0] == \'0\') ||\n'
-        '            (forceSync && forceSync[0] == \'1\') ||\n'
-        '            (forcePost && forcePost[0] == \'1\')) {\n'
-        '            sScheduledPresentEnabled = NO;\n'
-        '        }\n'
-        '    });',
-        '    static BOOL sScheduledPresentEnabled = YES;\n'
-        '    static dispatch_once_t sSchedPresentOnce;\n'
-        '    dispatch_once(&sSchedPresentOnce, ^{\n'
-        '        const char *optIn = getenv("NATIVE_METAL_SCHEDULED_PRESENT");\n'
-        '        const char *forceSync = getenv("NATIVE_METAL_PRESENT_CPU_SYNC");\n'
-        '        const char *forcePost = getenv("NATIVE_METAL_POST_COMPLETE_PRESENT");\n'
-        '        if ((optIn && optIn[0] == \'0\') ||\n'
-        '            (forceSync && forceSync[0] == \'1\') ||\n'
-        '            (forcePost && forcePost[0] == \'1\')) {\n'
-        '            sScheduledPresentEnabled = NO;\n'
-        '        }\n'
-        '    });',
-        'mm scheduled-present default on iOS (IO-coherent single-ring)',
+        '        const char *prog = getprogname();\n'
+        '        const BOOL isWs = (prog && strcmp(prog, "WindowServer") == 0);',
+        '        const char *prog = getprogname();\n'
+        '        const BOOL isWs = (prog && (strcmp(prog, "WindowServer") == 0 || strcmp(prog, "backboardd") == 0));',
+        'mm recommendedMaxWorkingSetSize backboardd',
     )
-    # Guard the 7 iOS-unavailable Metal SDK methods/enums without losing functionality.
+    text = text.replace(
+        '    static BOOL sScheduledPresentEnabled = YES;',
+        '    static BOOL sScheduledPresentEnabled = YES;',
+    ) if False else text
+    # PR #74 already defaults scheduled present ON for Adreno 750 via nm_v2_scheduled_present_enabled(chipId).
+    # Guard the iOS-unavailable Metal SDK methods/enums without losing functionality.
     text = checked_replace(
         text,
         '- (BOOL)supportsExtendedXR10Formats { return YES; }',
@@ -1111,6 +1515,18 @@ def stage_and_patch_source() -> Path:
     )
     text = checked_replace(
         text,
+        '        } else if ((scope & MTLBarrierScopeRenderTargets) == 0 &&',
+        '        } else if ((scope & (MTLBarrierScope)(1UL << 2)) == 0 &&',
+        'mm MTLBarrierScopeRenderTargets #2',
+    )
+    text = checked_replace(
+        text,
+        '    [self memoryBarrierWithScope:(allColorAttachments ? MTLBarrierScopeRenderTargets : MTLBarrierScopeBuffers)',
+        '    [self memoryBarrierWithScope:(allColorAttachments ? (MTLBarrierScope)(1UL << 2) : MTLBarrierScopeBuffers)',
+        'mm MTLBarrierScopeRenderTargets #3',
+    )
+    text = checked_replace(
+        text,
         '- (void)textureBarrier {\n'
         '    [self memoryBarrierWithScope:MTLBarrierScopeRenderTargets\n'
         '                     afterStages:MTLRenderStageFragment\n'
@@ -1144,6 +1560,35 @@ def stage_and_patch_source() -> Path:
     )
     text = checked_replace(
         text,
+        'static inline BOOL nm_v2_is_ws_linear_iosurface_write(NMV2Texture *tex) {\n'
+        '    if (__builtin_expect(!nm_v2_is_window_server_proc() && !nm_v2_is_replayd_proc(), 1)) return NO;',
+        'static inline BOOL nm_v2_is_ws_linear_iosurface_write(NMV2Texture *tex) {\n'
+        '#if TARGET_OS_IOS\n'
+        '    (void)tex;\n'
+        '    return NO;\n'
+        '#endif\n'
+        '    if (__builtin_expect(!nm_v2_is_window_server_proc() && !nm_v2_is_replayd_proc(), 1)) return NO;',
+        'mm disable macOS capture sync on iOS swapchain',
+    )
+    if TILE64K or TILE64K_FBADAPT:
+        text = checked_replace(
+            text,
+            '        const BOOL isSmallHeapRt =\n'
+            '            ((uint64_t)desc.width * (uint64_t)desc.height) < 32768ULL;',
+            '        const BOOL isSmallHeapRt =\n'
+            '            ((uint64_t)desc.width * (uint64_t)desc.height) <= 65536ULL;',
+            'mm raise isSmallHeapRt to 64K px for iOS 3x',
+        )
+        text = checked_replace(
+            text,
+            '    const BOOL isSmallHeapMipRt =\n'
+            '        ((uint64_t)desc.width * (uint64_t)desc.height) < 32768ULL;',
+            '    const BOOL isSmallHeapMipRt =\n'
+            '        ((uint64_t)desc.width * (uint64_t)desc.height) <= 65536ULL;',
+            'mm raise isSmallHeapMipRt to 64K px for iOS 3x',
+        )
+    text = checked_replace(
+        text,
         '    if (!port || !nm_check_publish_marker()) {\n'
         '        return nil;\n'
         '    }\n'
@@ -1159,6 +1604,7 @@ def stage_and_patch_source() -> Path:
         '    if (!deviceObj) {\n'
         '        return nil;\n'
         '    }\n'
+        '    state->_device = deviceObj;\n'
         '    objc_setAssociatedObject(deviceObj, &kNMV2DeviceStateKey, state,\n'
         '                             OBJC_ASSOCIATION_RETAIN_NONATOMIC);\n'
         '    nm_v2_fill_base_limits(deviceObj);\n'
@@ -1216,6 +1662,7 @@ def stage_and_patch_source() -> Path:
         '            fflush(stderr);\n'
         '            return nil;\n'
         '        }\n'
+        '        state->_device = deviceObj;\n'
         '        objc_setAssociatedObject(deviceObj, &kNMV2DeviceStateKey, state,\n'
         '                                 OBJC_ASSOCIATION_RETAIN_NONATOMIC);\n'
         '        nm_v2_fill_base_limits(deviceObj);\n'
@@ -1245,6 +1692,7 @@ def stage_and_patch_source() -> Path:
         '    if (!deviceObj) {\n'
         '        return nil;\n'
         '    }\n'
+        '    state->_device = deviceObj;\n'
         '    objc_setAssociatedObject(deviceObj, &kNMV2DeviceStateKey, state,\n'
         '                             OBJC_ASSOCIATION_RETAIN_NONATOMIC);\n'
         '    nm_v2_fill_base_limits(deviceObj);\n'
@@ -1305,7 +1753,7 @@ def main() -> None:
     llvm_readobj = find_llvm_tool('llvm-readobj')
     llvm_nm = find_llvm_tool('llvm-nm')
 
-    print('[1/5] Staging and patching PadNativeMetal for zorn iOS 26 (ABI v1)...', flush=True)
+    print('[1/5] Staging and patching NativeMetal v421 for zorn iOS 26 (ABI v1)...', flush=True)
     src = stage_and_patch_source()
 
     print('[2/5] Building Rust native-metal-v2-ffi (arm64e-apple-ios-pauth, native PAC)...', flush=True)
@@ -1528,7 +1976,7 @@ def main() -> None:
                 'target': 'ios26',
                 'board': 'zorn',
                 'chip_id': '0x43051401',
-                'compiler': 'air-to-nir-v9-a750+mesa-85fda3b36405',
+                'compiler': 'air-to-nir-v115-a750+mesa-85fda3b36405+nm-2728550b',
                 'bundle_uuid': bin_uuid,
             },
             indent=2,
@@ -1591,6 +2039,7 @@ def main() -> None:
                 'bundle_uuid': bin_uuid,
                 'pac': {'blra': blraaz, 'reta': retab, 'source': 'Objective-C++ compiler output',
                         'sha256': hashlib.sha256(assembly.read_bytes()).hexdigest()},
+                'native_metal_commit': NATIVE_METAL_COMMIT,
                 'scoped_v1': SCOPED_V1,
             },
             indent=2,

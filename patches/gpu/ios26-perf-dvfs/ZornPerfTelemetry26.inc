@@ -29,6 +29,7 @@ extern volatile uint32_t zorn_gpu_llcc_diag[8];
 extern volatile uint32_t zorn_gpu_gbif_diag[6];
 extern volatile uint32_t zorn_dpu_smmu_state;
 extern volatile uint32_t zorn_dpu_zc_stats[8];
+volatile uint32_t zorn_swapwait_stats[6] = {};
 int zorn26_tsens_cpu_peak_deci_c(void);
 }
 
@@ -64,7 +65,7 @@ static unsigned zorn26FormatGpuErr(char *line, unsigned cap)
     }
     if (!errMask && !impFails && badMethod == 99u && !rd[11] && !id[0])
         return 0;
-    const int bytes = snprintf(line, cap,
+    int bytes = snprintf(line, cap,
         "K80 GPUERR stop=%u/%x/%u hb=%u flg=%x hwf=%x st=%x irq=%x f=%u/%u rp=%u/%u io=%x@%x id=%x/%u/%x@%x/%x/%x/%x fw=%u/%u imp=%llu/%llu m%u=%u(%x)\r\n",
         rd[11], __atomic_load_n(&zorn_ring_stop_sub, __ATOMIC_RELAXED), id[0],
         __atomic_load_n(&zorn_ring_handover_busy, __ATOMIC_RELAXED),
@@ -111,7 +112,7 @@ static unsigned zorn26PerfTelemetryLine(char *line, unsigned cap)
         const int cpuT = zorn26_tsens_cpu_deci_c();
         const int peakT = zorn26_tsens_cpu_peak_deci_c();
         const int gpuT = zorn26_tsens_gpu_deci_c();
-        const int bytes = snprintf(line, cap,
+        int bytes = snprintf(line, cap,
             "K80 DVFSDBG cT=%d.%d pT=%d.%d gT=%d.%d cst=%u ui=%u c=%u/%u(%u),%u/%u(%u),%u/%u(%u),%u/%u(%u) ch=%u/%u ec=%u sc=%u l3=%u/%u ddr=%u:%u(%u/%u) gst=%u g=%u/%u b=%u busy=%u xo=%u gv=%u/%u/%u r=%u e=%x llcc=%u/%u ab=%u/%u(%u:%u/%u) load=%llu/%llu/%llu/%llu idleReset=%u/%u/%u/%u/%u qfix=%u dropBusy=%u\r\n",
             cpuT / 10, (cpuT >= 0 ? cpuT : -cpuT) % 10,
             peakT / 10, (peakT >= 0 ? peakT : -peakT) % 10,
@@ -241,7 +242,7 @@ static unsigned zorn26PerfTelemetryLine(char *line, unsigned cap)
     const uint32_t zcMaps = __atomic_load_n(&zorn_dpu_zc_stats[2], __ATOMIC_RELAXED);
     const uint32_t zcFail = __atomic_load_n(&zorn_dpu_zc_stats[3], __ATOMIC_RELAXED);
     const uint32_t zcFsr = __atomic_load_n(&zorn_dpu_zc_stats[5], __ATOMIC_RELAXED);
-    const int bytes = snprintf(line, cap,
+    int bytes = snprintf(line, cap,
         "K80 FPSDBG fps=%u.%u df=%u dt=%u q=%u b=%u lw=%u lc=%u pw=%u/%u/%u/%u acq=%u show=%u coh=%u wc=%u qs=%u zc=%x:%u/%u/%u/%u(%x) thr=%u sub=%llu/%u(%u/%u/%u) sp=%u/%u/%u wf=%u/%u/%u wcr=%u tw=%llu tch=%u/%u/%u/m%u(%x)/iq%x:%u/%u qa=%u/%u qc=%x si=%x/%u/%u se=%x/%x/%x mv=%u/%u/%u/%u drag=%u/%llu/%u/%llu/%u/%u/%u/%u\r\n",
         fps10 / 10, fps10 % 10, df, dtMs,
         dQ / denom, dBeat / denom, dLw / denom, dLc / denom,
@@ -264,5 +265,20 @@ static unsigned zorn26PerfTelemetryLine(char *line, unsigned cap)
         motion[0], motion[1], motion[2], motion[3],
         drag.count, (unsigned long long)drag.totalUs, drag.slowCount, (unsigned long long)drag.slowUs,
         drag.maxUs, drag.over16, drag.over33, drag.lost);
+    if (bytes > 0 && unsigned(bytes) < cap) {
+        const uint32_t swTot = __atomic_load_n(&zorn_swapwait_stats[0], __ATOMIC_RELAXED);
+        if (swTot != 0u && unsigned(bytes) + 64u < cap) {
+            const int extra = snprintf(line + bytes, cap - unsigned(bytes),
+                "K80 SWWAIT %u/%u/%u/%u/%u:%x\r\n",
+                swTot,
+                __atomic_load_n(&zorn_swapwait_stats[1], __ATOMIC_RELAXED),
+                __atomic_load_n(&zorn_swapwait_stats[2], __ATOMIC_RELAXED),
+                __atomic_load_n(&zorn_swapwait_stats[3], __ATOMIC_RELAXED),
+                __atomic_load_n(&zorn_swapwait_stats[4], __ATOMIC_RELAXED),
+                __atomic_load_n(&zorn_swapwait_stats[5], __ATOMIC_RELAXED));
+            if (extra > 0 && unsigned(bytes + extra) < cap)
+                bytes += extra;
+        }
+    }
     return (bytes > 0 && unsigned(bytes) < cap) ? unsigned(bytes) : 0;
 }

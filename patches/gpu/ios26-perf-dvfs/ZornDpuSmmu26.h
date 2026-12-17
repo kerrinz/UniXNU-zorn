@@ -21,6 +21,7 @@
 extern "C" bool zorn26_scan_hold(MiniIOSurface *);
 extern "C" void zorn26_scan_drop(MiniIOSurface *);
 extern "C" void zorn26_arm_dpu_settle(void);
+extern "C" void zorn26_note_swap_promoted(void);
 #endif
 
 static inline void copyLogicalRow481(const uint8_t *, uint32_t *, uint32_t);
@@ -460,6 +461,7 @@ static void promotePending(bool recordTe)
 #ifdef ZORN_SCAN_LEASE
     __atomic_store_n(&ZornScanLease26::shown, zorn26_bench_generation(gState.shownSurface), __ATOMIC_RELEASE);
     __atomic_store_n(&ZornScanLease26::pending, 0u, __ATOMIC_RELEASE);
+    zorn26_note_swap_promoted();
 #endif
     if (prior) dropShown(prior);
     thread_wakeup((event_t)&gState);

@@ -4,6 +4,7 @@
 uint32_t ZornScanLease26::shown{};
 uint32_t ZornScanLease26::pending{};
 uint32_t ZornScanLease26::queued{};
+extern "C" volatile uint32_t zorn_swapwait_stats[6];
 extern "C" bool zorn26_reclaim_scan_for(uint32_t target)
 {
     auto *fb = gFramebuffer;
@@ -28,6 +29,12 @@ extern "C" bool zorn26_reclaim_scan_for(uint32_t target)
             ok = ZornDpuSmmu26::gState.shownSlot < 0 ||
                 (zorn26_native_writer_ready527(fb) && ZornDpuSmmu26::seedBack(fb) &&
                  ZornDpuSmmu26::revertToBack());
+            if (ok && ZornDpuSmmu26::gState.shownSlot < 0) {
+                const uint32_t pres = __atomic_load_n(&fb->fZornPresentedSwapID, __ATOMIC_ACQUIRE);
+                if (pres != 0 && int32_t(pres - __atomic_load_n(&fb->fZornRetiredSwapID, __ATOMIC_ACQUIRE)) > 0)
+                    __atomic_store_n(&fb->fZornRetiredSwapID, pres, __ATOMIC_RELEASE);
+                thread_wakeup((event_t)&fb->fZornPresentedSwapID);
+            }
         }
     }
     if (ZornDpuSmmu26::uncertain())
@@ -154,4 +161,108 @@ extern "C" void zorn26_arm_dpu_settle(void)
     thread_call_enter_delayed_with_leeway(
         zorn26DpuSettleCall, nullptr, due,
         TIMEOUT_NO_LEEWAY, THREAD_CALL_DELAY_SYS_CRITICAL);
+}
+
+extern "C" void zorn26_note_swap_pending(uint32_t swapId)
+{
+    auto *fb = gFramebuffer;
+    if (fb && swapId)
+        __atomic_store_n(&fb->fZornPendingSwapID, swapId, __ATOMIC_RELEASE);
+}
+
+extern "C" void zorn26_note_swap_promoted(void)
+{
+    auto *fb = gFramebuffer;
+    if (!fb) return;
+    const uint32_t pendingId = __atomic_exchange_n(&fb->fZornPendingSwapID, 0u, __ATOMIC_ACQ_REL);
+    if (pendingId == 0u) return;
+    const uint32_t prev = __atomic_load_n(&fb->fZornPresentedSwapID, __ATOMIC_ACQUIRE);
+    if (prev != 0u && int32_t(prev - __atomic_load_n(&fb->fZornRetiredSwapID, __ATOMIC_ACQUIRE)) > 0)
+        __atomic_store_n(&fb->fZornRetiredSwapID, prev, __ATOMIC_RELEASE);
+    if (int32_t(pendingId - prev) > 0)
+        __atomic_store_n(&fb->fZornPresentedSwapID, pendingId, __ATOMIC_RELEASE);
+    thread_wakeup((event_t)&fb->fZornPresentedSwapID);
+}
+
+extern "C" void zorn26_note_swap_copied(uint32_t swapId)
+{
+    auto *fb = gFramebuffer;
+    if (!fb || !swapId) return;
+    if (int32_t(swapId - __atomic_load_n(&fb->fZornPresentedSwapID, __ATOMIC_ACQUIRE)) > 0)
+        __atomic_store_n(&fb->fZornPresentedSwapID, swapId, __ATOMIC_RELEASE);
+    if (int32_t(swapId - __atomic_load_n(&fb->fZornRetiredSwapID, __ATOMIC_ACQUIRE)) > 0)
+        __atomic_store_n(&fb->fZornRetiredSwapID, swapId, __ATOMIC_RELEASE);
+    thread_wakeup((event_t)&fb->fZornPresentedSwapID);
+}
+
+extern "C" IOReturn zorn26_swap_wait(IOMobileFramebuffer *fb, uint32_t id, uint64_t flags)
+{
+    __atomic_fetch_add(&zorn_swapwait_stats[0], 1u, __ATOMIC_RELAXED);
+    __atomic_store_n(&zorn_swapwait_stats[5], uint32_t(flags), __ATOMIC_RELAXED);
+    static uint32_t mode = 1u;
+    static bool modeRead = false;
+    if (!modeRead) {
+        modeRead = true;
+        PE_parse_boot_argn("zorn_swapwait", &mode, sizeof(mode));
+    }
+    if (mode == 0u || !fb || !ZornDpuSmmu26::isActive() ||
+        __atomic_load_n(&fb->fZornPresenterStopped, __ATOMIC_ACQUIRE) || id == 0u) {
+        __atomic_fetch_add(&zorn_swapwait_stats[1], 1u, __ATOMIC_RELAXED);
+        return kIOReturnSuccess;
+    }
+    const uint32_t ended = __atomic_load_n(&fb->fZornEndedSwapID, __ATOMIC_ACQUIRE);
+    if (ended == 0u || int32_t(id - ended) > 0) {
+        __atomic_fetch_add(&zorn_swapwait_stats[1], 1u, __ATOMIC_RELAXED);
+        return kIOReturnSuccess;
+    }
+    const bool nonblock = (flags & 0x80000000ULL) != 0;
+    const uint32_t waitType = uint32_t(flags & 0x7fffffffULL);
+    auto isDone = [&]() -> bool {
+        if (!ZornDpuSmmu26::isActive() || __atomic_load_n(&fb->fZornPresenterStopped, __ATOMIC_ACQUIRE))
+            return true;
+        if (waitType == 1u)
+            return int32_t(__atomic_load_n(&fb->fZornPresentedSwapID, __ATOMIC_ACQUIRE) - id) >= 0;
+        return int32_t(__atomic_load_n(&fb->fZornRetiredSwapID, __ATOMIC_ACQUIRE) - id) >= 0;
+    };
+    if (!isDone() && __atomic_load_n(&ZornScanLease26::pending, __ATOMIC_ACQUIRE) != 0 &&
+        fb->fLock && IOLockTryLock(fb->fLock)) {
+        (void)ZornDpuSmmu26::trySettlePending(false);
+        IOLockUnlock(fb->fLock);
+    }
+    if (isDone()) {
+        __atomic_fetch_add(&zorn_swapwait_stats[1], 1u, __ATOMIC_RELAXED);
+        return kIOReturnSuccess;
+    }
+    if (nonblock) {
+        __atomic_fetch_add(&zorn_swapwait_stats[2], 1u, __ATOMIC_RELAXED);
+        return (mode == 2u) ? kIOReturnBusy : kIOReturnNotReady;
+    }
+    if (waitType != 1u && int32_t(__atomic_load_n(&fb->fZornEndedSwapID, __ATOMIC_ACQUIRE) - id) <= 0) {
+        __atomic_fetch_add(&zorn_swapwait_stats[2], 1u, __ATOMIC_RELAXED);
+        return (mode == 2u) ? kIOReturnBusy : kIOReturnNotReady;
+    }
+    __atomic_fetch_add(&zorn_swapwait_stats[3], 1u, __ATOMIC_RELAXED);
+    uint64_t startNs = 0, nowNs = 0;
+    absolutetime_to_nanoseconds(mach_absolute_time(), &startNs);
+    for (;;) {
+        if (isDone()) {
+            __atomic_fetch_add(&zorn_swapwait_stats[1], 1u, __ATOMIC_RELAXED);
+            return kIOReturnSuccess;
+        }
+        if (__atomic_load_n(&ZornScanLease26::pending, __ATOMIC_ACQUIRE) != 0 &&
+            fb->fLock && IOLockTryLock(fb->fLock)) {
+            (void)ZornDpuSmmu26::trySettlePending(false);
+            IOLockUnlock(fb->fLock);
+            if (isDone()) {
+                __atomic_fetch_add(&zorn_swapwait_stats[1], 1u, __ATOMIC_RELAXED);
+                return kIOReturnSuccess;
+            }
+        }
+        absolutetime_to_nanoseconds(mach_absolute_time(), &nowNs);
+        if (nowNs - startNs >= 50000000ULL) {
+            __atomic_fetch_add(&zorn_swapwait_stats[4], 1u, __ATOMIC_RELAXED);
+            return kIOReturnTimeout;
+        }
+        ZornDpuSmmu26::sleepExactUs((event_t)&fb->fZornPresentedSwapID, 150u);
+    }
 }
