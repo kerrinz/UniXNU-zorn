@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
-"""Build Route 3 NativeMetal (UniXNU/NativeMetal v417 -> Adreno 750 0x43051401) for Redmi K80 (zorn) iOS 26 (arm64e).
+"""Build Route 3 NativeMetal (UniXNU/NativeMetal -> Adreno 750 0x43051401) for Redmi K80 (zorn) iOS 26 (arm64e).
 
 Architecture (zero metal2vulkan, zero Vulkan/Turnip runtime, zero libLLVM, zero IOGPU.framework):
   - objc/NativeAdrenoMetalV2 : arm64e Objective-C++ _MTLDevice plugin (iOS 26 flat bundle)
-  - cpp/air-to-nir           : Direct Apple AIR -> Mesa NIR -> Adreno 750 IR3 compiler + Format-v3 cache (v115)
+  - cpp/air-to-nir           : Direct Apple AIR -> Mesa NIR -> Adreno 750 IR3 compiler + upstream shader cache
   - cpp/pm4-a740             : Adreno 750 (a7xx_gen3) PM4 command-stream emitter (Concurrent Binning + GMEM + UBWC4 + Sysmem)
   - rust/native-metal-v2-ffi : Checked C ABI bridge + lock-free metal-plan + unlocked backend-xnu-adreno
                                (native arm64e-apple-ios-pauth PAC via rust-nightly-20261103)
-  - Mesa 85fda3b36405        : Prebuilt arm64e-apple-ios26.0 compiler-only static libs
+  - Mesa 85fda3b36405        : arm64e-apple-ios26.0 compiler-only static libs
 """
+import argparse
 import concurrent.futures
 import hashlib
 import json
@@ -19,8 +20,12 @@ import re
 import shutil
 import subprocess
 import sys
+import tarfile
+import tempfile
 
-NATIVE_METAL_COMMIT = '9ab2d5afa41a32601cbdb9a6d870a22409c403e9'
+from zorn_mesa_compiler import IR3_PATCH_COMMIT, MESA_COMPILER_LIBS
+
+NATIVE_METAL_COMMIT = 'bb5a94e9436866d5ed7327c5229421c84f547f07'
 WORKSPACE = Path(os.environ.get('UNIXNU_WORKSPACE', Path(__file__).resolve().parents[2]))
 REPO = Path(__file__).resolve().parents[1]
 UPSTREAM = Path(os.environ.get('UNIXNU_UPSTREAM', WORKSPACE / 'UniXNU'))
@@ -32,42 +37,30 @@ NATIVE_METAL_DRV = Path(
 TOOL_ROOT = WORKSPACE / 'out/zorn/ios26-feasibility-20261107/toolchains'
 RUST_BIN = TOOL_ROOT / 'rust-nightly-20261103/bin'
 TARGET_JSON = WORKSPACE / 'out/zorn/ios26-feasibility-20261107/reference/houji/graphics/ios26/arm64e-apple-ios-pauth.json'
-MESA_SRC = WORKSPACE / 'out/zorn/turnip-upstream/src'
-MESA_BLD = WORKSPACE / 'out/zorn/turnip-upstream/build'
 SCOPED_V1 = os.environ.get('ZORN_METAL_SCOPED_V1') == '1'
 GMEM5_FB = os.environ.get('ZORN_METAL_GMEM5_FB') == '1'
 GMEM5_FB_MULTI = os.environ.get('ZORN_METAL_GMEM5_FB_MULTI') == '1'
 CA_TRIPLE = os.environ.get('ZORN_METAL_CA_TRIPLE') == '1'
 CA_FREE_WAKEUP = os.environ.get('ZORN_METAL_CA_FREE_WAKEUP') == '1'
 CA_LOWLAT_OFF = os.environ.get('ZORN_METAL_CA_LOWLAT_OFF') == '1'
+MAINLINE_IR3 = os.environ.get('ZORN_METAL_MAINLINE_IR3') == '1'
 TILE64K = os.environ.get('ZORN_METAL_TILE64K') == '1'
 TILE64K_FBADAPT = os.environ.get('ZORN_METAL_TILE64K_FBADAPT') == '1'
-OUT = Path(os.environ['ZORN_METAL_OUT']) if os.environ.get('ZORN_METAL_OUT') else WORKSPACE / (
-    'out/zorn/v421-scoped-gmem5-triple2/native-metal-r3' if (SCOPED_V1 and GMEM5_FB and CA_TRIPLE and CA_FREE_WAKEUP and CA_LOWLAT_OFF)
-    else 'out/zorn/v421-scoped-gmem5m-wakeup/native-metal-r3' if (SCOPED_V1 and GMEM5_FB and GMEM5_FB_MULTI and CA_TRIPLE and CA_FREE_WAKEUP)
-    else 'out/zorn/v421-scoped-gmem5-tile64k/native-metal-r3' if (SCOPED_V1 and GMEM5_FB and TILE64K_FBADAPT and CA_TRIPLE and CA_FREE_WAKEUP)
-    else 'out/zorn/v421-scoped-gmem5-tile64k-pure/native-metal-r3' if (SCOPED_V1 and GMEM5_FB and TILE64K and not TILE64K_FBADAPT and CA_TRIPLE and CA_FREE_WAKEUP)
-    else 'out/zorn/v421-scoped-gmem5-wakeup/native-metal-r3' if (SCOPED_V1 and GMEM5_FB and CA_TRIPLE and CA_FREE_WAKEUP)
-    else 'out/zorn/v421-scoped-wakeup/native-metal-r3' if (SCOPED_V1 and CA_TRIPLE and CA_FREE_WAKEUP)
-    else 'out/zorn/v417-scoped-triple/native-metal-r3' if (SCOPED_V1 and CA_TRIPLE)
-    else 'out/zorn/v417-scoped/native-metal-r3' if SCOPED_V1
-    else 'out/zorn/v417/native-metal-r3'
+OUT = Path(os.environ['ZORN_METAL_OUT']) if os.environ.get('ZORN_METAL_OUT') else WORKSPACE / 'out/zorn' / f'native-metal-{NATIVE_METAL_COMMIT[:7]}' / (
+    'v421-scoped-gmem5-triple2/native-metal-r3' if (SCOPED_V1 and GMEM5_FB and CA_TRIPLE and CA_FREE_WAKEUP and CA_LOWLAT_OFF)
+    else 'v421-scoped-gmem5m-wakeup/native-metal-r3' if (SCOPED_V1 and GMEM5_FB and GMEM5_FB_MULTI and CA_TRIPLE and CA_FREE_WAKEUP)
+    else 'v421-scoped-gmem5-tile64k/native-metal-r3' if (SCOPED_V1 and GMEM5_FB and TILE64K_FBADAPT and CA_TRIPLE and CA_FREE_WAKEUP)
+    else 'v421-scoped-gmem5-tile64k-pure/native-metal-r3' if (SCOPED_V1 and GMEM5_FB and TILE64K and not TILE64K_FBADAPT and CA_TRIPLE and CA_FREE_WAKEUP)
+    else 'v421-scoped-gmem5-wakeup/native-metal-r3' if (SCOPED_V1 and GMEM5_FB and CA_TRIPLE and CA_FREE_WAKEUP)
+    else 'v421-scoped-wakeup/native-metal-r3' if (SCOPED_V1 and CA_TRIPLE and CA_FREE_WAKEUP)
+    else 'v417-scoped-triple/native-metal-r3' if (SCOPED_V1 and CA_TRIPLE)
+    else 'v417-scoped/native-metal-r3' if SCOPED_V1
+    else 'v417/native-metal-r3'
 )
 
-MESA_COMPILER_LIBS = [
-    'src/freedreno/ir3/libfreedreno_ir3.a',
-    'src/freedreno/isa/libir3encode.a',
-    'src/freedreno/isa/libir3decode.a',
-    'src/freedreno/common/libfreedreno_common.a',
-    'src/freedreno/fdl/libfreedreno_layout.a',
-    'src/compiler/nir/libnir.a',
-    'src/compiler/isaspec/libisaspec.a',
-    'src/compiler/libcompiler.a',
-    'src/util/libmesa_util.a',
-    'src/c11/impl/libmesa_util_c11.a',
-    'src/util/libmesa_util_simd.a',
-    'src/util/blake3/libblake3.a',
-]
+if MAINLINE_IR3 and not os.environ.get('ZORN_METAL_OUT'):
+    # The stock packer recognizes Route 3 by the object's parent directory.
+    OUT = OUT.parent / 'mainline-ir3' / OUT.name
 
 
 def checked_replace(text: str, old: str, new: str, label: str = '') -> str:
@@ -86,9 +79,17 @@ def find_llvm_tool(name: str) -> str:
 
 def stage_and_patch_source() -> Path:
     src = OUT / 'src'
-    if src.exists():
-        shutil.rmtree(src)
-    shutil.copytree(NATIVE_METAL_DRV, src, ignore=shutil.ignore_patterns('.git', 'target'))
+    OUT.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryFile() as archive:
+        subprocess.run(
+            ['git', '-C', str(NATIVE_METAL_DRV), 'archive', '--format=tar', NATIVE_METAL_COMMIT],
+            stdout=archive, check=True,
+        )
+        archive.seek(0)
+        if src.exists():
+            shutil.rmtree(src)
+        with tarfile.open(fileobj=archive) as source:
+            source.extractall(src, filter='data')
 
     # 1. backend-xnu-adreno/src/abi.rs: add ABI v1 constants and 416 B legacy submit struct.
     abi_rs = src / 'rust/backend-xnu-adreno/src/abi.rs'
@@ -158,12 +159,6 @@ def stage_and_patch_source() -> Path:
     # 2. backend-xnu-adreno/src/transport.rs: enable iOS + direct ZornGen7AppIoService26 transport.
     tr_rs = src / 'rust/backend-xnu-adreno/src/transport.rs'
     text = tr_rs.read_text()
-    text = checked_replace(
-        text,
-        '#[cfg(target_os = "macos")]\npub mod iokit {',
-        '#[cfg(any(target_os = "macos", target_os = "ios"))]\npub mod iokit {',
-        'transport.rs cfg ios',
-    )
     text = checked_replace(
         text,
         '    const KERN_SUCCESS: KernReturn = 0;\n'
@@ -488,10 +483,9 @@ def stage_and_patch_source() -> Path:
     )
     tr_rs.write_text(text)
 
-    # 3. backend-xnu-adreno/src/lib.rs: iOS cfg + ABI v1 support + backboardd compositor detection.
+    # 3. backend-xnu-adreno/src/lib.rs: adapt the board ABI v1 transport.
     backend_rs = src / 'rust/backend-xnu-adreno/src/lib.rs'
     text = backend_rs.read_text()
-    text = text.replace('target_os = "macos"', 'any(target_os = "macos", target_os = "ios")')
     text = checked_replace(
         text,
         '    NativeAdrenoAbiPriority,\n'
@@ -507,13 +501,6 @@ def stage_and_patch_source() -> Path:
         '    NATIVE_ADRENO_ABI_VERSION, NATIVE_ADRENO_ABI_VERSION_V1, NATIVE_ADRENO_ABI_V1_MAX_BUFFERS,\n'
         '    NATIVE_ADRENO_HANDOFF_BASE, NATIVE_ADRENO_SUBMIT_SCOPED_IMPORTS,',
         'backend lib.rs import V1 constants',
-    )
-    text = checked_replace(
-        text,
-        '        core::ffi::CStr::from_ptr(p).to_bytes() == b"WindowServer"',
-        '        let name = core::ffi::CStr::from_ptr(p).to_bytes();\n'
-        '        name == b"WindowServer" || name == b"backboardd"',
-        'backend lib.rs backboardd compositor',
     )
     text = checked_replace(
         text,
@@ -925,10 +912,9 @@ def stage_and_patch_source() -> Path:
         )
     backend_rs.write_text(text)
 
-    # 4. rust/native-metal-v2-ffi/src/lib.rs: enable iOS target_os everywhere macOS was gated.
+    # 4. rust/native-metal-v2-ffi/src/lib.rs: add board diagnostics.
     ffi_rs = src / 'rust/native-metal-v2-ffi/src/lib.rs'
     text = ffi_rs.read_text()
-    text = text.replace('target_os = "macos"', 'any(target_os = "macos", target_os = "ios")')
     text = checked_replace(
         text,
         '        #[cfg(all(any(target_os = "macos", target_os = "ios"), not(test), not(feature = "host-mock")))]\n'
@@ -1174,74 +1160,19 @@ def stage_and_patch_source() -> Path:
             )
         emitter.write_text(emitter_text)
 
-    # 4c. cpp/air-to-nir/src/ir3_pipeline.cpp: upstream NativeMetal@2728550b references
-    #     two downstream Mesa hooks not present in stock Mesa 85fda3b36405.
-    ir3_pipeline = src / 'cpp/air-to-nir/src/ir3_pipeline.cpp'
-    ir3_text = ir3_pipeline.read_text()
-    ir3_text = checked_replace(
-        ir3_text,
-        'void ir3_sched_set_tight_sy_cap(int cap);\n',
-        '__attribute__((weak)) void ir3_sched_set_tight_sy_cap(int cap) { (void)cap; }\n',
-        'ir3_pipeline.cpp weak stub ir3_sched_set_tight_sy_cap',
-    )
-    ir3_text = checked_replace(
-        ir3_text,
-        '        ir3_nir_cap_icache_loop_unroll(nir);\n',
-        '        // Dropped: ir3_nir_cap_icache_loop_unroll is absent in NativeMetal@2728550b / Mesa 85fda3b36405.\n',
-        'ir3_pipeline.cpp drop missing ir3_nir_cap_icache_loop_unroll',
-    )
-    ir3_pipeline.write_text(ir3_text)
-
     # 5. objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm: iOS 26 SDK + ZornGen7AppIoService26 adaptations.
     mm = src / 'objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm'
     text = mm.read_text()
     text = checked_replace(
         text,
-        '#import <IOSurface/IOSurface.h>',
-        '#include <TargetConditionals.h>\n'
-        '#if TARGET_OS_IPHONE\n'
-        '#import <IOSurface/IOSurfaceRef.h>\n'
-        '#import <IOSurface/IOSurfaceObjC.h>\n'
-        '#else\n'
-        '#import <IOSurface/IOSurface.h>\n'
-        '#endif',
-        'mm IOSurface headers',
+        '#include <mach/mach.h>\n',
+        '#include <mach/mach.h>\n#include <mach/mach_time.h>\n',
+        'mm board timing helpers',
     )
     text = checked_replace(
         text,
-        '#include <mach/mach_vm.h>',
-        '#if TARGET_OS_IPHONE\n'
-        '#include <mach/mach_time.h>\n'
-        '#include <mach/vm_map.h>\n'
-        'static inline kern_return_t nm_ios_mach_vm_region_recurse(\n'
-        '    vm_map_read_t task, mach_vm_address_t *addr, mach_vm_size_t *size,\n'
-        '    natural_t *depth, vm_region_recurse_info_t info, mach_msg_type_number_t *cnt) {\n'
-        '    vm_address_t a = (vm_address_t)*addr;\n'
-        '    vm_size_t s = (vm_size_t)*size;\n'
-        '    kern_return_t kr = vm_region_recurse_64(task, &a, &s, depth, info, cnt);\n'
-        '    *addr = (mach_vm_address_t)a;\n'
-        '    *size = (mach_vm_size_t)s;\n'
-        '    return kr;\n'
-        '}\n'
-        '#define mach_vm_region_recurse nm_ios_mach_vm_region_recurse\n'
-        '#else\n'
-        '#include <mach/mach_vm.h>\n'
-        '#endif',
-        'mm mach_vm_region_recurse',
-    )
-    text = checked_replace(
-        text,
-        '    const char *prog = getprogname();\n'
-        '    return (prog && strcmp(prog, "WindowServer") == 0) ? YES : NO;',
-        '    const char *prog = getprogname();\n'
-        '    return (prog && (strcmp(prog, "WindowServer") == 0 || strcmp(prog, "backboardd") == 0)) ? YES : NO;',
-        'mm realtime executors backboardd',
-    )
-    text = checked_replace(
-        text,
-        '@interface IOGPUMetalDevice : NSObject\n@end',
-        '#if TARGET_OS_IPHONE\n'
-        '@interface _MTLDevice : NSObject\n@end\n'
+        'static NSString *const kNMV2ErrorDomain',
+        '#if TARGET_OS_IOS\n'
         'static bool zornAdjacentPath(const char *name, char *path, size_t capacity) {\n'
         '    Dl_info info{};\n'
         '    if (!dladdr(reinterpret_cast<const void *>(&zornAdjacentPath), &info) || !info.dli_fname) return false;\n'
@@ -1428,135 +1359,46 @@ def stage_and_patch_source() -> Path:
         '        fflush(stderr);\n'
         '    }\n'
         '}\n'
+        '#endif\n\n'
+        'static NSString *const kNMV2ErrorDomain',
+        'mm zorn iOS helpers',
+    )
+    text = checked_replace(
+        text,
+        '- (NSUInteger)forwardProgressUsage { return 0; }',
+        '#if defined(__IPHONE_27_0) && __IPHONE_OS_VERSION_MAX_ALLOWED >= __IPHONE_27_0\n'
+        '- (MTLForwardProgressUsage)forwardProgressUsage { return (MTLForwardProgressUsage)0; }\n'
         '#else\n'
-        '@interface IOGPUMetalDevice : NSObject\n@end\n'
+        '- (NSUInteger)forwardProgressUsage { return 0; }\n'
         '#endif',
-        'mm _MTLDevice + zorn helpers',
+        'mm SDK 27 forward progress usage type',
     )
-    text = checked_replace(
-        text,
-        '        sIsWs = (prog != nullptr && strcmp(prog, "WindowServer") == 0);',
-        '        sIsWs = (prog != nullptr && (strcmp(prog, "WindowServer") == 0 || strcmp(prog, "backboardd") == 0));',
-        'mm is_window_server_proc backboardd',
-    )
-    text = checked_replace(
-        text,
-        '@interface NativeAdrenoMetalDevice : IOGPUMetalDevice',
-        '#if TARGET_OS_IPHONE\n'
-        '@interface NativeAdrenoMetalDevice : _MTLDevice\n'
-        '#else\n'
-        '@interface NativeAdrenoMetalDevice : IOGPUMetalDevice\n'
-        '#endif',
-        'mm NativeAdrenoMetalDevice superclass',
-    )
-    text = checked_replace(
-        text,
-        '        const char *prog = getprogname();\n'
-        '        const BOOL isWs = (prog && strcmp(prog, "WindowServer") == 0);',
-        '        const char *prog = getprogname();\n'
-        '        const BOOL isWs = (prog && (strcmp(prog, "WindowServer") == 0 || strcmp(prog, "backboardd") == 0));',
-        'mm recommendedMaxWorkingSetSize backboardd',
-    )
-    text = text.replace(
-        '    static BOOL sScheduledPresentEnabled = YES;',
-        '    static BOOL sScheduledPresentEnabled = YES;',
-    ) if False else text
     # PR #74 already defaults scheduled present ON for Adreno 750 via nm_v2_scheduled_present_enabled(chipId).
-    # Guard the iOS-unavailable Metal SDK methods/enums without losing functionality.
     text = checked_replace(
         text,
         '- (BOOL)supportsExtendedXR10Formats { return YES; }',
         '- (BOOL)supportsExtendedXR10Formats { return NO; }',
         'mm disable supportsExtendedXR10Formats',
     )
+    # Keep r394 Apple3 scoping on iOS 26: advertising Apple1..3 to SpringBoard triggers
+    # unmapped XR pixel formats (mtlFmt=550/542) on live icons and widgets.
     text = checked_replace(
         text,
-        '- (void)synchronizeResource:(id<MTLResource>)resource {',
-        '- (void)_nmSynchronizeResource:(id<MTLResource>)resource {',
-        'mm _nmSynchronizeResource def',
-    )
-    text = checked_replace(
-        text,
-        '- (void)synchronizeTexture:(id<MTLTexture>)texture slice:(NSUInteger)slice level:(NSUInteger)level {\n'
-        '    (void)slice; (void)level;\n'
-        '    [self synchronizeResource:texture];\n'
-        '}',
-        '- (void)synchronizeResource:(id<MTLResource>)resource {\n'
-        '    [self _nmSynchronizeResource:resource];\n'
-        '}\n'
-        '- (void)synchronizeTexture:(id<MTLTexture>)texture slice:(NSUInteger)slice level:(NSUInteger)level {\n'
-        '    (void)slice; (void)level;\n'
-        '    [self _nmSynchronizeResource:texture];\n'
-        '}',
-        'mm synchronizeTexture impl',
-    )
-    text = checked_replace(
-        text,
-        '- (void)optimizeContentsForCPUAccess:(id<MTLTexture>)texture {\n'
-        '    [self synchronizeResource:texture];\n'
-        '}\n'
-        '- (void)optimizeContentsForCPUAccess:(id<MTLTexture>)texture slice:(NSUInteger)slice level:(NSUInteger)level {\n'
-        '    [self synchronizeTexture:texture slice:slice level:level];\n'
-        '}',
-        '- (void)optimizeContentsForCPUAccess:(id<MTLTexture>)texture {\n'
-        '    [self _nmSynchronizeResource:texture];\n'
-        '}\n'
-        '- (void)optimizeContentsForCPUAccess:(id<MTLTexture>)texture slice:(NSUInteger)slice level:(NSUInteger)level {\n'
-        '    (void)slice; (void)level;\n'
-        '    [self _nmSynchronizeResource:texture];\n'
-        '}',
-        'mm optimizeContentsForCPUAccess',
-    )
-    text = checked_replace(
-        text,
-        '            (scope == MTLBarrierScopeRenderTargets) &&',
-        '            (scope == (MTLBarrierScope)(1UL << 2)) &&',
-        'mm MTLBarrierScopeRenderTargets #1',
-    )
-    text = checked_replace(
-        text,
-        '        } else if ((scope & MTLBarrierScopeRenderTargets) == 0 &&',
-        '        } else if ((scope & (MTLBarrierScope)(1UL << 2)) == 0 &&',
-        'mm MTLBarrierScopeRenderTargets #2',
-    )
-    text = checked_replace(
-        text,
-        '    [self memoryBarrierWithScope:(allColorAttachments ? MTLBarrierScopeRenderTargets : MTLBarrierScopeBuffers)',
-        '    [self memoryBarrierWithScope:(allColorAttachments ? (MTLBarrierScope)(1UL << 2) : MTLBarrierScopeBuffers)',
-        'mm MTLBarrierScopeRenderTargets #3',
-    )
-    text = checked_replace(
-        text,
-        '- (void)textureBarrier {\n'
-        '    [self memoryBarrierWithScope:MTLBarrierScopeRenderTargets\n'
-        '                     afterStages:MTLRenderStageFragment\n'
-        '                    beforeStages:MTLRenderStageFragment];\n'
-        '}',
-        '- (void)_nmTextureBarrier {\n'
-        '    [self memoryBarrierWithScope:(MTLBarrierScope)(1UL << 2)\n'
-        '                     afterStages:MTLRenderStageFragment\n'
-        '                    beforeStages:MTLRenderStageFragment];\n'
-        '}\n'
-        '- (void)textureBarrier {\n'
-        '    [self _nmTextureBarrier];\n'
-        '}',
-        'mm render encoder textureBarrier',
-    )
-    text = checked_replace(
-        text,
-        '- (void)textureBarrier {\n'
-        '    [self _push:^(NMV2RenderCommandEncoder *e) { [e textureBarrier]; }];\n'
-        '}',
-        '- (void)textureBarrier {\n'
-        '    [self _push:^(NMV2RenderCommandEncoder *e) { [e _nmTextureBarrier]; }];\n'
-        '}',
-        'mm parallel render encoder textureBarrier',
-    )
-    text = checked_replace(
-        text,
-        '    const BOOL isManaged = ((options & MTLResourceStorageModeMask) == MTLResourceStorageModeManaged);',
-        '    const BOOL isManaged = ((options & MTLResourceStorageModeMask) == (MTLResourceOptions)(1UL << 4));',
-        'mm MTLResourceStorageModeManaged',
+        '#if !TARGET_OS_OSX\n'
+        '        // iOS/iPadOS 27: CoreImage (CIMetalDeviceIsSupported) requires Apple2 and QuartzCore/Poster\n'
+        '        // extensions require Apple1..3.\n'
+        '        case MTLGPUFamilyApple1:\n'
+        '        case MTLGPUFamilyApple2:\n'
+        '        case MTLGPUFamilyApple3:\n'
+        '            return YES;\n'
+        '#else\n',
+        '#if 0\n'
+        '        case MTLGPUFamilyApple1:\n'
+        '        case MTLGPUFamilyApple2:\n'
+        '        case MTLGPUFamilyApple3:\n'
+        '            return YES;\n'
+        '#else\n',
+        'mm keep r394 sWsApple3 scoping on iOS 26',
     )
     text = checked_replace(
         text,
@@ -1739,8 +1581,32 @@ def compile_parallel(jobs: list[tuple[list[str], Path]]) -> None:
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--stage-only', action='store_true',
+                        help='verify and apply board source edits without a compiler or SDK')
+    if parser.parse_args().stage_only:
+        print(f'PASS: staged NativeMetal {NATIVE_METAL_COMMIT[:7]} at {stage_and_patch_source()}')
+        return
+
+    if MAINLINE_IR3:
+        OUT.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=OUT, prefix='mesa-') as scratch:
+            mesa_root = Path(scratch) / 'compiler'
+            subprocess.run(
+                [sys.executable, '-B', REPO / 'scripts/build-zorn-turnip-upstream.py',
+                 '--mainline-ir3-out', mesa_root],
+                check=True,
+            )
+            build_bundle(mesa_root)
+    else:
+        build_bundle(WORKSPACE / 'out/zorn/turnip-upstream')
+
+
+def build_bundle(mesa_root: Path) -> None:
+    mesa_src = mesa_root / 'src'
+    mesa_build = mesa_root / 'build'
     for rel in MESA_COMPILER_LIBS:
-        p = MESA_BLD / rel
+        p = mesa_build / rel
         if not p.is_file():
             raise FileNotFoundError(f'Missing prebuilt iOS26 Mesa compiler lib: {p}')
 
@@ -1753,7 +1619,7 @@ def main() -> None:
     llvm_readobj = find_llvm_tool('llvm-readobj')
     llvm_nm = find_llvm_tool('llvm-nm')
 
-    print('[1/5] Staging and patching NativeMetal v421 for zorn iOS 26 (ABI v1)...', flush=True)
+    print(f'[1/5] Staging NativeMetal {NATIVE_METAL_COMMIT[:7]} for zorn iOS 26 (ABI v1)...', flush=True)
     src = stage_and_patch_source()
 
     print('[2/5] Building Rust native-metal-v2-ffi (arm64e-apple-ios-pauth, native PAC)...', flush=True)
@@ -1833,18 +1699,18 @@ def main() -> None:
         '-Wno-gnu-anonymous-struct',
         '-I', str(air_dir / 'include'),
         '-I', str(air_dir / 'src'),
-        '-isystem', str(MESA_SRC / 'include'),
-        '-isystem', str(MESA_SRC / 'src'),
-        '-isystem', str(MESA_SRC / 'src/compiler'),
-        '-isystem', str(MESA_SRC / 'src/compiler/nir'),
-        '-isystem', str(MESA_SRC / 'src/freedreno'),
-        '-isystem', str(MESA_SRC / 'src/freedreno/common'),
-        '-isystem', str(MESA_SRC / 'src/freedreno/ir3'),
-        '-isystem', str(MESA_BLD / 'src'),
-        '-isystem', str(MESA_BLD / 'src/compiler'),
-        '-isystem', str(MESA_BLD / 'src/compiler/nir'),
-        '-isystem', str(MESA_BLD / 'src/freedreno/ir3'),
-        '-isystem', str(MESA_BLD / 'src/freedreno/isa'),
+        '-isystem', str(mesa_src / 'include'),
+        '-isystem', str(mesa_src / 'src'),
+        '-isystem', str(mesa_src / 'src/compiler'),
+        '-isystem', str(mesa_src / 'src/compiler/nir'),
+        '-isystem', str(mesa_src / 'src/freedreno'),
+        '-isystem', str(mesa_src / 'src/freedreno/common'),
+        '-isystem', str(mesa_src / 'src/freedreno/ir3'),
+        '-isystem', str(mesa_build / 'src'),
+        '-isystem', str(mesa_build / 'src/compiler'),
+        '-isystem', str(mesa_build / 'src/compiler/nir'),
+        '-isystem', str(mesa_build / 'src/freedreno/ir3'),
+        '-isystem', str(mesa_build / 'src/freedreno/isa'),
     ]
     for name in ('mtlb_parser.cpp', 'bitcode_reader.cpp', 'air_metadata.cpp', 'air_to_nir.cpp', 'ir3_pipeline.cpp', 'air_to_nir_cabi.cpp', 'air_cache.cpp'):
         obj = OUT / 'obj/air' / f'{Path(name).stem}.o'
@@ -1918,7 +1784,7 @@ def main() -> None:
             str(rust_lib),
             str(pm4_lib),
             str(air_lib),
-            *[str(MESA_BLD / rel) for rel in MESA_COMPILER_LIBS],
+            *[str(mesa_build / rel) for rel in MESA_COMPILER_LIBS],
             '-lobjc', '-lc++', '-lz', '-lm',
             '-framework', 'Foundation',
             '-framework', 'CoreFoundation',
@@ -1976,7 +1842,8 @@ def main() -> None:
                 'target': 'ios26',
                 'board': 'zorn',
                 'chip_id': '0x43051401',
-                'compiler': 'air-to-nir-v115-a750+mesa-85fda3b36405+nm-2728550b',
+                'mesa_ir3_patch_commit': IR3_PATCH_COMMIT if MAINLINE_IR3 else None,
+                'compiler': f'air-to-nir-a750+mesa-85fda3b36405+nm-{NATIVE_METAL_COMMIT[:8]}',
                 'bundle_uuid': bin_uuid,
             },
             indent=2,
@@ -2041,6 +1908,7 @@ def main() -> None:
                         'sha256': hashlib.sha256(assembly.read_bytes()).hexdigest()},
                 'native_metal_commit': NATIVE_METAL_COMMIT,
                 'scoped_v1': SCOPED_V1,
+                'mesa_ir3_patch_commit': IR3_PATCH_COMMIT if MAINLINE_IR3 else None,
             },
             indent=2,
         )

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Package and verify a transient K80 RamBlock trial."""
 import argparse
+import os
 import plistlib
 import gzip
 import hashlib
@@ -17,6 +18,7 @@ import tomllib
 import uuid
 
 HERE = Path(__file__).resolve().parent
+DATA = runpy.run_path(str(HERE / 'data-size.py'))
 BUILD = runpy.run_path(str(HERE / 'link-startup.py'))
 BOOT_ARGUMENTS = runpy.run_path(str(HERE / 'builtin-bootargs.py'))
 SHARED_DATA = runpy.run_path(str(HERE / 'shared-data-bootargs.py'))
@@ -263,9 +265,28 @@ def main():
                         help='override /product/artwork-display-gamut in the static ADT (e.g. sRGB)')
     parser.add_argument('--zorn-audio-adt', action='store_true',
                         help='export V53AP /product/audio (acoustic-id) in the static ADT for VirtualAudio routing')
+    parser.add_argument('--ram-gib', type=int, choices=(8, 12), default=os.environ.get('UNIXNU_RAM_GIB', '8'),
+                        help='XNU window ceiling, 12 requires an adaptive DarwinBoot26 loader or FD')
+    parser.add_argument('--adaptive-fd', type=Path, help='optional rebuilt K80 FD for the 12 GiB ceiling')
+    parser.add_argument('--adaptive-fd-sha256')
+    parser.add_argument('--adaptive-loader', type=Path, help='rebuilt standalone DarwinBoot26.efi for the 12 GiB ceiling')
+    parser.add_argument('--adaptive-loader-sha256')
+    DATA['add_data_size'](parser)
     args = parser.parse_args()
+    DATA['validate_size'](parser, args)
     if args.retain_boot_arg_control and not args.baseline_control:
         parser.error('--retain-boot-arg-control requires --baseline-control')
+    if args.ram_gib == 12:
+        if args.iris_board_probe:
+            parser.error('The pre-firmware Iris probe requires its exact original ADT')
+        has_fd = bool(args.adaptive_fd and args.adaptive_fd_sha256)
+        has_loader = bool(args.adaptive_loader and args.adaptive_loader_sha256)
+        if not args.persistent_mount or not (has_fd or has_loader):
+            parser.error('12 GiB requires persistent Data and either --adaptive-loader/--adaptive-loader-sha256 or --adaptive-fd/--adaptive-fd-sha256')
+    elif args.ram_gib != 8 or args.adaptive_fd or args.adaptive_fd_sha256 or args.adaptive_loader or args.adaptive_loader_sha256:
+        parser.error('Use RAM 8 or 12 and specify adaptive firmware/loader only for 12')
+    if args.data_size_gib != 4 and not args.persistent_mount:
+        parser.error('Custom Data requires a persistent build')
     if args.request_default_wallpaper and not args.persistent_mount:
         parser.error('--request-default-wallpaper requires --persistent-mount')
     if args.omit_keepsyms and not args.stock_launchd_cache_development:
@@ -274,6 +295,14 @@ def main():
     trial = args.trial.resolve(strict=True)
     early_media = args.persistent_mount or args.isolated_migration or args.ramfs_control
     link = BUILD['read_json'](trial / ('offline.json' if early_media else 'link-receipt.json'))
+    seed = None
+    if early_media:
+        seed = pinned(link['write_seed'])
+        sys.path.insert(0, str(PROJECT / 'UniXNU/drivers/DarwinBoot/Test'))
+        import packed_ramdisk
+        layout, seed_header = packed_ramdisk.inspect(seed)
+        DATA['validate_seed'](layout, args.data_size_gib, seed_header)
+        require(link.get('data_size_gib', 4) == args.data_size_gib, 'Kernel Data size differs')
     extra_hashes = sorted(value.lower() for value in args.extra_cdhash)
     require(not extra_hashes or args.stock_trust_cache, 'Extra CDHashes require the pinned stock bundle')
     require(len(set(extra_hashes)) == len(extra_hashes) and
@@ -384,7 +413,6 @@ def main():
     persistent_start_gpu_ready_ms = link.get('persistent_start_gpu_ready_ms', 0)
     require(not (persistent_start_delay_ms or persistent_start_gpu_ready_ms) or args.persistent_mount,
             'The startup wait control requires persistent Data at runtime')
-    seed = None
     if early_media:
         require(link['persistent_mount'] == (args.persistent_mount or args.ramfs_control)
                 and link.get('isolated_migration', False) == args.isolated_migration
@@ -475,13 +503,7 @@ def main():
             require(composition.get('observer'), 'Isolated migration requires a signed serial observer')
             for role in ('program', 'job', 'wire'):
                 pinned(composition['observer'][role])
-        seed = pinned(link['write_seed'])
-        sys.path.insert(0, str(PROJECT / 'UniXNU/drivers/DarwinBoot/Test'))
-        import packed_ramdisk
-        layout, _ = packed_ramdisk.inspect(seed)
-        require(layout['packed'] and layout['bytes'] == 4 << 30
-                and kernel.read_bytes().count(seed.read_bytes()) == 1,
-                'Kernel does not embed the exact 4 GiB Dbr seed')
+        require(kernel.read_bytes().count(seed.read_bytes()) == 1, 'Kernel must embed the exact Data seed')
         embedded = link['write_seed']
     elif args.baseline_control:
         require(link.get('handoff_only') and not embedded, 'Control requires baseline kernel composition')
@@ -527,6 +549,13 @@ def main():
         projected, _ = video['project'](spec, dt, codec, new_adt, pinned(spec['recovery_fdt']).read_bytes())
         require(projected == iris_adt.read_bytes(), 'Packaged video ADT differs from K80 source projection')
         new_adt = projected
+    if args.ram_gib == 12:
+        new_adt = update_adt(new_adt, owned_memory=12 << 30, omit_ramdisk=True,
+                             with_trust_cache=bool(stock_trust))
+    if args.persistent_mount:
+        window = b'darwinboot-memory-size'.ljust(32, b'\0')
+        require(new_adt.count(window) == 1 and window + struct.pack('<IQ', 8, args.ram_gib << 30) in new_adt,
+                'Unexpected XNU memory window in persistent ADT')
     adt.write_bytes(new_adt)
     menu = trial / 'unixnu.toml'
     before = extract(original, MENU).decode()
@@ -602,6 +631,11 @@ def main():
         new_members[PREFIX + '/' + INITRD] = seed
     if stock_trust:
         new_members[KERNEL + '.trustcache'] = stock_trust
+    if args.ram_gib == 12 and args.adaptive_loader:
+        adaptive_loader = pinned(dict(path=args.adaptive_loader, sha256=args.adaptive_loader_sha256))
+        require(args.adaptive_loader_sha256 != baseline_members['EFI/UniXNU/Drivers/DarwinBoot26.efi'],
+                'Expected a rebuilt adaptive DarwinBoot26.efi')
+        new_members['EFI/UniXNU/Drivers/DarwinBoot26.efi'] = adaptive_loader
     for member, source in new_members.items():
         subprocess.run(['mcopy', '-o', '-i', fat, source, '::/' + member], check=True)
     before_normalization = BUILD['file_pin'](fat)['sha256']
@@ -614,6 +648,10 @@ def main():
     packer = UEFI / 'scripts/package-zorn-boot.py'
     require(str(packer) in guarded['pack_command'], 'Packer differs from the reviewed invocation')
     fd = pinned(guarded['FD'])
+    if args.ram_gib == 12 and args.adaptive_fd:
+        adaptive = pinned(dict(path=args.adaptive_fd, sha256=args.adaptive_fd_sha256))
+        require(args.adaptive_fd_sha256 != guarded['FD']['sha256'], 'Expected a rebuilt adaptive FD')
+        fd = adaptive
     shim = pinned(guarded['BootShim'])
     boot = trial / 'boot.img'
     standard = trial / 'boot-standard.img' if args.compact_gzip else boot
@@ -749,6 +787,7 @@ def main():
         scoped_imports=link.get('scoped_imports', False),
         boot_tag=link['boot_tag'], baseline_boot_tag=link['previous_boot_tag'],
         boot=pin(boot), kernel=pin(kernel), data_seed=pin(seed) if seed else None, ADT=pin(adt), menu=pin(menu),
+        ram_ceiling_gib=args.ram_gib, data_size_gib=args.data_size_gib if early_media else None,
         FD=pin(fd), BootShim=pin(shim), FAT=pin(fat), verified_members=members,
         FAT_before_free_cluster_clear_sha256=before_normalization, FAT_cleared_free_bytes=cleared,
         firmware=firmware, root_image=root, pack_command=pack, packer=pin(packer), adt_tool=pin(payload_tool),

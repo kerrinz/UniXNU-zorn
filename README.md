@@ -16,10 +16,14 @@ On `hfs-nopersona-lsd-r286-native-metal-r3-avg-low-fps`, Route 3 NativeMetal (re
 
 On `hfs-nopersona-lsd-r384-free-wakeup-poster60`, DPU SMMU 1-scan zero-copy direct scanout (`zc=80000003`), scoped v1 imports, in-ring `CP_SMMU_TABLE_UPDATE`, Route 3 NativeMetal V2 (`GMEM5_FB` + `CA_FORCE_TRIPLE_BUFFERED_LATENCY` + `ca-free-wakeup`), and 60 Hz active-compositing poster pacing are verified on the automated swipe benchmark (`scored 79.64 wall / 82.81 fps`: `left 90.88`, `right 93.31`, `notification 79.14`, `control 67.67`) with `0 GPUERR`, `<= 70.9°C` GPU, and `<= 81.7°C` CPU.
 
+## Upstream integration
+
+The r395 candidate stages NativeMetal mainline at `13855c6`. The r394 device baseline recorded real `SwapWait` with three-buffer zero-copy and scored 94.29 wall / 98.68 FPS. The candidate has an offline arm64e plugin build. Device results still refer to r394. [Upstream audit and r395 build commands](docs/ios26-upstream-r395.md)
+
 ## Repository layout
 
 - `native/`, `soc/sm8650/`, `patches/` and `scripts/` contain the kernel integration, board resources and build and verification tools.
-- **NativeMetal (Route 3)** uses [caihong’s PadNativeMetal](https://github.com/breezeczz/UniXNU-caihong/tree/cc0a82ec2bb4796e007ac712348a45fdab13546a/drivers/PadNativeMetal). The [K80 build script](scripts/build-zorn-native-metal-r3.py) stages the source and applies the board adaptations. See the [source and link checks](docs/ios26-frame-pipeline.md#nativemetal).
+- **NativeMetal (Route 3)** uses a pinned archive from UniXNU's NativeMetal mainline. The K80 build script applies the board's ABI v1, backboardd and Adreno 750 adaptations in the build output. [Build script](scripts/build-zorn-native-metal-r3.py) · [Source and link checks](docs/ios26-frame-pipeline.md#nativemetal)
 - `board.toml`, `configs/`, `profiles/os/`, `feeds.toml` and `unixnu.lock` define the format-2 inputs. Select `ios-26.6.2-23G90` explicitly for the active profile. The catalog default still resolves the historical iPadOS 17 configuration.
 - [porting.toml](porting.toml) records the device scope. `docs/evidence/` holds exact input and run summaries.
 - [uefi-zorn](https://github.com/kerrinz/uefi-zorn) supplies the board firmware, BootShim, menu and image packing tools.

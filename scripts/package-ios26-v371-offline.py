@@ -3,6 +3,7 @@
 
 import argparse
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -31,7 +32,10 @@ def main():
     parser.add_argument('--upstream', required=True, type=Path, help='checkout at ' + UPSTREAM_REVISION)
     parser.add_argument('--uefi', required=True, type=Path, help='matching uefi-zorn checkout')
     parser.add_argument('--out', required=True, type=Path, help='new output directory')
+    parser.add_argument('--data-size-gib', type=int, default=os.environ.get('UNIXNU_DATA_GIB', '4'))
     args = parser.parse_args()
+    if args.data_size_gib != 4:
+        parser.error('Pinned v371 cannot resize Data. Use the persistent 23G90 build with a matching seed.')
 
     upstream = args.upstream.resolve()
     revision = subprocess.check_output(['git', '-C', upstream, 'rev-parse', 'HEAD'], text=True).strip()

@@ -290,7 +290,7 @@ r346 通知三轮分别为 41.67、43.73、45.29 次/秒。353 对跨对象切�
 
 ## NativeMetal
 
-Route 3 的插件源码来自工作区同级的 [UniXNU-caihong/drivers/PadNativeMetal](https://github.com/breezeczz/UniXNU-caihong/tree/cc0a82ec2bb4796e007ac712348a45fdab13546a/drivers/PadNativeMetal)。K80 在[构建脚本](../scripts/build-zorn-native-metal-r3.py#L64)中维护适配，设备仓库的 `drivers/` 不保存第二份源码。默认源目录可由 `UNIXNU_CAIHONG_DRV` 指定。构建时会重新生成 `out/zorn/native-metal-r3/src/`，直接编辑其中的文件会丢失改动。
+Route 3 的 r395 候选从工作区同级的 `NativeMetal` Git 仓库提取固定的 `13855c6` 源码。可用 `UNIXNU_NATIVE_METAL_DRV` 指定包含该提交的仓库。构建脚本在输出目录的 `src/` 应用 K80 适配，每次重新生成该目录。r394 及更早的发布记录仍对应各自的固定源码和产物。[构建脚本](../scripts/build-zorn-native-metal-r3.py) · [r395 上游适配](ios26-upstream-r395.md)
 
 | 要检查的环节 | 相对生成源码目录的路径 |
 | --- | --- |

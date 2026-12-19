@@ -10,6 +10,7 @@ import stat
 import subprocess
 
 HERE = Path(__file__).resolve().parent
+DATA = runpy.run_path(str(HERE / 'data-size.py'))
 ROOT = HERE.parents[3]
 PACKED = ROOT/'UniXNU/drivers/DarwinBoot/Test/packed_ramdisk.py'
 MOUNT = runpy.run_path(str(HERE.with_name('ios26-stock-app-view')/'inspect-data.py'))['MOUNT']
@@ -48,20 +49,25 @@ def main():
         p.add_argument('--'+name, type=Path, required=True)
     p.add_argument('--official-buddy-control', action='store_true',
                    help='use the four UniXNU PurpleBuddy fields in an independent fresh seed')
+    p.add_argument('--empty-seed-sha256', help='required independent pin for the new non-default empty HFSX template')
+    DATA['add_data_size'](p)
     a = p.parse_args()
+    DATA['validate_size'](p, a)
     out = a.out.resolve(); out.mkdir()
     composition = json.loads(a.root_composition.read_text())
     image = Path(composition['candidate']['path'])
     if not composition['passed'] or not composition['filesystem_verified'] or pin(image) != composition['candidate']:
         raise ValueError('Expected verified root composition')
-    if pin(a.empty_seed)['sha256'] != EMPTY_SHA:
-        raise ValueError('Expected exact original empty 4 GiB HFSX seed')
+    expected = EMPTY_SHA if a.data_size_gib == 4 else a.empty_seed_sha256
+    if not expected or pin(a.empty_seed)['sha256'] != expected or a.empty_seed_sha256 not in (None, expected):
+        raise ValueError('Expected the pinned empty HFSX seed for this Data size')
     revision = subprocess.check_output(['git', '-C', a.hfs_source, 'rev-parse', 'HEAD'], text=True).strip()
     if revision != HFS_REV or subprocess.check_output(['git', '-C', a.hfs_source, 'diff', 'HEAD', '--', 'hfs', 'includes', 'common']):
         raise ValueError('Public HFS source differs')
     api = runpy.run_path(str(PACKED))
     logical, regions = api['regions'](a.empty_seed.read_bytes())
-    if logical != 1 << 32: raise ValueError('Expected 4 GiB seed')
+    if logical != a.data_size_gib << 30:
+        raise ValueError('Empty HFSX seed size differs from requested Data size')
     seed_image = out/'fresh-data.hfsx'
     with seed_image.open('xb') as stream:
         stream.truncate(logical)
@@ -152,12 +158,16 @@ def main():
             subprocess.run(['/usr/sbin/diskutil', 'verifyVolume', volume], stdout=log,
                            stderr=subprocess.STDOUT, check=True, timeout=120)
     packed = out/'fresh-data.dbr'; info = api['pack'](seed_image, packed)
-    description, _ = api['inspect'](packed)
+    description, seed_header = api['inspect'](packed)
     header_tool = out/'encode-header'
     subprocess.run(['clang++', '-std=c++17', '-I'+str(ROOT/'UniXNU/drivers/RamBlock'),
                     HERE/'encode-data-header.cpp', '-o', header_tool], check=True)
-    header = subprocess.check_output([header_tool, description['sha256']])
-    runpy.run_path(str(HERE/'persistent-data-recovery.py'))['verify_header'](header, description['sha256'])
+    DATA['validate_seed'](description, a.data_size_gib, seed_header)
+    header = subprocess.check_output([header_tool, description['sha256'], str(a.data_size_gib)])
+    if a.data_size_gib == 4:
+        runpy.run_path(str(HERE/'persistent-data-recovery.py'))['verify_header'](header, description['sha256'])
+    elif int.from_bytes(header[16:24], 'little') != logical // 4096 or header[24:56].hex() != description['sha256']:
+        raise ValueError('Fresh Data header size or identity differs')
     (out/'fresh-data-header.bin').write_bytes(header)
     setup = rows[BUDDY_PREF]
     setup_state = plistlib.loads(Path(setup['source']['path']).read_bytes())
@@ -168,7 +178,7 @@ def main():
                   seed=pin(packed), seed_identity=description['sha256'], header=pin(out/'fresh-data-header.bin'),
                   manifest=pin(out/'manifest.tsv'), entries=records, hfs_revision=revision,
                   tools=[pin(HERE/'provision-fresh-data.c'),pin(HERE/'prepare-fresh-data.py'),pin(PACKED),*map(pin,archives)],
-                  command=command, packed=info, logical_bytes=logical, phone_access=False,
+                  command=command, packed=info, data_size_gib=a.data_size_gib, logical_bytes=logical, phone_access=False,
                   watchdog_reference=dict(repository='https://github.com/UniXNU/UniXNU-sheng',
                     revision='6a3d35c02504b712897799c5481952a61761325d', path='package/BootWatchdogPolicy.c',
                     sha256='243ba6430c6a095fa986bc01d6237ef5811d71ca40a122cacf6421a0289aac31'),

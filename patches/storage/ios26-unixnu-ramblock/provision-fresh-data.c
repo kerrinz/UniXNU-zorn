@@ -90,7 +90,8 @@ int main(int argc, char **argv)
 {
     struct stat st;
     if (argc != 3 || (strcmp(argv[2], "apply") && strcmp(argv[2], "verify")) ||
-        lstat(argv[1], &st) || !S_ISREG(st.st_mode) || st.st_nlink != 1 || st.st_size != (1LL << 32)) return 2;
+        lstat(argv[1], &st) || !S_ISREG(st.st_mode) || st.st_nlink != 1 ||
+        st.st_size < (1LL << 30) || st.st_size > (4LL << 30) || st.st_size % (1LL << 30)) return 2;
     int verify = !strcmp(argv[2], "verify");
     const unsigned short marker = 1;
     endianness = *(const unsigned char *)&marker ? IS_LITTLE_ENDIAN : IS_BIG_ENDIAN;
@@ -100,6 +101,7 @@ int main(int argc, char **argv)
     if (verify) image->write = refuse_write;
     Volume *v = openVolume(image);
     int ok = v && v->volumeHeader->signature == 0x4858 && v->volumeHeader->version == 5 &&
+             (uint64_t)v->volumeHeader->totalBlocks * v->volumeHeader->blockSize == (uint64_t)st.st_size &&
              (v->volumeHeader->attributes & (1u << 8));
     char line[4096]; unsigned count = 0;
     while (ok && fgets(line, sizeof(line), stdin)) {

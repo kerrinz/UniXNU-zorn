@@ -59,14 +59,19 @@ static IOReturn hostScsiDir(uint8_t lun, const uint8_t *cdb, unsigned len, unsig
                            uint32_t bytes, uint32_t, uint32_t *scsi)
 {
     assert(!lun && lockDepth && len == 10);
-    uint8_t packet[32]{1, 0x20};
+    uint8_t packet[32]{1, uint8_t(direction ? 0x20 : 0)};
     packet[12] = uint8_t(bytes >> 24);
     packet[13] = uint8_t(bytes >> 16);
     packet[14] = uint8_t(bytes >> 8);
     packet[15] = uint8_t(bytes);
     memcpy(packet + 16, cdb, len);
     assert(writableCommandAllowed(packet, direction, bytes));
-    packet[17] = 0;
+    if (!direction) {
+        assert(cdb[0] == 0x35 && !bytes);
+        *scsi = 0;
+        return kIOReturnSuccess;
+    }
+    packet[17] = 1; // Reserved flag, unlike either allowed FUA setting.
     assert(!writableCommandAllowed(packet, direction, bytes));
     if (failWrite) return kIOReturnNotPermitted;
     const uint32_t lba = uint32_t(cdb[2]) << 24 | uint32_t(cdb[3]) << 16 | uint32_t(cdb[4]) << 8 | cdb[5];
@@ -94,7 +99,7 @@ static void restart()
 
 int main()
 {
-    static_assert(writableFirst == 62738176 && writableBlocks == 1048609);
+    static_assert(writableFirst == 62738176 && writableBlocks == 1 + 262152 * ZORN_DATA_SIZE_GIB);
     static_assert(writableFirst > kZornDataFirst + kZornDataWindowBlocks);
     Page page{};
     page[21] = 0xd7;
@@ -151,5 +156,5 @@ int main()
     assert(!native_ufs_store_write(1, 1, page.data()));
     assert(!native_ufs_store_sync());
     assert(writes.size() == 2 && media[writableFirst] == header);
-    puts("PASS: K80 4 GiB FUA window, immutable header, reopen and failure closure");
+    printf("PASS: K80 %d GiB write/sync window, immutable header, reopen and failure closure\n", ZORN_DATA_SIZE_GIB);
 }

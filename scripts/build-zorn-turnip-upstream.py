@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Build ABI-v1 K80 libvulkan_freedreno.dylib with selected upstream UniXNU Mesa fixes."""
+import argparse
 import hashlib
 import json
 import os
@@ -7,6 +8,8 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+
+from zorn_mesa_compiler import IR3_PATCH_COMMIT, IR3_PATCHES, MESA_COMPILER_LIBS
 
 REPO = Path(os.environ.get('UNIXNU_WORKSPACE', Path(__file__).resolve().parents[2]))
 UPSTREAM = Path(os.environ.get('UNIXNU_UPSTREAM', REPO / 'UniXNU'))
@@ -315,19 +318,21 @@ def adapt_bo_cache_trim(tu_knl_path):
     tu_knl_path.write_text(body)
 
 
-def main():
-    if OUT.exists():
-        subprocess.run(['chmod', '-R', 'u+w', str(OUT)], check=False)
+def main(out, *, mainline_ir3):
+    if mainline_ir3:
+        out.mkdir(parents=True, exist_ok=False)
+    elif out.exists():
+        subprocess.run(['chmod', '-R', 'u+w', str(out)], check=False)
         for _ in range(3):
-            shutil.rmtree(OUT, ignore_errors=True)
-            if not OUT.exists():
+            shutil.rmtree(out, ignore_errors=True)
+            if not out.exists():
                 break
-            subprocess.run(['rm', '-rf', str(OUT)], check=False)
-    if (OUT / 'src').exists():
-        raise RuntimeError(f'Failed to clean stale Turnip source dir: {OUT / "src"}')
-    OUT.mkdir(parents=True, exist_ok=True)
-    src = OUT / 'src'
-    build = OUT / 'build'
+            subprocess.run(['rm', '-rf', str(out)], check=False)
+    if (out / 'src').exists():
+        raise RuntimeError(f'Failed to clean stale Turnip source dir: {out / "src"}')
+    out.mkdir(parents=True, exist_ok=True)
+    src = out / 'src'
+    build = out / 'build'
 
     print(f'Copying Turnip base source from {SOURCE_BASE}...')
     shutil.copytree(SOURCE_BASE, src, symlinks=True)
@@ -345,6 +350,16 @@ def main():
             input=patch_path.read_bytes(),
             check=True,
         )
+
+    if mainline_ir3:
+        for name in IR3_PATCHES:
+            patch = subprocess.check_output(
+                ['git', '-C', UPSTREAM, 'show', f'{IR3_PATCH_COMMIT}:patches/mesa/{name}'],
+            )
+            subprocess.run(
+                ['git', 'apply', '--whitespace=error', '-'],
+                input=patch, cwd=src, check=True,
+            )
 
     tu_cmd_path = src / 'src/freedreno/vulkan/tu_cmd_buffer.cc'
     tu_cmd_path.write_text(
@@ -391,7 +406,7 @@ def main():
         )
         + '\n'
     )
-    (OUT / 'ios.cross').write_text(cross)
+    (out / 'ios.cross').write_text(cross)
 
     macsdk = subprocess.check_output(['xcrun', '--sdk', 'macosx', '--show-sdk-path'], text=True).strip()
     mac_flags = ['-target', 'arm64-apple-macos26.0', '-isysroot', macsdk]
@@ -401,7 +416,7 @@ def main():
         + '\n'.join(f'{k} = {mac_flags!r}' for k in ('c_args', 'cpp_args', 'c_link_args', 'cpp_link_args'))
         + '\n'
     )
-    (OUT / 'host.native').write_text(native)
+    (out / 'host.native').write_text(native)
 
     build_id = sha256_file(src / 'src/freedreno/vulkan/tu_knl_darwin.cc')
     options = [
@@ -465,22 +480,26 @@ def main():
             str(build),
             str(src),
             '--cross-file',
-            str(OUT / 'ios.cross'),
+            str(out / 'ios.cross'),
             '--native-file',
-            str(OUT / 'host.native'),
+            str(out / 'host.native'),
             '--wrap-mode=nodownload',
             *options,
         ],
         env=env,
         check=True,
     )
+    if mainline_ir3:
+        subprocess.run(['ninja', '-C', str(build), '-j6', *MESA_COMPILER_LIBS], env=env, check=True)
+        return
+
     subprocess.run(
         ['ninja', '-C', str(build), '-j6', 'src/freedreno/vulkan/libvulkan_freedreno.dylib'],
         env=env,
         check=True,
     )
 
-    dylib = OUT / 'libvulkan_freedreno.dylib'
+    dylib = out / 'libvulkan_freedreno.dylib'
     shutil.copy2(build / 'src/freedreno/vulkan/libvulkan_freedreno.dylib', dylib)
     subprocess.run(['install_name_tool', '-id', '/usr/lib/libvulkan_freedreno.dylib', str(dylib)], check=True)
     subprocess.run(
@@ -489,7 +508,7 @@ def main():
     )
     subprocess.run(['codesign', '--verify', '--strict', str(dylib)], check=True)
 
-    cs = subprocess.check_output(['codesign', '-dvvv', str(dylib)], stderr=subprocess.STDOUT, text=True)
+    cs = subprocess.check_output(['codesign', '-dvvv', str(dylib)], stderr=subprocess.STDout, text=True)
     cdhash_match = re.search(r'^CDHash=([0-9a-f]{40})$', cs, re.M)
     if not cdhash_match:
         raise ValueError(f'Missing CDHash in codesign output:\n{cs}')
@@ -503,7 +522,7 @@ def main():
         raise ValueError(f'Unexpected Mach-O headers:\n{hdr}')
 
     dylib_sha = sha256_file(dylib)
-    (OUT / 'trust.json').write_text(
+    (out / 'trust.json').write_text(
         json.dumps(
             {
                 'dylib': str(dylib),
@@ -517,7 +536,7 @@ def main():
         + '\n'
     )
 
-    asm = OUT / 'ZornTurnipData.S'
+    asm = out / 'ZornTurnipData.S'
     asm.write_text(
         '.section __DATA,__const\n'
         '.p2align 4\n'
@@ -530,7 +549,7 @@ def main():
         '_zorn_turnip_dylib_sha256:\n'
         f'    .ascii "{dylib_sha}\\0"\n'
     )
-    obj = OUT / 'ZornTurnipData.o'
+    obj = out / 'ZornTurnipData.o'
     subprocess.run(
         ['xcrun', 'clang', '-target', target, '-c', '-x', 'assembler-with-cpp', str(asm), '-o', str(obj)],
         check=True,
@@ -540,4 +559,7 @@ def main():
 
 
 if __name__ == '__main__':
-    main()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--mainline-ir3-out', type=Path, help='new output for compiler archives with the mainline ir3 patches')
+    args = parser.parse_args()
+    main(args.mainline_ir3_out.resolve() if args.mainline_ir3_out else OUT, mainline_ir3=args.mainline_ir3_out is not None)

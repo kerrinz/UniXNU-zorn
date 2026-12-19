@@ -14,7 +14,8 @@ static int hexValue(char c)
 
 int main(int argc, const char *argv[])
 {
-    if (argc != 2 || strlen(argv[1]) != 64)
+    if ((argc != 2 && argc != 3) || strlen(argv[1]) != 64 ||
+        (argc == 3 && (strlen(argv[2]) != 1 || argv[2][0] < '1' || argv[2][0] > '4')))
         return 2;
     uint8_t seed[32];
     for (size_t i = 0; i < sizeof(seed); ++i) {
@@ -24,7 +25,7 @@ int main(int argc, const char *argv[])
             return 2;
         seed[i] = uint8_t((high << 4) | low);
     }
-    constexpr uint64_t pages = (UINT64_C(4) << 30) / persist::kBlock;
+    const uint64_t pages = (uint64_t(argc == 3 ? argv[2][0] - '0' : 4) << 30) / persist::kBlock;
     static_assert(persist::kBlock == 4096);
     uint8_t header[persist::kBlock];
     persist::encodeHeader(header, pages, seed, 1);

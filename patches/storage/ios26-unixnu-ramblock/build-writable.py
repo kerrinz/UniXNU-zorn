@@ -14,6 +14,7 @@ import time
 from uuid import UUID
 
 HERE = Path(__file__).resolve().parent
+DATA = runpy.run_path(str(HERE / 'data-size.py'))
 BUILD = runpy.run_path(str(HERE / 'link-startup.py'))
 WORKSPACE = BUILD['REPO'].parent
 UPSTREAM = Path(os.environ.get('UNIXNU_UPSTREAM', WORKSPACE / 'UniXNU'))
@@ -345,7 +346,7 @@ def modify_root_reads(text):
 ''')
 
 
-def modify_ramblock(text):
+def modify_ramblock(text, data_size_gib=4):
     text = checked_replace(text, 'unsigned native_ufs_store_mode(void) __attribute__((weak_import));',
                            'unsigned native_ufs_store_mode(void);\n'
                            'bool zorn26_admit_writable_ramblock(uint64_t, const uint8_t *);')
@@ -355,7 +356,7 @@ def modify_ramblock(text):
                            '  const unsigned storeMode = native_ufs_store_mode();\n'
                            '  if (storeMode != 1 && storeMode != 2) return false;')
     text = checked_replace(text, 'logical != (UINT64_C(8) << 30)',
-                           'logical != (uint64_t(storeMode == 2 ? 4 : 8) << 30)')
+                           f'logical != (uint64_t(storeMode == 2 ? {data_size_gib} : 8) << 30)')
     text = checked_replace(text, '  if (!isBig) return false;\n  attachStore();',
                            '  if (storeMode == 2 && !zorn26_admit_writable_ramblock(logical / 4096, seedHash))\n'
                            '    return false;\n  attachStore();')
@@ -490,7 +491,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--read-only-review', required=True, type=Path)
     parser.add_argument('--output', required=True, type=Path)
-    parser.add_argument('--seed', type=Path, help='separately generated 4 GiB DBRDISK1 input')
+    parser.add_argument('--seed', type=Path, help='separately generated DBRDISK1 input')
     parser.add_argument('--apfs-retained-seed-report', type=Path,
                         help='bind the writable Data provider to this retained APFS seed and volume UUID')
     parser.add_argument('--apfs-reader-release', type=Path,
@@ -610,7 +611,9 @@ def main():
                         help='enable periodic SYSDBG/GPUDBG/POOLDBG and DMESG streaming over WIFILOG')
     parser.add_argument('--zorn-perf-dvfs', action='store_true',
                         help='enable K80 SM8650 dynamic CPU EPSS + GPU HFI DCVS, coherent FB acquire skip, 6-thread scaling, and FPSDBG/DVFSDBG telemetry')
+    DATA['add_data_size'](parser)
     args = parser.parse_args()
+    DATA['validate_size'](parser, args)
     if args.zorn_scan_lease and not args.zorn_scoped_imports:
         parser.error('--zorn-scan-lease requires --zorn-scoped-imports')
     if args.zorn_scoped_imports and not args.zorn_swipe_surface_audit:
@@ -709,8 +712,11 @@ def main():
         parser.error('--apfs-reader-release requires a retained APFS Data build')
     if args.root_overlay and not early_media:
         parser.error('--root-overlay requires a Data mount mode')
+    if args.data_size_gib != 4 and (not args.persistent_mount or args.isolated_migration
+                                    or args.apfs_retained_seed_report or args.populated_migration_overlay):
+        parser.error('Non-default Data requires a new persistent HFSX build without migration')
     if early_media and not args.seed:
-        parser.error('Data mount modes require an exact 4 GiB seed')
+        parser.error('Data mount modes require a size-matched seed')
     if args.apfs_retained_seed_report:
         overlay = BUILD['read_json'](args.root_overlay)
         composition = overlay['composition']
@@ -836,7 +842,8 @@ def main():
                                       TRIAL['identity_wire'](args.boot_tag))
             (identity_dir / filename).write_text(updated)
     driver = source / 'ramblock/NativeRamBlock.cpp'
-    driver_source = (modify_isolated_ramblock if args.isolated_migration else modify_ramblock)(driver.read_text())
+    driver_source = (modify_isolated_ramblock(driver.read_text()) if args.isolated_migration
+                     else modify_ramblock(driver.read_text(), args.data_size_gib))
     if args.populated_migration_overlay:
         driver_source = populated_migration_driver(driver_source, args.populated_migration_overlay, driver.parent)
     migration_fileops = HERE / 'ZornStockMigrationFileop26.inc'
@@ -1644,9 +1651,8 @@ extern "C" bool zorn26_wait_persistent_start_gpu(unsigned timeoutMs)
         seed = args.seed.resolve(strict=True)
         sys.path.insert(0, str(BUILD['REPO'].parent / 'UniXNU/drivers/DarwinBoot/Test'))
         import packed_ramdisk
-        info, _ = packed_ramdisk.inspect(seed)
-        if not info['packed'] or info['bytes'] != 4 << 30:
-            raise ValueError('Expected a separately prepared 4 GiB packed seed')
+        info, seed_header = packed_ramdisk.inspect(seed)
+        DATA['validate_seed'](info, args.data_size_gib, seed_header)
         if args.apfs_retained_seed_report:
             report = BUILD['read_json'](args.apfs_retained_seed_report)
             project = BUILD['REPO'].parent
@@ -4294,8 +4300,7 @@ extern "C" void zorn26_bind_probe(void (*probe)(void *)) { zornProbe26 = probe; 
                     hook = 'scanned = ZornDpuSmmu26::tryPresent('
                     fb_body = checked_replace(fb_body, hook, """
             uint32_t actualTail = 0, actualDone = 0;
-            if ((__atomic_load_n(&zorn_bench_epoch, __ATOMIC_ACQUIRE) & 1u) &&
-                gpuCoh && gpuReadLease && gpuReadLease->gpu() && producerFence &&
+            if (gpuCoh && gpuReadLease && gpuReadLease->gpu() && producerFence &&
                 zorn_gen7_present_ledger245(&actualTail, &actualDone) &&
                 int32_t(actualDone - producerFence) >= 0 &&
                 ZornDpuFrame26::eligible(surfaces[0], zcSrc, zcDst, fWidth, fHeight) &&
@@ -5911,10 +5916,18 @@ extern "C" int zorn26_bench_lit_points()
                 '    return status==ZornSmmuSparse4KSuccess && p.switchRead_.enabled && p.switchRead_.readback_valid &&\n'
                 '        p.switchRead_.context_offset==offset && nativeHostImage(p.switchRead_.readback,expected)?\n'
                 '        kIOReturnSuccess:kIOReturnNotReady;',
-                '    const auto status=ZornSmmuSparse4KObserveOwnedContext(&io,bank,&p.context_,&p.switchRead_);\n'
-                '    auto expected=p.image_;expected.ttbr1=s.image[0].ttbr1;\n'
-                '    return runtimeContextMatches(&s, status, p.switchRead_, offset, expected, zorn26_ring_has_inflight_work()) ?\n'
-                '        kIOReturnSuccess : kIOReturnNotReady;',
+                '''    auto expected=p.image_;expected.ttbr1=s.image[0].ttbr1;
+    // CP_SMMU_TABLE_UPDATE may overlap a live process readback. Retry only
+    // an otherwise rejected mismatch, never an I/O error or a switch failure.
+    for (unsigned retry = 0; ; ++retry) {
+        const auto status=ZornSmmuSparse4KObserveOwnedContext(&io,bank,&p.context_,&p.switchRead_);
+        const bool live = zorn26_ring_has_inflight_work();
+        if (runtimeContextMatches(&s, status, p.switchRead_, offset, expected, live))
+            return kIOReturnSuccess;
+        if (status != ZornSmmuSparse4KStateMismatch || !p.context_.ttbr0_switched ||
+            !live || !p.switchRead_.readback_valid || !p.switchRead_.enabled ||
+            p.switchRead_.context_offset != offset || retry == 32) return kIOReturnNotReady;
+    }''',
             )
             new_source.write_text(gt_body)
             cmd.extend(['-iquote', str(gt_src.parent), '-iquote', str(original.parent)])
@@ -6181,7 +6194,18 @@ ZornScopedImports26::Receipts ZornScopedImports26::receipts{};
         if obj.name == '1324-ZornFt3683Source26-shared.o' and args.zorn_perf_dvfs:
             perf_dir = BUILD['REPO'] / 'patches/gpu/ios26-perf-dvfs'
             geni_dir = BUILD['REPO'].parent / 'UniXNU/drivers/QcomGeniSpi'
-            geni_h = (geni_dir / 'GeniSpi.h').read_text()
+            # The archived FT3683 caller owns IRQ waits. Keep its pre-wait_irq
+            # struct layout and implementation paired even on newer checkouts.
+            def geni_input(name, digest):
+                data = (geni_dir / name).read_bytes()
+                if hashlib.sha256(data).hexdigest() != digest:
+                    rev = 'eac47baefe6a5d2368a70351e6ad1b6361bedbe2'
+                    data = subprocess.check_output(['git', '-C', geni_dir, 'show', f'{rev}:{name}'])
+                if hashlib.sha256(data).hexdigest() != digest:
+                    raise ValueError(f'Unexpected r394 GENI input: {name}')
+                return data
+
+            geni_h = geni_input('GeniSpi.h', 'e73891e4571c5323bca27aaf987bafa002856dfa1dcee156ff31b119e2d3ae3c').decode()
             old_dma = (
                 '    struct geni_dma {\n'
                 '        void *ctx;\n'
@@ -6208,7 +6232,8 @@ ZornScopedImports26::Receipts ZornScopedImports26::receipts{};
                 1,
             ).replace(old_dma, '    struct geni_dma dma;', 1)
             (source / 'GeniSpi.h').write_text(geni_h)
-            shutil.copyfile(geni_dir / 'GeniSpi.c', source / 'GeniSpi.c')
+            (source / 'GeniSpi.c').write_bytes(geni_input(
+                'GeniSpi.c', '2042cfc9647391e24d5a558202046425ac62a05adfc73afe769367b8374e3f91'))
             shutil.copyfile(BUILD['REPO'] / 'native/ios26/ZornGicSpiObservation26.h', source / 'ZornGicSpiObservation26.h')
             shutil.copyfile(perf_dir / 'ZornTouchGeniDma26.h', source / 'ZornTouchGeniDma26.h')
             ts_body = original.read_text()
@@ -7561,6 +7586,8 @@ static void zorn26_hide_placeholders_reset_once(struct proc *p) {
                                 '#include "' + str(RO / 'ZornRetainedDataUfs26.inc') + '"', contents)
             if count != 1:
                 raise ValueError('Archived locked GPT helper changed')
+            if args.data_size_gib != 4:
+                contents = f'#define ZORN_DATA_SIZE_GIB {args.data_size_gib}\n' + contents
             if args.populated_migration_overlay:
                 contents = '#define ZORN_POPULATED_MIGRATION_CONTROL 1\n' + contents
             if args.zorn_audio:
@@ -7780,7 +7807,7 @@ static void zorn26_hide_placeholders_reset_once(struct proc *p) {
     if root_table and kernel.read_bytes().count(Path(root_table['path']).read_bytes()) != 1:
         raise ValueError('Expected one exact root read hash table in the linked kernel')
     if args.seed and kernel.read_bytes().count(raw) != 1:
-        raise ValueError('Expected one exact copy of the 4 GiB seed in the linked kernel')
+        raise ValueError('Expected one exact copy of the selected seed in the linked kernel')
     if subprocess.check_output(['xcrun', 'nm', '-u', kernel]).strip():
         raise ValueError('Kernel has unresolved symbols')
     BUILD['write_json'](output / 'link.command.json', dict(arguments=link, cwd=str(output)))
@@ -7848,6 +7875,7 @@ static void zorn26_hide_placeholders_reset_once(struct proc *p) {
         signed_native_root=args.signed_native_root,
         hfs_nopersona_system_proxy=args.hfs_nopersona_system_proxy,
         signed_root_selector=BUILD['file_pin'](root_selector) if args.signed_native_root else None,
+        data_size_gib=args.data_size_gib,
         write_seed=BUILD['file_pin'](seed) if args.seed else None,
         staged_objects=[BUILD['file_pin'](Path(path)) for path in replacements.values()]))
     print(kernel)

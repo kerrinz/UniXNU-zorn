@@ -5,7 +5,7 @@ schema_version = 1
 name = "zorn"
 soc = "SM8650"
 os_profile = "ipados-17.7.11-21H461"
-summary = "Redmi K80 iOS26 mainline (r384): 48/48 apps, WCN7850 Wi-Fi, ADSP/CS35L43 audio (<=30%), DPU zero-copy, NativeMetal V2, in-ring SMMU, 79.64 wall / 82.81 fps."
+summary = "K80 iOS 26 r394: 48 stock apps, WCN7850 Wi-Fi, ADSP audio and 3-buffer SwapWait zero-copy at 94.29 wall / 98.68 fps. NativeMetal 13855c6 is an offline candidate."
 
 [[area]]
 id = "configuration"
@@ -255,8 +255,13 @@ configuration = ["CPU presentation remains selected. A default-off CPU-owned bac
 procedure = ["Verify stock provenance and firmware requirements, explicit stopped ownership, Gen7 rings and per-command startup semantics before platform power/security/memory integration."]
 findings = ["r286-r384: Route3 NativeMetal V2 (GMEM5_FB, ca-free-wakeup), scoped v1 imports, DPU SMMU zero-copy (zc=80000003), in-ring CP_SMMU_TABLE_UPDATE, 60Hz poster pacing; r384 scored 79.64 wall/82.81 fps (L 90.88, R 93.31, N 79.14, C 67.67), 0 GPUERR, <=70.9C GPU."]
 completion = ["Firmware authentication, owned mappings, power/clock transitions, command submission, fences, recovery and actual rendering require matching K80 device evidence and native Darwin23 ABI/link audits."]
-limits = ["Two-surface swapchain waits 2.2-3.6ms on TE lease (Control/Left/Right) and un-fused 1125x2436 LINLS SYSMEM passes limit Control; sample checks stay non-exhaustive."]
-next_action = ["Unlock 3-buffer swapchain via SupportRelbufInfoCb (type 7) and reduce LINLS/SYSMEM overhead toward 120Hz <=75C."]
+limits = ["On r384, the two-surface swapchain waited 2.2-3.6ms on TE lease and full-size LINLS SYSMEM passes limited Control. The r395 plugin still needs device evidence."]
+next_action = ["Package the offline r395 plugin candidate and compare with the r394 SwapWait baseline."]
+
+[[area.evidence]]
+kind = "source"
+reference = "docs/ios26-upstream-r395.md"
+result = "NativeMetal 13855c6 and optional Mesa ir3 archives built offline. r394 remains the device baseline."
 
 [[area.evidence]]
 kind = "source"

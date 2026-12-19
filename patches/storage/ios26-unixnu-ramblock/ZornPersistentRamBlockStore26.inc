@@ -3,7 +3,11 @@
 extern "C" unsigned native_ufs_store_mode();
 
 namespace {
-constexpr uint64_t writablePages = 4ULL * 262144;
+#ifndef ZORN_DATA_SIZE_GIB
+#define ZORN_DATA_SIZE_GIB 4
+#endif
+static_assert(ZORN_DATA_SIZE_GIB >= 1 && ZORN_DATA_SIZE_GIB <= 4);
+constexpr uint64_t writablePages = ZORN_DATA_SIZE_GIB * 262144ULL;
 constexpr uint64_t writableFirst = kZornUnixnuFirst + 59ULL * 262144;
 constexpr uint64_t writableBlocks = writablePages + 1 + (writablePages + 32767) / 32768;
 static_assert(writableFirst > kZornUnixnuFirst + 14680320);
