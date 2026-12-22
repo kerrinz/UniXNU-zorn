@@ -1,10 +1,22 @@
 // SPDX-License-Identifier: BSD-2-Clause-Patent
 // Called under the submit issuer. No new direct flip can start until
 // this submission commits. Never wait for fLock while holding the issuer.
+uint32_t ZornScanLease26::waitingWriters{};
 uint32_t ZornScanLease26::shown{};
 uint32_t ZornScanLease26::pending{};
 uint32_t ZornScanLease26::queued{};
 extern "C" volatile uint32_t zorn_swapwait_stats[6];
+extern "C" volatile uint32_t zorn_swap_diag[6];
+static inline void zorn26_refresh_swap_diag(IOMobileFramebuffer *fb)
+{
+    if (!fb) return;
+    __atomic_store_n(&zorn_swap_diag[0], __atomic_load_n(&fb->fZornEndedSwapID, __ATOMIC_RELAXED), __ATOMIC_RELAXED);
+    __atomic_store_n(&zorn_swap_diag[1], __atomic_load_n(&fb->fZornPendingSwapID, __ATOMIC_RELAXED), __ATOMIC_RELAXED);
+    __atomic_store_n(&zorn_swap_diag[2], __atomic_load_n(&fb->fZornPresentedSwapID, __ATOMIC_RELAXED), __ATOMIC_RELAXED);
+    __atomic_store_n(&zorn_swap_diag[3], __atomic_load_n(&fb->fZornRetiredSwapID, __ATOMIC_RELAXED), __ATOMIC_RELAXED);
+    __atomic_store_n(&zorn_swap_diag[4], __atomic_load_n(&fb->fSwapsWaiting, __ATOMIC_RELAXED), __ATOMIC_RELAXED);
+    __atomic_store_n(&zorn_swap_diag[5], __atomic_load_n(&fb->fZornPresenterStopped, __ATOMIC_RELAXED) ? 1u : 0u, __ATOMIC_RELAXED);
+}
 extern "C" bool zorn26_reclaim_scan_for(uint32_t target)
 {
     auto *fb = gFramebuffer;
@@ -168,6 +180,7 @@ extern "C" void zorn26_note_swap_pending(uint32_t swapId)
     auto *fb = gFramebuffer;
     if (fb && swapId)
         __atomic_store_n(&fb->fZornPendingSwapID, swapId, __ATOMIC_RELEASE);
+    zorn26_refresh_swap_diag(fb);
 }
 
 extern "C" void zorn26_note_swap_promoted(void)
@@ -175,12 +188,16 @@ extern "C" void zorn26_note_swap_promoted(void)
     auto *fb = gFramebuffer;
     if (!fb) return;
     const uint32_t pendingId = __atomic_exchange_n(&fb->fZornPendingSwapID, 0u, __ATOMIC_ACQ_REL);
-    if (pendingId == 0u) return;
+    if (pendingId == 0u) {
+        zorn26_refresh_swap_diag(fb);
+        return;
+    }
     const uint32_t prev = __atomic_load_n(&fb->fZornPresentedSwapID, __ATOMIC_ACQUIRE);
     if (prev != 0u && int32_t(prev - __atomic_load_n(&fb->fZornRetiredSwapID, __ATOMIC_ACQUIRE)) > 0)
         __atomic_store_n(&fb->fZornRetiredSwapID, prev, __ATOMIC_RELEASE);
     if (int32_t(pendingId - prev) > 0)
         __atomic_store_n(&fb->fZornPresentedSwapID, pendingId, __ATOMIC_RELEASE);
+    zorn26_refresh_swap_diag(fb);
     thread_wakeup((event_t)&fb->fZornPresentedSwapID);
 }
 
@@ -192,6 +209,7 @@ extern "C" void zorn26_note_swap_copied(uint32_t swapId)
         __atomic_store_n(&fb->fZornPresentedSwapID, swapId, __ATOMIC_RELEASE);
     if (int32_t(swapId - __atomic_load_n(&fb->fZornRetiredSwapID, __ATOMIC_ACQUIRE)) > 0)
         __atomic_store_n(&fb->fZornRetiredSwapID, swapId, __ATOMIC_RELEASE);
+    zorn26_refresh_swap_diag(fb);
     thread_wakeup((event_t)&fb->fZornPresentedSwapID);
 }
 
@@ -199,6 +217,7 @@ extern "C" IOReturn zorn26_swap_wait(IOMobileFramebuffer *fb, uint32_t id, uint6
 {
     __atomic_fetch_add(&zorn_swapwait_stats[0], 1u, __ATOMIC_RELAXED);
     __atomic_store_n(&zorn_swapwait_stats[5], uint32_t(flags), __ATOMIC_RELAXED);
+    zorn26_refresh_swap_diag(fb);
     static uint32_t mode = 1u;
     static bool modeRead = false;
     if (!modeRead) {

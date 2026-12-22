@@ -475,9 +475,21 @@ static inline RscLayout rscLayoutFor(uint32_t drvId)
     return {672u, 20u, 0x04u, 0x08u, 0x10u, 0x14u, 0x18u, 0x1cu, 0x30u, 0x34u, 0x38u};
 }
 
+extern "C" bool zorn_tcs2_try(void) __attribute__((weak_import));
+extern "C" void zorn_tcs2_release(bool) __attribute__((weak_import));
+
+extern "C" void zorn_mpss_ddr(const uint32_t *, const uint32_t *, uint32_t *) __attribute__((weak_import));
+
 static bool sendDdrVote(unsigned level)
 {
     if (!gDdr.ready || !gDdr.rscVa || !gDdr.count || level >= DdrLevels) return false;
+    // Do not stall the thermal worker behind a remote processor vote.
+    const bool shared = zorn_tcs2_try && zorn_tcs2_release;
+    if (shared && !zorn_tcs2_try()) return false;
+    struct Slot {
+        bool held, idle;
+        ~Slot() { if (held) zorn_tcs2_release(idle); }
+    } slot = {shared, true};
     const RscLayout layout = rscLayoutFor(ml_io_read32(gDdr.rscVa));
     const uint32_t bit = 1u << OwnedTcs;
     const uint32_t own = RscTcsOffset + OwnedTcs * layout.tcs_stride;
@@ -490,6 +502,13 @@ static bool sendDdrVote(unsigned level)
         return false;
     }
 
+    uint32_t merged[3];
+    const bool aggregate = shared && gDdr.count == 3 && zorn_mpss_ddr;
+    const uint32_t *words = gDdr.words[level];
+    if (aggregate) {
+        zorn_mpss_ddr(gDdr.addrs, words, merged);
+        words = merged;
+    }
     if (irqEn & bit) {
         ml_io_write32(gDdr.rscVa + RscTcsOffset, irqEn & ~bit);
         __asm__ volatile("dsb sy" ::: "memory");
@@ -501,7 +520,7 @@ static bool sendDdrVote(unsigned level)
         const uint32_t cmd = own + layout.cmd_stride * c;
         ml_io_write32(gDdr.rscVa + cmd + layout.cmd_msgid, 0x00010108u);
         ml_io_write32(gDdr.rscVa + cmd + layout.cmd_addr, gDdr.addrs[c]);
-        ml_io_write32(gDdr.rscVa + cmd + layout.cmd_data, gDdr.words[level][c]);
+        ml_io_write32(gDdr.rscVa + cmd + layout.cmd_data, words[c]);
     }
     const uint32_t mask = (1u << gDdr.count) - 1u;
     ml_io_write32(gDdr.rscVa + own + layout.wait_for_cmpl, mask);
@@ -521,6 +540,12 @@ static bool sendDdrVote(unsigned level)
         IODelay(10);
     }
 
+    if (!done) {
+        slot.idle = false;
+        gDdr.ready = false;
+        ++gDdr.votesFail;
+        return false;
+    }
     ml_io_write32(gDdr.rscVa + own + layout.control, 1u << 16);
     ml_io_write32(gDdr.rscVa + RscTcsOffset + layout.irq_clear, bit);
     ml_io_write32(gDdr.rscVa + own + layout.control, 0u);
@@ -528,14 +553,14 @@ static bool sendDdrVote(unsigned level)
     ml_io_write32(gDdr.rscVa + own + layout.wait_for_cmpl, 0u);
     __asm__ volatile("dsb sy" ::: "memory");
 
-    if (done) {
-        gDdr.curLevel = level;
-        ++gDdr.votesOk;
-    } else {
-        ++gDdr.votesFail;
-        if (gDdr.votesFail >= 8u) gDdr.ready = false;
+    if (irqEn & bit) {
+        ml_io_write32(gDdr.rscVa + RscTcsOffset, ml_io_read32(gDdr.rscVa + RscTcsOffset) | bit);
+        __asm__ volatile("dsb sy" ::: "memory");
     }
-    return done;
+    if (aggregate) zorn_mpss_ddr(gDdr.addrs, gDdr.words[level], nullptr);
+    gDdr.curLevel = level;
+    ++gDdr.votesOk;
+    return true;
 }
 
 static uint64_t packObserved()

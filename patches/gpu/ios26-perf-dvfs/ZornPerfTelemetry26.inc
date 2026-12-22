@@ -29,6 +29,11 @@ extern volatile uint32_t zorn_gpu_llcc_diag[8];
 extern volatile uint32_t zorn_gpu_gbif_diag[6];
 extern volatile uint32_t zorn_dpu_smmu_state;
 extern volatile uint32_t zorn_dpu_zc_stats[8];
+__attribute__((weak)) volatile uint32_t zorn_swap_diag[6] = {};   // ended, pending, presented, retired, waiting, stopped
+__attribute__((weak)) volatile uint32_t zorn_vsync_diag[4] = {};  // bbCountLo, bbRunning, bbNotifyCalls, bbLastCbOn
+__attribute__((weak)) volatile uint32_t zorn_surf_diag[6] = {};   // errs, lastSite, count, mb, lastAlloc, heldReclaims
+__attribute__((weak)) volatile uint32_t zorn_display_power_state = 0;
+__attribute__((weak)) volatile uint64_t zorn_display_power_off_ns = 0;
 volatile uint32_t zorn_swapwait_stats[6] = {};
 int zorn26_tsens_cpu_peak_deci_c(void);
 }
@@ -39,6 +44,17 @@ static uint64_t zorn26PerfNowUs()
     uint64_t ns = 0;
     absolutetime_to_nanoseconds(mach_absolute_time(), &ns);
     return ns / 1000ULL;
+}
+
+// The client may fail before DirectClient has a chance to count a submit.
+// Keep one pending record without blocking the issuer or the CDC worker.
+static uint64_t zornPendingSubmitError;
+extern "C" void zorn26_submit_failure(unsigned method, unsigned raw, unsigned stage)
+{
+    uint64_t empty = 0;
+    const uint64_t value = (uint64_t(method) << 40) | (uint64_t(stage) << 32) | raw;
+    __atomic_compare_exchange_n(&zornPendingSubmitError, &empty, value, false,
+                                __ATOMIC_RELAXED, __ATOMIC_RELAXED);
 }
 
 static unsigned zorn26FormatGpuErr(char *line, unsigned cap)
@@ -96,6 +112,12 @@ static unsigned zorn26PerfTelemetryLine(char *line, unsigned cap)
     if (nowUs < lastEmitUs + 2000000ULL) return 0;
     lastEmitUs = nowUs;
 
+    const auto failure = __atomic_exchange_n(&zornPendingSubmitError, 0, __ATOMIC_RELAXED);
+    if (failure) {
+        const int n = snprintf(line,cap,"K80 SUBMIT method=%u stage=%u rc=%x\r\n",
+            unsigned(failure >> 40),unsigned(failure >> 32) & 255u,unsigned(failure));
+        if (n > 0 && unsigned(n) < cap) return unsigned(n);
+    }
     const unsigned slot = toggle++ % 3u;
     if (slot == 2u) {
         const unsigned errBytes = zorn26FormatGpuErr(line, cap);
@@ -267,15 +289,31 @@ static unsigned zorn26PerfTelemetryLine(char *line, unsigned cap)
         drag.maxUs, drag.over16, drag.over33, drag.lost);
     if (bytes > 0 && unsigned(bytes) < cap) {
         const uint32_t swTot = __atomic_load_n(&zorn_swapwait_stats[0], __ATOMIC_RELAXED);
-        if (swTot != 0u && unsigned(bytes) + 64u < cap) {
+        if (swTot != 0u && unsigned(bytes) + 220u < cap) {
             const int extra = snprintf(line + bytes, cap - unsigned(bytes),
-                "K80 SWWAIT %u/%u/%u/%u/%u:%x\r\n",
+                "K80 SWWAIT %u/%u/%u/%u/%u:%x z4=%u sw=%u/%u/%u/%u q=%u stp=%u vs=%u/%u/%u/%u sf=%u/%u/%u/%u pwr=%u\r\n",
                 swTot,
                 __atomic_load_n(&zorn_swapwait_stats[1], __ATOMIC_RELAXED),
                 __atomic_load_n(&zorn_swapwait_stats[2], __ATOMIC_RELAXED),
                 __atomic_load_n(&zorn_swapwait_stats[3], __ATOMIC_RELAXED),
                 __atomic_load_n(&zorn_swapwait_stats[4], __ATOMIC_RELAXED),
-                __atomic_load_n(&zorn_swapwait_stats[5], __ATOMIC_RELAXED));
+                __atomic_load_n(&zorn_swapwait_stats[5], __ATOMIC_RELAXED),
+                __atomic_load_n(&zorn_dpu_zc_stats[4], __ATOMIC_RELAXED),
+                __atomic_load_n(&zorn_swap_diag[0], __ATOMIC_RELAXED),
+                __atomic_load_n(&zorn_swap_diag[1], __ATOMIC_RELAXED),
+                __atomic_load_n(&zorn_swap_diag[2], __ATOMIC_RELAXED),
+                __atomic_load_n(&zorn_swap_diag[3], __ATOMIC_RELAXED),
+                __atomic_load_n(&zorn_swap_diag[4], __ATOMIC_RELAXED),
+                __atomic_load_n(&zorn_swap_diag[5], __ATOMIC_RELAXED),
+                __atomic_load_n(&zorn_vsync_diag[0], __ATOMIC_RELAXED),
+                __atomic_load_n(&zorn_vsync_diag[1], __ATOMIC_RELAXED),
+                __atomic_load_n(&zorn_vsync_diag[2], __ATOMIC_RELAXED),
+                __atomic_load_n(&zorn_vsync_diag[3], __ATOMIC_RELAXED),
+                __atomic_load_n(&zorn_surf_diag[0], __ATOMIC_RELAXED),
+                __atomic_load_n(&zorn_surf_diag[1], __ATOMIC_RELAXED),
+                __atomic_load_n(&zorn_surf_diag[2], __ATOMIC_RELAXED),
+                __atomic_load_n(&zorn_surf_diag[3], __ATOMIC_RELAXED),
+                __atomic_load_n(&zorn_display_power_state, __ATOMIC_RELAXED));
             if (extra > 0 && unsigned(bytes + extra) < cap)
                 bytes += extra;
         }

@@ -39,10 +39,16 @@ int main() {
     int s1, s2;
     auto own = [&](void *p) { return p == &s1 || p == &s2; };
     auto gen = [&](void *p) -> uint32_t { return p == &s1 ? 10 : p == &s2 ? 11 : 0; };
+    assert(!conflict(clean,true,5,4,5,UINT32_MAX));
+    assert(!conflictAll(clean,own,gen,4,5,UINT32_MAX));
+    assert(conflictAll(clean,own,gen,4,UINT32_MAX,UINT32_MAX));
+    assert(conflictAll(clean,own,gen,UINT32_MAX,0,0));
+    assert(conflictAll({},own,gen,0,0,UINT32_MAX));
     ZornScopedImports26::Scope multi{};
     multi.present = true; multi.writes = 2; multi.first = &s1; multi.several = true;
     multi.written[0] = &s1; multi.written[1] = &s2; multi.writtenCount = 2;
     assert(!conflictAll(multi, own, gen, 4, 5, 7));
+    assert(conflictAll(multi, own, gen, 4, 5, UINT32_MAX));
     assert(conflictAll(multi, own, gen, 11, 5, 7));
     assert(conflictAll(multi, own, gen, 4, 10, 7));
     assert(conflictAll(multi, own, gen, 4, 5, 11));

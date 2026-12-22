@@ -315,6 +315,11 @@ static unsigned next(char *line, unsigned cap)
 {
     if (!started && __atomic_load_n(&zorn_dpu_qseed_state, __ATOMIC_ACQUIRE) == 7) {
         started = 1;
+        // A timed MPSS session needs the CDC consumer and GPU telemetry,
+        // but synthetic swipes heat the phone and interfere with manual UI.
+        int modem = 0;
+        if (PE_parse_boot_argn("zorn_mpss_boot", &modem, sizeof(modem)) && modem == 1)
+            return 0;
         physicalEpoch = __atomic_load_n(&zorn_touch_epoch, __ATOMIC_ACQUIRE);
         thread_t thread = THREAD_NULL;
         if (physicalEpoch & 1) fail(Physical);

@@ -20,9 +20,11 @@ inline bool conflict(const ZornScopedImports26::Scope &s, bool ownBacking,
                      uint32_t queued = 0)
 {
     if (!shown && !pending && !queued) return false;
-    if (shown == UINT32_MAX || pending == UINT32_MAX || queued == UINT32_MAX || !s.present)
-        return true;
+    // shown/pending sentinel means uncertain hardware ownership. The
+    // queued sentinel only means there are multiple or unclassified frames.
+    if (shown == UINT32_MAX || pending == UINT32_MAX || !s.present) return true;
     if (!s.writes) return false;
+    if (queued == UINT32_MAX) return true;
     // A partial/foreign import may alias any part of the scanout. Only
     // another full, independently allocated kernel surface is disjoint.
     return s.unmatched || s.several || !ownBacking || !target ||
@@ -33,9 +35,11 @@ inline bool conflictAll(const ZornScopedImports26::Scope &s, OwnFn ownBacking, G
                         uint32_t shown, uint32_t pending = 0, uint32_t queued = 0)
 {
     if (!shown && !pending && !queued) return false;
-    if (shown == UINT32_MAX || pending == UINT32_MAX || queued == UINT32_MAX || !s.present)
-        return true;
+    // shown/pending sentinel means uncertain hardware ownership. The
+    // queued sentinel only means there are multiple or unclassified frames.
+    if (shown == UINT32_MAX || pending == UINT32_MAX || !s.present) return true;
     if (!s.writes) return false;
+    if (queued == UINT32_MAX) return true;
     if (s.unmatched || s.overflow || !s.writtenCount) return true;
     for (uint32_t i = 0; i < s.writtenCount; ++i) {
         void *surf = s.written[i];
@@ -45,6 +49,19 @@ inline bool conflictAll(const ZornScopedImports26::Scope &s, OwnFn ownBacking, G
     }
     return false;
 }
+// A writer that lost two successive swaps can request a short gap in
+// admission. Already queued swaps must continue draining normally.
+extern uint32_t waitingWriters;
+struct WriterWait {
+    bool waiting = false;
+    void begin() {
+        if (!waiting) __atomic_fetch_add(&waitingWriters,1u,__ATOMIC_ACQ_REL);
+        waiting = true;
+    }
+    ~WriterWait() {
+        if (waiting) __atomic_fetch_sub(&waitingWriters,1u,__ATOMIC_RELEASE);
+    }
+};
 extern uint32_t shown;
 extern uint32_t pending;
 extern uint32_t queued;

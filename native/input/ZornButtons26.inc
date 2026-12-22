@@ -20,6 +20,10 @@
 
 extern "C" kern_return_t gic_v3_spi_attach(uint32_t, bool, void (*)(void *, uint32_t), void *);
 extern "C" kern_return_t gic_v3_spi_set_enabled_checked(uint32_t, void *, bool);
+extern "C" volatile uint32_t zorn_display_power_state;   // 0=boot, 1=on, 2=off
+extern "C" volatile uint64_t zorn_display_power_off_ns;
+extern "C" uint32_t zorn_touch_epoch;
+extern "C" __attribute__((weak)) void zorn_mpss_log_line(const char *line);
 
 static volatile int32_t zorn_buttons_stats[12];
 static volatile uint32_t zorn_buttons_raw_rt = 0;
@@ -252,6 +256,9 @@ static void buttonsThread(void *, wait_result_t) {
     if (!setupHardware()) return;
     uint32_t seen = __atomic_load_n(&gEvents, __ATOMIC_ACQUIRE);
     uint32_t last = 0;
+    uint32_t lastWakeTouchEpoch = __atomic_load_n(&zorn_touch_epoch, __ATOMIC_ACQUIRE);
+    uint64_t lastTapWakeNs = 0;
+    uint32_t tapWakeCount = 0;
     for (;;) {
         const uint32_t fired = __atomic_exchange_n(&gFiredLatched, 0u, __ATOMIC_ACQ_REL);
         uint8_t pon_rt = 0, gpio_rt = 0xffu;
@@ -273,6 +280,32 @@ static void buttonsThread(void *, wait_result_t) {
             emitMaskDiff(0u, fired);
             IOSleep(30);
             emitMaskDiff(fired, 0u);
+        }
+        // Tap-to-Wake when display is powered off via kFBMethodRequestPowerChange(0).
+        const uint32_t curTouchEpoch = __atomic_load_n(&zorn_touch_epoch, __ATOMIC_ACQUIRE);
+        const uint32_t pwr = __atomic_load_n(&zorn_display_power_state, __ATOMIC_ACQUIRE);
+        if (pwr != 2u) {
+            lastWakeTouchEpoch = curTouchEpoch;
+        } else if (mask == 0u && fired == 0u && curTouchEpoch != lastWakeTouchEpoch) {
+            lastWakeTouchEpoch = curTouchEpoch;
+            if ((curTouchEpoch & 1u) != 0u) {
+                uint64_t nowNs = 0;
+                absolutetime_to_nanoseconds(mach_absolute_time(), &nowNs);
+                const uint64_t offNs = __atomic_load_n(&zorn_display_power_off_ns, __ATOMIC_ACQUIRE);
+                if (offNs != 0u && nowNs >= offNs + 600000000ULL &&
+                    (!lastTapWakeNs || nowNs >= lastTapWakeNs + 1500000000ULL)) {
+                    lastTapWakeNs = nowNs;
+                    emitMaskDiff(0u, ZBTN_REPORT_POWER);
+                    IOSleep(30);
+                    emitMaskDiff(ZBTN_REPORT_POWER, 0u);
+                    if (++tapWakeCount <= 16u) {
+                        char wbuf[96];
+                        snprintf(wbuf, sizeof(wbuf), "K80 FBDBG tap-wake #%u epoch=%u",
+                                 tapWakeCount, curTouchEpoch);
+                        if (zorn_mpss_log_line) zorn_mpss_log_line(wbuf);
+                    }
+                }
+            }
         }
         assert_wait_timeout((event_t)&gEvents, THREAD_UNINT, 50, NSEC_PER_MSEC);
         const uint32_t now = __atomic_load_n(&gEvents, __ATOMIC_ACQUIRE);
