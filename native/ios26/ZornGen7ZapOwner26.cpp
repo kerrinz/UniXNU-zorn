@@ -1,5 +1,21 @@
 // SPDX-License-Identifier: GPL-2.0-only
 #include "ZornGen7ZapOwner26.h"
+#ifdef ZORN_IPA_SHARED_PAGE
+#include "HoujiFirmwareWrite26.h"
+// pineapple.dtsi: only the lower half of the retained CPU page is IPA RAM.
+// Never export its VA or create a second alias. The single PIL worker closes
+// this aperture before PAS authentication, including on copy failure.
+static uintptr_t ipaTail;
+extern "C" bool zorn26_ipa_tail_write(uint64_t offset,const uint8_t *src,size_t bytes,bool zero)
+{
+    const auto va=__atomic_load_n(&ipaTail,__ATOMIC_ACQUIRE);
+    return hjfw26_write(reinterpret_cast<volatile void *>(va),0x2000,offset,src,bytes,zero);
+}
+extern "C" void zorn26_ipa_tail_close()
+{
+    __atomic_store_n(&ipaTail,uintptr_t(0),__ATOMIC_RELEASE);
+}
+#endif
 #include "ZornGen7HostRing26.h"
 #include "ZornGen7ScmOwner26.h"
 #include "ZornGen7InactiveOwner26.h"
@@ -176,6 +192,10 @@ IOReturn ZornGen7ZapOwner26::loadWithHeldScm(const ggs_state &qualified)
     const auto code=hzl_run(&load,&s.config,&qualified,&s.capabilities,&s.load);
     if(code || !s.load.authenticated || !s.load.auth_attempted || !s.cpuAccessEnded || !s.load.call[2].valid ||
        !s.load.call[2].response_present || s.load.call[2].response.x[0] || s.load.call[2].response.x[1])return kIOReturnNotReady;
+#ifdef ZORN_IPA_SHARED_PAGE
+    if(s.parentBase==0x9b098000ULL && s.parentBytes==0x4000 && s.reservationOffset==0x2000)
+        __atomic_store_n(&ipaTail,uintptr_t(s.map->getVirtualAddress()),__ATOMIC_RELEASE);
+#endif
     s.authenticated=true;return kIOReturnSuccess;
     // Authentication only:CP_SET_SECURE_MODE,writebacks,NativeRing/fence/OOB
     // release are NOT supplied by successful PAS or a returned CPU grant.

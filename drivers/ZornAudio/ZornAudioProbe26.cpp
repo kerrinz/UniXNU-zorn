@@ -8,6 +8,7 @@
 #include <IOKit/IODeviceMemory.h>
 #include <IOKit/IOBufferMemoryDescriptor.h>
 #include <kern/clock.h>
+#include <pexpert/pexpert.h>
 #include <kern/thread.h>
 #include <libkern/c++/OSSharedPtr.h>
 #include <string.h>
@@ -23,6 +24,7 @@ extern "C" {
 void zorn_audio_service_start(void);
 extern volatile int32_t zorn_audio_svc_stats[8];
 
+void zorn_mpss_preflight(void);
 int zorn_modem_partition(uint64_t *blocks);
 void zorn_modem_status(unsigned *stage, uint32_t *result, uint32_t *sense);
 int houji_adsp_preflight(void);
@@ -660,6 +662,11 @@ void bringupAdspAndSpf() {
         return;
     }
     setStage(5);
+
+    // Serialize with ADSP reads through the shared FAT block cache.
+    int probe = 0;
+    if (PE_parse_boot_argn("zorn_mpss_probe", &probe, sizeof(probe)) && probe == 1)
+        zorn_mpss_preflight();
 
     if (!houji_adsp_preflight()) {
         setStage(-6, -EIO);

@@ -265,6 +265,15 @@ def main():
                         help='override /product/artwork-display-gamut in the static ADT (e.g. sRGB)')
     parser.add_argument('--zorn-audio-adt', action='store_true',
                         help='export V53AP /product/audio (acoustic-id) in the static ADT for VirtualAudio routing')
+    parser.add_argument('--mpss-system-data', action='store_true',
+                        help='publish metered en1 via DHCP instead of the scoped IPv4 probe')
+    parser.add_argument('--mpss-rmtfs-shadow', action='store_true')
+    parser.add_argument('--mpss-rmtfs-readonly', action='store_true')
+    parser.add_argument('--mpss-stop-seconds', type=int,
+                        help='request a diagnostic stop 1..3600 seconds after experimental MPSS ready')
+    parser.add_argument('--mpss-dma-fd', type=Path, help='K80 FD with reserved MPSS metadata slots')
+    parser.add_argument('--zorn-mpss', choices=('probe', 'boot'),
+                        help='observe modem resources or attempt experimental MPSS cold start (default off)')
     parser.add_argument('--ram-gib', type=int, choices=(8, 12), default=os.environ.get('UNIXNU_RAM_GIB', '8'),
                         help='XNU window ceiling, 12 requires an adaptive DarwinBoot26 loader or FD')
     parser.add_argument('--adaptive-fd', type=Path, help='optional rebuilt K80 FD for the 12 GiB ceiling')
@@ -597,6 +606,35 @@ def main():
         new_args = BOOT_ARGUMENTS['compact'](new_args)
     if args.stock_launchd_cache_development:
         new_args = stock_cache_development_args(new_args, args.omit_keepsyms)
+    require(not any(token.partition('=')[0] in ('zorn_mpss_probe', 'zorn_mpss_boot', 'zm32', 'zmstop', 'zmro', 'zmsys')
+                    for token in new_args.split()), 'Unexpected MPSS option in baseline menu')
+    if args.zorn_mpss:
+        require(args.zorn_audio_adt and not args.baseline_control,
+                'MPSS requires the K80 audio transport and a candidate kernel')
+        objects = {Path(line).name for line in pinned(link['filelist']).read_text().splitlines()}
+        require({'zorn_audio_ZornAudioProbe26.cpo', 'zorn_audio_ZornAdspTransport.cpo',
+                 'zorn_audio_ZornModemFirmware.cpo'} <= objects, 'Missing MPSS transport objects')
+        new_args += f' zorn_mpss_{args.zorn_mpss}=1'
+    if args.mpss_stop_seconds is not None:
+        require(args.zorn_mpss == 'boot' and 1 <= args.mpss_stop_seconds <= 3600,
+                'MPSS stop requires experimental boot and 1..3600 seconds')
+        new_args += f' zmstop={args.mpss_stop_seconds}'
+    if args.mpss_rmtfs_readonly:
+        require(args.mpss_dma_fd and 30 <= (args.mpss_stop_seconds or 0) <= 180 and args.zorn_mpss == 'boot',
+                'Read-only RMTFS requires the reserved FD and a 30..180 second boot')
+        new_args += ' zmro=2' if args.mpss_rmtfs_shadow else ' zmro=1'
+    if args.mpss_system_data:
+        require(args.zorn_mpss == 'boot' and args.mpss_rmtfs_shadow,
+                'System data requires the bounded MPSS RAM shadow session')
+        ipa = {f'zorn_audio_ArmSmmu4K{part}.o' for part in ('', 'Context', 'Program', 'Live', 'Streams')}
+        require(ipa | {'zorn_audio_ZornMpssGlink.o'} <= objects,
+                'System data needs IPA and MPSS GLINK. Build with ZORN_MPSS_GLINK_SOURCE set')
+        new_args += ' zmsys=1'
+    if args.mpss_rmtfs_shadow:
+        require(args.mpss_rmtfs_readonly, 'RAM shadow requires read-only RMTFS backing')
+    if args.mpss_dma_fd:
+        require(args.zorn_mpss and args.ram_gib == 8, 'MPSS DMA requires an 8 GiB MPSS candidate')
+        new_args += ' zm32=1'
     shared_data = None
     if args.shared_data_volume_control:
         shared_data = SHARED_DATA['record'](new_args)
@@ -648,6 +686,10 @@ def main():
     packer = UEFI / 'scripts/package-zorn-boot.py'
     require(str(packer) in guarded['pack_command'], 'Packer differs from the reviewed invocation')
     fd = pinned(guarded['FD'])
+    if args.mpss_dma_fd:
+        fd = pinned(dict(path=args.mpss_dma_fd,
+                         sha256='60bb96a0d694d3b103678533b80edb9e86d55d48c7d374ad31663ef7d5c3436d'
+                         if args.mpss_rmtfs_readonly else '59b9a5d66e006bd7f853492e8d6490e00afc8aff6602c62cf4a7f91efb82d782'))
     if args.ram_gib == 12 and args.adaptive_fd:
         adaptive = pinned(dict(path=args.adaptive_fd, sha256=args.adaptive_fd_sha256))
         require(args.adaptive_fd_sha256 != guarded['FD']['sha256'], 'Expected a rebuilt adaptive FD')
@@ -782,7 +824,15 @@ def main():
         expected_cdc.append(f'rdelay={persistent_start_delay_ms}')
     if persistent_start_gpu_ready_ms:
         expected_cdc.append('rgate=1')
+    if args.zorn_mpss:
+        expected_cdc.append('K80 MPSS preflight' if args.zorn_mpss == 'probe' else 'K80 MPSS boot step=')
+    if args.mpss_system_data:
+        expected_cdc.append('K80 MPSS data owner=en1')
     BUILD['write_json'](trial / 'package-review.json', dict(
+        mpss_rmtfs_readonly=args.mpss_rmtfs_readonly,
+        mpss_system_data=args.mpss_system_data,
+        mpss_rmtfs_shadow=args.mpss_rmtfs_shadow,
+        mpss_mode=args.zorn_mpss or 'off', mpss_stop_seconds=args.mpss_stop_seconds,
         swipe_surface_audit=link.get('swipe_surface_audit', False),
         scoped_imports=link.get('scoped_imports', False),
         boot_tag=link['boot_tag'], baseline_boot_tag=link['previous_boot_tag'],

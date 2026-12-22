@@ -29,6 +29,10 @@ processor_t thread_bind(processor_t);
 processor_t cpu_to_processor(int cpu);
 int ml_get_boot_cpu_number(void);
 int vt_paravirt_attach(void);
+bool zorn_apps_config_begin(void) __attribute__((weak_import));
+void zorn_apps_config_end(void) __attribute__((weak_import));
+bool zorn_tcs2_acquire(void) __attribute__((weak_import));
+void zorn_tcs2_release(bool idle) __attribute__((weak_import));
 void zorn_wifi_log_push(const char *line) __attribute__((weak_import));
 
 extern const uint8_t zorn_iris_fw_start[];
@@ -42,6 +46,8 @@ volatile int32_t zorn_iris_stats[24];
 char zorn_iris_fw_version[128];
 volatile uint32_t zorn_vtpv_stats[4];
 }
+#include "../../../drivers/ZornAudio/ZornTcs2.h"
+
 
 namespace {
 constexpr uint64_t kVpu = QCOM_IRIS_BASE;
@@ -54,7 +60,6 @@ constexpr uint64_t kCarveoutSize = 0x800000ULL;   /* SM8650: 8 MiB reserved vide
 constexpr uint32_t kIntid = 32u + QCOM_IRIS_SPI;  /* SPI 174 -> GIC intid 206 */
 constexpr uint32_t kMvs0Hz = 1440000000u;         /* SM8650 VDD_NOMINAL MVS0 PLL0 frequency */
 constexpr uint32_t kRscTcs = 0xd00u;
-constexpr unsigned kOwnedTcs = 2u;                /* shared with APPS RSC TCS 2 after Wi-Fi finishes TCS 0 */
 constexpr uint32_t kLevelNominal = 256u;          /* RPMH_REGULATOR_LEVEL_NOM */
 constexpr uint16_t kSids[2] = {0x1940u, 0x1947u};
 constexpr unsigned kPollBudget = 1000u;
@@ -299,6 +304,7 @@ bool voteRpmh()
             memcpy(db + i, &w, 4);
         }
         const QcomRscLayout layout = qcom_rsc_layout(rd(v.rsc, 0));
+        zorn_iris_stats[14] = 0;
         QcomRpmhResource mmcx{}, mxc{}, mm1{};
         uint32_t mmcxLevel = 0, mxcLevel = 0;
         if (!qcom_cmd_db_find(db, kCmdDbSize, "mmcx.lvl", &mmcx) && !qcom_rpmh_level_index(&mmcx, kLevelNominal, &mmcxLevel))
@@ -308,20 +314,29 @@ bool voteRpmh()
         if (!qcom_cmd_db_find(db, kCmdDbSize, "MM1", &mm1))
             zorn_iris_stats[14] |= 4;
         ok = (zorn_iris_stats[14] & 3) == 3;
+        const bool shared = zorn_tcs2_acquire && zorn_tcs2_release;
+        if (ok && shared && !zorn_tcs2_acquire()) {
+            dlog("IRISDBG TCS2 unavailable");
+            unmapWindow(dbw);
+            IOFreeData(db, kCmdDbSize);
+            return false;
+        }
         if (ok) {
-            wr(v.rsc, kRscTcs, 7u);
             auto send = [&](uint32_t address, uint32_t value) {
-                QcomRpmhWrite writes[16];
-                const unsigned n = qcom_rpmh_active_request(&layout, kOwnedTcs, &address, &value, 1, writes, 16);
-                for (unsigned i = 0; i < n; ++i) wr(v.rsc, kRscTcs + writes[i].offset, writes[i].value);
-                IOSleep(2);
-                const unsigned m = qcom_rpmh_finish(&layout, kOwnedTcs, writes, 16);
-                for (unsigned i = 0; i < m; ++i) wr(v.rsc, kRscTcs + writes[i].offset, writes[i].value);
+                return zornPollTcs2(layout, &address, &value, 1,
+                    [&](unsigned off) { return rd(v.rsc, kRscTcs + off); },
+                    [&](unsigned off, uint32_t data) {
+                        wr(v.rsc, kRscTcs + off, data);
+                        __asm__ volatile("dsb sy" ::: "memory");
+                    }, [] { IOSleep(2); });
             };
-            send(mxc.address, mxcLevel);
-            send(mmcx.address, mmcxLevel);
-            if (mm1.address) send(mm1.address, (1u << 30) | (1u << 29) | 1u);
-            dlog("IRISDBG rpmh voted mask=%d mxc=%x(%u) mmcx=%x(%u) mm1=%x",
+            int rc = send(mxc.address, mxcLevel);
+            if (!rc) rc = send(mmcx.address, mmcxLevel);
+            if (!rc && mm1.address) rc = send(mm1.address, (1u << 30) | (1u << 29) | 1u);
+            if (shared) zorn_tcs2_release(rc != -60);
+            ok = rc == 0;
+            if (rc) dlog("IRISDBG TCS2 vote failed rc=%d", rc);
+            else dlog("IRISDBG rpmh voted mask=%d mxc=%x(%u) mmcx=%x(%u) mm1=%x",
                  zorn_iris_stats[14], mxc.address, mxcLevel, mmcx.address, mmcxLevel, mm1.address);
         } else {
             dlog("IRISDBG rpmh missing mask=%d", zorn_iris_stats[14]);
@@ -715,6 +730,14 @@ bool startPlatform()
     zorn_iris_stats[0] = StMapped;
 
     {
+        struct ConfigLease {
+            bool shared;
+            ~ConfigLease() { if (shared) zorn_apps_config_end(); }
+        } lease = {false};
+        if (zorn_apps_config_begin && zorn_apps_config_end) {
+            lease.shared = zorn_apps_config_begin();
+            if (!lease.shared) { failStage(StDomain, -EBUSY); return false; }
+        }
         const struct sm8650_apps_smmu_io io = {nullptr, smmuRead, smmuWrite};
         int rc = sm8650_apps_smmu_pick(&io, kSids, 2, &v.domain);
         if (rc) { failStage(StDomain, rc); return false; }

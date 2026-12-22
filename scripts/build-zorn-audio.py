@@ -7,6 +7,8 @@ Usage:
 Prints one line "OBJ <path>" per compiled object.
 """
 import argparse
+import hashlib
+import os
 import json
 import subprocess
 from pathlib import Path
@@ -52,6 +54,30 @@ def compile_unit(cmd: list[str], cwd: str, log_path: Path) -> None:
         raise SystemExit(f'Compile failed ({log_path}):\n{res.stderr[-4000:]}')
 
 
+def modem_poll(source: Path, audio_dir: Path, out: Path) -> Path:
+    """Isolate the MPSS receiver from the shared ADSP/PMIC codec."""
+    # lonzzi/UniXNU-houji 98bc0960, battery/QcomGlink.c (BSD-2-Clause-Patent).
+    raw = source.read_bytes()
+    if hashlib.sha256(raw).hexdigest() != '3d7e18c2cae2c6136b1b7bf43f8d69e49c99ed8e60d3ee7cd98c37891df9b1ba':
+        raise ValueError('Unexpected MPSS GLINK source')
+    if source.with_suffix('.h').read_bytes() != (audio_dir / 'QcomGlink.h').read_bytes():
+        raise ValueError('MPSS GLINK ABI mismatch')
+    # Retain the FIFO helpers, channel progress and receiver. The shared
+    # object still supplies the public FIFO, init, channel and send APIs.
+    s = raw.decode()
+    s = s[:s.index('uint32_t qcom_glink_rx_avail(')] + s[s.index('static void rx_peek('):]
+    s = s[:s.index('void qcom_glink_init(')] + s[s.index('static QcomGlinkChannel *by_lcid('):]
+    s = s[:s.index('int qcom_glink_send(')]
+    s = s.replace('int qcom_glink_poll(QcomGlink *g)', 'int zorn_mpss_glink_poll(QcomGlink *g, unsigned *acks)')
+    s = s.replace('receive_one(QcomGlink *g)', 'receive_one(QcomGlink *g, unsigned *acks)')
+    s = s.replace('receive_one(g)', 'receive_one(g, acks)')
+    s = s.replace('            g->unknown_opens++;',
+                  '            #include "ZornMpssOpen.inc"\n            g->unknown_opens++;')
+    target = out / 'ZornMpssGlink.c'
+    target.write_text(s)
+    return target
+
+
 def main() -> None:
     repo = Path(__file__).resolve().parents[1]
     parser = argparse.ArgumentParser(description=__doc__)
@@ -81,16 +107,35 @@ def main() -> None:
         audio_dir / 'ZornAdspTransport.cpp',
     ]
 
+    modem_source = os.environ.get('ZORN_MPSS_GLINK_SOURCE')
+    kit = repo.parent / 'UniXNU/kits/ArmSmmu4K'
+    # Keep audio independently linkable when Iris is absent.
+    ipa_api = """Build BuildUpper EncodeContext ValidateContextReadback ProgramDisabledContext
+        ObserveOwnedContext SynchronizeOwnedContext SyncContextTlb SyncContextTlbPages
+        InvalidateAllOwnedContext WriteContextTtbr0 DisableOwnedContext LivePrepare LiveAudit
+        LiveUpdate LiveAuditContext LiveUpdateContext LiveUpdateContextBatch LiveMapContextBatchExclusive
+        CheckFaultedStreams AttachStreams ObserveStreams ObserveOwnedStreams FaultStreams"""
+    ipa_flags = [f'-DArmSmmu4K{name}=ZornIpa{name}' for name in ipa_api.split()]
+    if modem_source:
+        includes.append(kit)
+        includes.append(repo.parent / 'UniXNU/drivers/QcomBaseband/ipa')
+        c_sources.extend(kit / f'ArmSmmu4K{x}.c' for x in ('', 'Context', 'Program', 'Live', 'Streams'))
+        c_sources.append(modem_poll(Path(modem_source), audio_dir, out))
+
     objects: list[Path] = []
     for src in c_sources:
         obj = out / f'zorn_audio_{src.stem}.o'
         cmd = adapt_command(c_recipe['arguments'], src, obj, False, includes)
+        if src.parent == kit:
+            cmd.extend(ipa_flags)
         compile_unit(cmd, c_recipe['cwd'], out / f'zorn_audio_{src.stem}.log')
         objects.append(obj)
 
     for src in cxx_sources:
         obj = out / f'zorn_audio_{src.stem}.cpo'
         cmd = adapt_command(cxx_recipe['arguments'], src, obj, True, includes)
+        if modem_source and src.name == 'ZornAdspTransport.cpp':
+            cmd.extend(['-DZORN_MPSS_PASSIVE_OPEN=1', '-DZORN_MPSS_IPA_TABLES=1', *ipa_flags])
         compile_unit(cmd, cxx_recipe['cwd'], out / f'zorn_audio_{src.stem}.log')
         objects.append(obj)
 

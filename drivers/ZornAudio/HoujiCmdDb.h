@@ -26,7 +26,7 @@ static int houji_cmd_bytes(HoujiCmdDb *r,uint32_t at,uint8_t *to,uint32_t bytes)
 }
 static uint16_t houji_cmd_u16(const uint8_t *p) {return (uint16_t)(p[0]|(uint16_t)p[1]<<8);}
 static uint32_t houji_cmd_u32(const uint8_t *p) {return houji_cmd_u16(p)|(uint32_t)houji_cmd_u16(p+2)<<16;}
-static int houji_cmd_find(HoujiCmdDb *r,const char *name,QcomRpmhResource *out) {
+static int houji_cmd_lookup(HoujiCmdDb *r,const char *name,QcomRpmhResource *out,uint8_t *bcm) {
     if(!r || !name || !out || r->size<144)return QcomRpmhArgument;
     uint32_t magic=0;uint8_t id[8]={0};
     if(!houji_cmd_word(r,4,&magic) || magic!=QCOM_CMD_DB_MAGIC)return QcomRpmhNoDb;
@@ -35,6 +35,7 @@ static int houji_cmd_find(HoujiCmdDb *r,const char *name,QcomRpmhResource *out) 
     for(unsigned s=0;s<8;s++) {
         uint8_t slave[8];if(!houji_cmd_bytes(r,8+s*16,slave,8))return QcomRpmhCorrupt;
         if(!houji_cmd_u16(slave))break;
+        if(bcm && houji_cmd_u16(slave)!=5)continue;
         uint32_t heads=144u+houji_cmd_u16(slave+2),data=144u+houji_cmd_u16(slave+4),count=houji_cmd_u16(slave+6);
         if((heads&3) || heads>r->size || count>(r->size-heads)/24 || data>r->size)return QcomRpmhCorrupt;
         for(unsigned e=0;e<count;e++) {
@@ -47,6 +48,10 @@ static int houji_cmd_find(HoujiCmdDb *r,const char *name,QcomRpmhResource *out) 
             if(length>32 || (length&1) || aux>r->size || length>r->size-aux)return QcomRpmhCorrupt;
             QcomRpmhResource value={0};value.address=houji_cmd_u32(entry+16);
             if(!value.address)return QcomRpmhCorrupt;
+            if(bcm) {
+                if(length!=8 || (value.address&3) || !houji_cmd_bytes(r,aux,bcm,8))return QcomRpmhCorrupt;
+                *out=value;return QcomRpmhOk;
+            }
             uint8_t levels[32];if(!houji_cmd_bytes(r,aux,levels,length))return QcomRpmhCorrupt;
             for(unsigned i=0;i<length/2;i++) {
                 uint16_t level=houji_cmd_u16(levels+i*2);
@@ -58,5 +63,8 @@ static int houji_cmd_find(HoujiCmdDb *r,const char *name,QcomRpmhResource *out) 
         }
     }
     return QcomRpmhMissing;
+}
+static int houji_cmd_find(HoujiCmdDb *r,const char *name,QcomRpmhResource *out) {
+    return houji_cmd_lookup(r,name,out,0);
 }
 #endif

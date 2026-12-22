@@ -1353,6 +1353,7 @@ extern volatile uint32_t vt_host_frames_in, vt_host_frames_out, vt_host_errors;
     if args.zorn_audio:
         audio_decls = '''extern "C" {
 void zorn26_audio_schedule(void);
+unsigned zorn_mpss_packet(char *line, unsigned cap);
 extern volatile int32_t zorn_audio_stats[16];
 extern volatile int32_t zorn_audio_svc_stats[8];
 extern volatile int32_t native_adsp_stats[16];
@@ -1368,6 +1369,18 @@ const void *zorn_audio_diag(void);
         hook = '    const auto root = owner->bindRoot(index, start, bytes);'
         owner_source = checked_replace(owner_source, hook,
             '    zorn26_audio_schedule();\n' + hook)
+        # A continuous Wi-Fi log can starve the one-shot modem preflight.
+        hook = '    if (idle && completed >= 16) {'
+        owner_source = checked_replace(owner_source, hook, hook + '''
+        {
+            unsigned used = 0;
+            for (unsigned i = 0; i < 8; ++i) {
+                const unsigned bytes = zorn_mpss_packet(line + used, cap - used);
+                if (!bytes) break;
+                used += bytes;
+            }
+            if (used) return used;
+        }''')
         owner_source = checked_replace(owner_source,
             '        return cadencePacket571(line, cap, completed);',
             '''        static uint32_t lastAudioSig = 0xdeadbeefu;
@@ -1772,6 +1785,9 @@ extern "C" bool zorn26_wait_persistent_start_gpu(unsigned timeoutMs)
         names['sys_persona.o'] = source / 'sys_persona.c'
     if args.trace_stock_keystore:
         names['MiniAppleKeyStore.cpo'] = source / 'MiniAppleKeyStore.cpp'
+    zap_obj = '1296-ZornGen7ZapOwner26.cpo'
+    if args.zorn_audio:
+        names[zap_obj] = source / 'ZornGen7ZapOwner26.cpp'
     stream_obj = '1257-ZornGen7SmmuStream26.cpo'
     if args.zorn_swipe_bench:
         names[stream_obj] = source / 'ZornGen7SmmuStream26.cpp'
@@ -1791,7 +1807,14 @@ extern "C" bool zorn26_wait_persistent_start_gpu(unsigned timeoutMs)
     for obj in all_objects:
         if obj.name not in names:
             continue
-        if obj.name == stream_obj and args.zorn_swipe_bench:
+        if obj.name == zap_obj:
+            pins = ('c1a67a47230dba652bd3f33922ef5b50359ac91bc34efcf404e6e3fe84026f87',
+                    '22a06b26d038d8bf159bcc4715458666b16ac280df83ae9ffde41e1573afd8a0')
+            if tuple(BUILD['file_pin'](f)['sha256'] for f in (obj, Path(str(obj)+'.command.json'))) != pins:
+                raise ValueError('ZAP owner or recipe changed')
+            if str(obj) in ledger and BUILD['file_pin'](obj) != ledger[str(obj)]:
+                raise ValueError('ZAP owner differs from the earlier link receipt')
+        elif obj.name == stream_obj and args.zorn_swipe_bench:
             cmd_file = Path(str(obj) + '.command.json')
             pinned = ('c471bfa5aa5927f7420f9eb8763d75998ba38c1c97ab298906b3650dfd09883e',
                       'd2298ec7943e348939620074da152076e6dc7e7901b6b5544a9ee204e9d5657d')
@@ -1839,6 +1862,12 @@ extern "C" bool zorn26_wait_persistent_start_gpu(unsigned timeoutMs)
         if new_source is not None:
             source_index, = (i for i, arg in enumerate(cmd) if arg.endswith('/' + new_source.name))
             original = Path(cmd[source_index])
+        if obj.name == zap_obj:
+            if BUILD['file_pin'](original)['sha256'] != 'b9e5050063375b7a80f56dd9409f961d7ac4f8a6a33d81839fef3de76a9033f3':
+                raise ValueError('ZAP source changed')
+            new_source.write_bytes((BUILD['REPO'] / 'native/ios26' / new_source.name).read_bytes())
+            cmd.extend(['-DZORN_IPA_SHARED_PAGE=1', '-iquote', str(original.parent),
+                        '-iquote', str(BUILD['REPO'] / 'drivers/ZornAudio')])
         if obj.name in sdk_recipe_pins:
             if tuple(BUILD['file_pin'](p)['sha256'] for p in (obj, recipe_file, original)) != sdk_recipe_pins[obj.name]:
                 raise ValueError(f'The archived source, recipe, or object changed: {obj}')
@@ -3090,12 +3119,14 @@ extern "C" IOReturn zorn_adreno_init_pool(size_t bytes)
         // A late first frame is not a route failure. Re-open only the ordinary
         // copy observation window. Ownership and display registers remain
         // untouched until two increasing snapshots are observed.
+        if (autonomous) return;
         __atomic_store_n(&zorn_dpu_qseed_state, 23u, __ATOMIC_RELAXED);
         if (__atomic_load_n(&publication, __ATOMIC_ACQUIRE) != 1) __atomic_fetch_or(&zorn_dpu_qseed_copy_diag, 4u, __ATOMIC_RELAXED);
+        if (deadline > reserve && admissionLimit < deadline - reserve) admissionLimit = deadline - reserve;
         while (!readyCopy && mach_absolute_time() < admissionLimit) {
             if (__atomic_load_n(&publication, __ATOMIC_ACQUIRE) == 2) return;
             const auto now = mach_absolute_time();
-            if (now >= deadline) break;
+            if (now >= deadline || deadline - now <= reserve) break;
             IOSleep(125);
             const auto copy = ordinaryCopySnapshot474();
             if (firstCopy && copy > firstCopy) readyCopy = copy;
@@ -3288,15 +3319,31 @@ extern "C" IOReturn zorn_adreno_init_pool(size_t bytes)
                 '    view.descriptor->retain();*out=view.descriptor;*options=kIOMapAnywhere|kIOMapWriteCombineCache;return done(kIOReturnSuccess);',
                 '    view.descriptor->retain();*out=view.descriptor;*options=kIOMapAnywhere|(zorn_direct_wc_enabled?kIOMapWriteCombineCache:kIOMapCopybackCache);return done(kIOReturnSuccess);',
             )
+            aio_body = 'extern "C" void zorn26_submit_failure(unsigned, unsigned, unsigned);\n' + aio_body
             if args.zorn_scan_lease:
                 aio_body = '#include "ZornScanLease26.h"\n' + aio_body
                 aio_body = checked_replace(
                     aio_body,
                     '    return done(owner_->dispatchApplicationProcess(*this,*execution_,*process_,method,input,inputBytes,output,outputBytes));',
                     """    IOReturn dispatchRaw = owner_->dispatchApplicationProcess(*this,*execution_,*process_,method,input,inputBytes,output,outputBytes);
-    for (unsigned scanRetry = 0; dispatchRaw == static_cast<IOReturn>(ZornScanLease26::kRetryWait) && scanRetry < 2; ++scanRetry) {
+    // Only this private pre-submit result guarantees no IB was published.
+    // Bound additional attempts by time as well as by the number of swaps.
+    ZornScanLease26::WriterWait writerWait;
+    uint64_t retryDeadline = 0;
+    bool posterRetry = false;
+    if (dispatchRaw == static_cast<IOReturn>(ZornScanLease26::kRetryWait)) {
+        const char *name = proc_best_name(current_proc());
+        posterRetry = name && strncmp(name, "MercuryPoster", 13) == 0;
+        clock_interval_to_deadline(posterRetry ? 240 : 90, kMillisecondScale, &retryDeadline);
+    }
+    for (unsigned scanRetry = 0; dispatchRaw == static_cast<IOReturn>(ZornScanLease26::kRetryWait) &&
+         scanRetry < (posterRetry ? 32u : 6u) && (scanRetry < 2 || mach_absolute_time() < retryDeadline); ++scanRetry) {
         if (tracing261) { zorn_failure_end261(failureToken261_); tracing261 = false; }
         IOLockUnlock(serial_);
+        if (posterRetry || scanRetry >= 2) writerWait.begin();
+        // An enqueued frame can precede the swap sequence increment.
+        // Yield instead of exhausting all attempts while the presenter runs.
+        if (posterRetry && scanRetry && !zorn26_swap_in_flight()) IOSleep(1);
         zorn26_wait_scan_ready();
         IOLockLock(serial_);
         if (!live_ || closing_ || viewError_ || !owner_ || !openingTask_) return done(kIOReturnNotReady);
@@ -3304,7 +3351,10 @@ extern "C" IOReturn zorn_adreno_init_pool(size_t bytes)
         tracing261 = zorn_failure_begin261(reinterpret_cast<uintptr_t>(this), failureToken261_, method, 0) != 0;
         dispatchRaw = owner_->dispatchApplicationProcess(*this,*execution_,*process_,method,input,inputBytes,output,outputBytes);
     }
-    if (dispatchRaw == static_cast<IOReturn>(ZornScanLease26::kRetryWait)) dispatchRaw = kIOReturnBusy;
+    if (dispatchRaw == static_cast<IOReturn>(ZornScanLease26::kRetryWait)) {
+        zorn26_submit_failure(method, uint32_t(kIOReturnBusy), 6);
+        dispatchRaw = kIOReturnBusy;
+    }
     return done(dispatchRaw);""",
                 )
             if args.zorn_swipe_handover_wait:
@@ -3465,6 +3515,14 @@ extern "C" IOReturn zorn_adreno_init_pool(size_t bytes)
                 aio_body = checked_replace(aio_body, hook,
                     '    if (path.owned) path.owned->stamp.request = submitTime();\n' + hook +
                     '\n    if (path.owned) path.owned->stamp.locked = submitTime();')
+                hook = '    auto done=[&](IOReturn raw){'
+                aio_body = checked_replace(aio_body, hook, hook + """
+        if (raw && submitTid) {
+            const auto *t = path.owned ? &path.owned->stamp : nullptr;
+            const unsigned stage = !t ? 0 : t->dispatch ? 5 : t->restored ? 4 :
+                t->selecting ? 3 : t->gateHeld ? 2 : 1;
+            zorn26_submit_failure(method, uint32_t(raw), stage);
+        }""")
             new_source.write_text(aio_body)
             cmd.extend(['-iquote', str(original.parent)])
         if obj.name == '1096-MiniIOMobileFramebuffer.cpo' and args.zorn_perf_dvfs:
@@ -4073,6 +4131,24 @@ extern "C" IOReturn zorn_adreno_init_pool(size_t bytes)
                 '\t\treturn false;\n'
                 '\t}',
             )
+            if args.zorn_scan_lease:
+                hook = '    const auto queueLimit = [&] {'
+                fb_body = checked_replace(fb_body, hook, """
+#ifdef ZORN_SCAN_LEASE
+    // Release the swap lock during each short wait. Always recheck the
+    // normal queue limit and terminal state afterwards. Cap at one frame.
+    if (__atomic_load_n(&ZornScanLease26::waitingWriters, __ATOMIC_ACQUIRE)) {
+        uint64_t until = 0;
+        clock_interval_to_deadline(16, kMillisecondScale, &until);
+        while (!fZornPresenterStopped && mach_absolute_time() < until &&
+               __atomic_load_n(&ZornScanLease26::waitingWriters, __ATOMIC_ACQUIRE)) {
+            AbsoluteTime tick;
+            clock_interval_to_deadline(500, kMicrosecondScale, &tick);
+            IOLockSleepDeadline(fSwapLock, &fZornSwapDone, tick, THREAD_UNINT);
+        }
+    }
+#endif
+""" + hook)
             fb_body = checked_replace(
                 fb_body,
                 '    bool fZornPresenterStopped=false; // fSwapLock;failed frames remain retained.\n',
@@ -4188,7 +4264,7 @@ extern "C" IOReturn zorn_adreno_init_pool(size_t bytes)
                 fb_body,
                 '    fZornRuntimeCopied341 = wrotePixels ? drawn : 0;',
                 '#ifdef ZORN_SCAN_LEASE\n'
-                '    if (wrotePixels && !scanned) zorn26_note_swap_copied(swapWord(swap, SWAP_ID));\n'
+                '    if (!scanned) zorn26_note_swap_copied(swapWord(swap, SWAP_ID));\n'
                 '#endif\n'
                 '    fZornRuntimeCopied341 = wrotePixels ? drawn : 0;',
             )
@@ -6806,6 +6882,18 @@ extern "C" uint32_t zorn26_scoped_generation(void *token)
                     includes += '#define ZORN_POSTER_INIT 1\n'
                 includes += f'#include "{metal_mount_inc}"\n'
                 calls += '\t\tzorn26_metal_overlay_prepare(p);\n'
+            hk_inc = source / 'ZornDataHousekeeping26.inc'
+            shutil.copyfile(HERE / 'ZornDataHousekeeping26.inc', hk_inc)
+            if args.zorn_wifi:
+                includes += '#define ZORN_HK_LOG_WIFI 1\n'
+            includes += f'#include "{hk_inc}"\n'
+            # The standalone data path has no QcomBaseband or Apple firmware objects.
+            includes += '#ifdef ZORN_QCOM_BASEBAND\n'
+            bb_inc = source / 'ZornBasebandMount26.inc'
+            shutil.copyfile(HERE / 'ZornBasebandMount26.inc', bb_inc)
+            if args.zorn_wifi:
+                includes += '#define ZORN_BB_LOG_WIFI 1\n'
+            includes += f'#include "{bb_inc}"\n#endif\n'
             body = checked_replace(original.read_text(), 'static int\nexec_activate_image(struct image_params *imgp)\n{',
                                    includes + '\nstatic int\nexec_activate_image(struct image_params *imgp)\n{')
             extra_exec = ''
@@ -7087,7 +7175,7 @@ static void zorn26_hide_placeholders_reset_once(struct proc *p) {
                     body = checked_replace(body, 'static int\nexec_activate_image(struct image_params *imgp)\n{',
                         reset_helper + '\nstatic int\nexec_activate_image(struct image_params *imgp)\n{')
                     body = checked_replace(body, anchor + '\n\t\tzorn_launchd_exec = true;',
-                        anchor + '\n\t\tzorn_launchd_exec = true;\n\t\tzorn26_hide_placeholders_reset_once(p);')
+                        anchor + '\n\t\tzorn_launchd_exec = true;\n\t\tzorn26_data_housekeeping(p);\n\t\tzorn26_hide_placeholders_reset_once(p);\n#ifdef ZORN_QCOM_BASEBAND\n\t\tzorn26_baseband_prepare(p);\n#endif')
                 anchor = 'zorn26_osfiles_exec_end(proc_uniqueid(p),error);'
                 body = checked_replace(body, anchor, anchor + '\n\tif (zorn_launchd_exec) '
                     '__atomic_store_n(&zorn26_launchd_activation_errno, error, __ATOMIC_RELEASE);')
