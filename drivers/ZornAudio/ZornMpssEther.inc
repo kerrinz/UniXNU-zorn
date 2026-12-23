@@ -274,7 +274,7 @@ static int startEther(uint32_t address,uint32_t gateway,uint32_t mask,uint32_t d
     const bool pub=publish();
     mpssLog("K80 MPSS en1 published=%u expensive=%u\n",unsigned(pub),
             unsigned(!!(ifnet_eflags(ifp)&IFEF_EXPENSIVE)));
-    if (!pub) return ENXIO;
+    if (!pub) { stop(); return ENXIO; }
     interfaceEvent();
     linkEvent(true);
     return 0;

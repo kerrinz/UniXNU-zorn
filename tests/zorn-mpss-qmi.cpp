@@ -853,8 +853,150 @@ static void testEmbeddedOwner() {
     assert(!ccReady(l,now));
 }
 
+static void testCommCenterHybridWds() {
+    const uint64_t savedNow = now;
+    static Link l;
+    static ZornMpss::Rmtfs fs;
+    l.storage = &fs;
+    l.owner = DataOwner::CommCenter;
+    qcom_qrtr_init(&l.router, 1, queuePacket, &l);
+    l.router.remote_node = 2;
+    l.router.hello_received = 1;
+    l.router.remote_count = 5;
+    l.router.remote[0] = {2, 1, 2, 30};
+    l.router.remote[1] = {1, 1, 2, 31};
+    l.router.remote[2] = {3, 1, 2, 32};
+    l.router.remote[3] = {26, 1, 2, 33};
+    l.router.remote[4] = {11, 1, 2, 34};
+    l.ipaAccepted = l.ipaReady = l.dataSetup = l.ccConfigured = true;
+    for (unsigned i = 0; i < requestCount; ++i) {
+        auto &q = l.queries[i];
+        q.node = 2;
+        q.port = requests[i].service == 1 ? 31 : requests[i].service == 2 ? 30 : requests[i].service == 26 ? 33 : requests[i].service == 11 ? 34 : 32;
+        q.done = true;
+    }
+    l.queries[bindQuery].done = false;
+    l.queries[startQuery].done = false;
+    l.queries[settingsQuery].done = false;
+    l.queries[wdaQuery].accepted = true;
+    l.queries[dmsBindQuery].accepted = true;
+    l.queries[nasBindQuery].accepted = true;
+    auto &mode = l.queries[modeQuery];
+    mode.node = 2; mode.port = 30; mode.accepted = mode.online = true;
+    mode.done = true; mode.freshUntil = now + 10000;
+    l.queries[cardQuery].usimReady = true;
+    auto &nas = l.queries[servingQuery];
+    nas.node = 2; nas.port = 32; nas.online = nas.home = nas.registered = true;
+    nas.done = true; nas.freshUntil = now + 10000;
+
+    auto markSent = [&](Query &q) {
+        assert(q.queued && l.pending == 1);
+        l.pending = 0;
+        q.queued = false;
+        q.waiting = true;
+        ++q.attempts;
+        q.deadline = now + 3000;
+    };
+
+    // 1. bindQuery fires with mux=2 and sets ccWdsBound (standalone status client 2 stays skipped)
+    l.queries[2].done = false;
+    issueQueries(l);
+    assert(!l.queries[2].queued);
+    assert(l.queries[bindQuery].queued && l.pending == 1);
+    const auto &bindPkt = l.queue[l.first];
+    assert(word(bindPkt.data + 12) == requests[bindQuery].client && word(bindPkt.data + 28) == 31);
+    QcomQmiMessage bm = {};
+    assert(!qcom_qmi_parse(bindPkt.data + 32, word(bindPkt.data + 20), &bm));
+    assert(bm.message == 0xa2);
+    uint32_t mlen = 0;
+    const auto *mv = qcom_qmi_tlv(&bm, 0x11, &mlen);
+    assert(mv && mlen == 1 && mv[0] == 2);
+    markSent(l.queries[bindQuery]);
+    reply(l, bindQuery, nullptr, 0);
+    assert(l.ccWdsBound && l.queries[bindQuery].done);
+
+    // 2. startQuery fails once with transient error 14 (CALL_FAILED), retries and succeeds
+    issueQueries(l);
+    markSent(l.queries[startQuery]);
+    reply(l, startQuery, nullptr, 0, false, 0, 14);
+    assert(l.queries[startQuery].refresh && !l.queries[startQuery].done && !l.wdsStarted);
+    now += 3000;
+    issueQueries(l);
+    markSent(l.queries[startQuery]);
+    uint8_t handle[4] = {1, 2, 3, 4};
+    reply(l, startQuery, handle, 4);
+    assert(l.wdsStarted && l.queries[startQuery].done);
+
+    // 3. settingsQuery populates l.network
+    issueQueries(l);
+    markSent(l.queries[settingsQuery]);
+    uint8_t stlv[] = {
+        0x02,4,0, 0,0,0,0,
+        0x1e,4,0, 10,1,2,3,
+        0x20,4,0, 10,1,2,1,
+        0x21,4,0, 255,255,255,0,
+        0x15,4,0, 8,8,8,8,
+        0x29,4,0, 0x78,0x05,0,0
+    };
+    uint32_t spkt[40] = {1, QCOM_QRTR_DATA, 2, 31, 0, 7 + sizeof stlv, 1, requests[settingsQuery].client};
+    auto *sp = reinterpret_cast<uint8_t *>(spkt);
+    sp[32] = QCOM_QMI_RESPONSE;
+    sp[33] = uint8_t(l.queries[settingsQuery].txn);
+    sp[34] = uint8_t(l.queries[settingsQuery].txn >> 8);
+    sp[35] = requests[settingsQuery].message;
+    sp[37] = sizeof stlv;
+    memcpy(sp + 39, stlv, sizeof stlv);
+    receive(&l, nullptr, sp, 39 + sizeof stlv);
+    assert(l.queries[settingsQuery].done && l.network.address && l.network.gateway && l.network.mtu == 1400);
+
+    // 3b. WDS disconnect indication (status=1, reason=1) schedules reconnect after 2000ms
+    uint8_t wdsInd[] = {
+        0x01,2,0, 1,0,
+        0x10,2,0, 1,0
+    };
+    uint32_t ipkt[40] = {1, QCOM_QRTR_DATA, 2, 31, 0, 7 + sizeof wdsInd, 1, requests[bindQuery].client};
+    auto *ip = reinterpret_cast<uint8_t *>(ipkt);
+    ip[32] = QCOM_QMI_INDICATION;
+    ip[33] = 9; ip[34] = 0;
+    ip[35] = 0x22; ip[36] = 0;
+    ip[37] = sizeof wdsInd;
+    memcpy(ip + 39, wdsInd, sizeof wdsInd);
+    receive(&l, nullptr, ip, 39 + sizeof wdsInd);
+    assert(!l.wdsStarted && !l.wdsSuspended && !l.network.address);
+    assert(!l.queries[settingsQuery].done && l.ccWdsReconnects == 1);
+    assert(l.queries[startQuery].refresh && !l.queries[startQuery].done);
+    now += 1999;
+    issueQueries(l);
+    assert(!l.pending);
+    now += 1;
+    issueQueries(l);
+    assert(l.queries[startQuery].queued && l.pending == 1);
+    markSent(l.queries[startQuery]);
+    uint8_t handle2[4] = {5, 6, 7, 8};
+    reply(l, startQuery, handle2, 4);
+    assert(l.wdsStarted && l.queries[startQuery].done);
+    issueQueries(l);
+    markSent(l.queries[settingsQuery]);
+    sp[33] = uint8_t(l.queries[settingsQuery].txn);
+    sp[34] = uint8_t(l.queries[settingsQuery].txn >> 8);
+    receive(&l, nullptr, sp, 39 + sizeof stlv);
+    assert(l.queries[settingsQuery].done && l.network.address && l.network.gateway && l.network.mtu == 1400);
+
+    // 4. modeQuery offline (1) resets wdsStarted/network/startQuery/settingsQuery/ccWdsReconnects
+    mode.done = false; mode.refresh = false;
+    issueQueries(l);
+    markSent(mode);
+    uint8_t lowPower = 1;
+    reply(l, modeQuery, &lowPower, 1);
+    assert(!mode.online && !l.wdsStarted && !l.wdsSuspended && !l.network.address);
+    assert(!l.queries[startQuery].done && !l.queries[settingsQuery].done);
+    assert(l.ccWdsBound && l.ccWdsReconnects == 0);
+    now = savedNow;
+}
+
 int main() {
     testEmbeddedOwner();
+    testCommCenterHybridWds();
     testFirmwareFlow();
     testStartupWake();
     testDiagCounts();

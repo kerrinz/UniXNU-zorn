@@ -167,8 +167,66 @@ void servicePackets(ModemRouter::Link &l) {
             mpssLog("K80 MPSS cc data channels active rx=%u lan=%u\n",downlink.outstanding(),lan.outstanding());
         }
         if (!(running & (1u<<2))) return;
+        static bool ccEtherActive = false;
+        static bool ccEtherFirstRx = false;
+        static bool ccEtherFirstTx = false;
+        static ModemRouter::NetworkSettings ccEtherCfg = {};
+        static uint64_t ccEtherNextLog = 0;
+        static uint64_t ccEtherRetryAt = 0;
+        const auto &nas = l.queries[ModemRouter::servingQuery];
+        auto stopCcEther = [&]() {
+            mpssLog("K80 MPSS cc en1 detach wds=%u susp=%u set=%u home=%u online=%u\n",
+                    unsigned(l.wdsStarted), unsigned(l.wdsSuspended),
+                    unsigned(l.queries[ModemRouter::settingsQuery].done),
+                    unsigned(nas.home), unsigned(l.queries[ModemRouter::modeQuery].online));
+            if (ZornPdp::device && ZornPdp::systemData) ZornPdp::stop();
+            ccEtherActive = false;
+            ccEtherCfg = {};
+        };
+        const bool etherEligible = l.ipaReady && l.dataSetup && l.ccWdsBound &&
+            l.wdsStarted && !l.wdsSuspended &&
+            l.queries[ModemRouter::cardQuery].usimReady &&
+            l.queries[ModemRouter::modeQuery].online &&
+            nas.online && nas.registered && (nas.home || !nas.done) &&
+            l.queries[ModemRouter::settingsQuery].done &&
+            l.network.address && l.network.gateway;
+        if (ccEtherActive && (!etherEligible ||
+            l.network.address != ccEtherCfg.address ||
+            l.network.gateway != ccEtherCfg.gateway ||
+            l.network.mask != ccEtherCfg.mask ||
+            l.network.dns != ccEtherCfg.dns ||
+            l.network.mtu != ccEtherCfg.mtu)) {
+            stopCcEther();
+        }
+        if (etherEligible && nas.home && !ccEtherActive && mach_absolute_time() >= ccEtherRetryAt) {
+            ZornPdp::systemData = true;
+            const int rc = ZornPdp::startEther(l.network.address, l.network.gateway,
+                                               l.network.mask, l.network.dns, l.network.mtu);
+            mpssLog("K80 MPSS cc en1 attach=%d mtu=%u mux=2\n", rc, l.network.mtu);
+            if (rc == 0) {
+                ccEtherActive = true;
+                ccEtherCfg = l.network;
+                ccEtherFirstRx = false;
+                ccEtherFirstTx = false;
+                ccEtherRetryAt = 0;
+                clock_interval_to_deadline(10000, kMillisecondScale, &ccEtherNextLog);
+            } else {
+                if (ZornPdp::device && ZornPdp::systemData) ZornPdp::stop();
+                clock_interval_to_deadline(2000, kMillisecondScale, &ccEtherRetryAt);
+            }
+        }
         auto ccIngress = [](const uint8_t *data,unsigned n) {
             if (!Qmap::ingressAny(data,n,[](uint32_t mux,const uint8_t *ip,unsigned len,uint32_t ver) {
+                if (mux == 2u && ver == 4u && ZornPdp::device && ZornPdp::systemData) {
+                    if (ModemRouter::link && ModemRouter::link->queries[ModemRouter::servingQuery].home) {
+                        ZornPdp::receive(ip, len);
+                        if (!ccEtherFirstRx) {
+                            ccEtherFirstRx = true;
+                            mpssLog("K80 MPSS cc en1 first RX mux=2 bytes=%u\n", len);
+                        }
+                    }
+                    return;
+                }
                 if (ccReceiver && ModemRouter::link &&
                     ModemRouter::ccDataAllowed(*ModemRouter::link, mach_absolute_time()))
                     ccReceiver(mux,ip,len,ver);
@@ -178,6 +236,32 @@ void servicePackets(ModemRouter::Link &l) {
         if (!downlink.poll(gsi,plan,dma,ccIngress) ||
             !uplink.poll(gsi,plan,dma,ccIngress) ||
             !downlink.replenish(gsi,plan,dma)) return failPackets();
+        if (ccEtherActive && nas.home && ZornPdp::device && ZornPdp::systemData) {
+            while (uplink.outstanding() < uplink.slots) {
+                if (!ZornPdp::transmit([&](const uint8_t *ip, unsigned len) {
+                    const bool posted = uplink.post(gsi, plan, dma, ip, len, 2u);
+                    if (posted && !ccEtherFirstTx) {
+                        ccEtherFirstTx = true;
+                        mpssLog("K80 MPSS cc en1 first TX mux=2 bytes=%u\n", len);
+                    }
+                    return posted;
+                })) break;
+            }
+            if (mach_absolute_time() >= ccEtherNextLog) {
+                clock_interval_to_deadline(10000, kMillisecondScale, &ccEtherNextLog);
+                mpssLog("K80 MPSS en1 media=%u out=%u queued=%u drop=%u v4=%u flags=%x\n",
+                        __atomic_load_n(&ZornPdp::mediaQueries,__ATOMIC_RELAXED),
+                        __atomic_load_n(&ZornPdp::outputCalls,__ATOMIC_RELAXED),
+                        __atomic_load_n(&ZornPdp::queuedFrames,__ATOMIC_RELAXED),
+                        __atomic_load_n(&ZornPdp::txDropped,__ATOMIC_RELAXED),
+                        unsigned(ZornPdp::hasIpv4()),
+                        unsigned(ifnet_flags(ZornPdp::device)));
+                ZornPdp::stats();
+                mpssLog("K80 MPSS en1 ipa tx=%u/%u rx=%u ip=%u lan=%u aggr=%x ch1=%x/%x ev3=%x\n",
+                        uplink.completed,uplink.posted,downlink.completed,received,lan.completed,
+                        rd(config,0x120),gsi.read(0x14000+1*128),gsi.read(0x14010+1*128),gsi.read(0x1c010+3*128));
+            }
+        }
         return;
     }
 #endif

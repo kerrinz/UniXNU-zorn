@@ -154,7 +154,8 @@ struct Link {
     Shutdown shutdown;
     bool repliesFromRam, stopping, scanSent, wdsStarted, dataSetup, adspUp, leftBootMode;
     DataOwner owner;
-    bool wdsSuspended, ccConfigured;
+    bool wdsSuspended, ccConfigured, ccWdsBound;
+    unsigned ccWdsReconnects;
 #ifdef ZORN_QCOM_BASEBAND
     uint64_t ccNextReport;
     uint32_t ccStartSec, ccTxSent, ccRxDelivered, ccServersForwarded;
@@ -169,6 +170,10 @@ Link *link;
 // Only the transport worker updates the QRTR peers and these snapshots.
 // Match QcomSdx70Baseband's 5 s readback and 10 s expiry. An MPSS that
 // has entered RF low power can still have a live firmware control plane.
+constexpr uint8_t wdsMux(const Link &l) {
+    return l.owner == DataOwner::CommCenter ? 2u : 1u;
+}
+
 bool ccReady(const Link &l, uint64_t now) {
     const auto &mode = l.queries[modeQuery];
     return l.owner == DataOwner::CommCenter && !l.stopping && l.storage &&
@@ -491,7 +496,8 @@ void state(void *ctx, QcomGlinkChannel *, int up) {
     l.leftBootMode=false;
     l.clientHandled = l.clientOther = 0;
     l.ipaNode = l.ipaPort = l.ipaSubscriber = 0;
-    l.ipaAccepted = l.ipaReady = l.wdsStarted = l.wdsSuspended = l.dataSetup = false;
+    l.ipaAccepted = l.ipaReady = l.wdsStarted = l.wdsSuspended = l.dataSetup = l.ccWdsBound = false;
+    l.ccWdsReconnects = 0;
     l.network = {};
     l.pending = l.first = l.services = l.locatorAnswers = 0;
     for (auto &q : l.queries) q = {};
@@ -597,7 +603,7 @@ void issueQueries(Link &l) {
         const auto &r = requests[i];
         // MPSS needs the same AP port, WDA and UIM bootstrap in both
         // modes. Only CommCenter may bind a mux or start a WDS call here.
-        if (cc && r.service == 1) continue;
+        if (cc && i == 2) continue;
         if (cc && l.ccConfigured && (i == onlineQuery || i == registerQuery || i == scanQuery)) continue;
         Query &q = l.queries[i];
         int index = qcom_qrtr_find_remote(&l.router, r.service);
@@ -680,13 +686,15 @@ void issueQueries(Link &l) {
             (l.scanSent || !serving.servingKnown || serving.registered || !l.storage)) continue;
         // Start one ordinary packet-data session after registration and the
         // IPA control plane are both ready. APN selection remains modem-side.
-        if (i == settingsQuery && (!l.wdsStarted || l.wdsSuspended || !l.dataSetup || !l.ipaReady)) continue;
+        if (i == settingsQuery && (!l.wdsStarted || l.wdsSuspended || !l.dataSetup || !l.ipaReady || (cc && !l.ccWdsBound))) continue;
         if (i == startQuery && (!l.ipaReady || !serving.registered ||
-            !ready || !serving.home || !serving.online || !l.dataSetup || l.wdsStarted || !l.storage)) continue;
+            !ready || !serving.home || !serving.online || !l.dataSetup ||
+            (cc && (!mode.online || !l.ccWdsBound || !l.ccConfigured)) || l.wdsStarted || !l.storage)) continue;
         // The hardware and INIT_DRIVER are ready before the AP gets the
         // final UC notification. Port/format setup carries no user traffic.
         // WDS Start and DMA still require the completed handshake.
-        if (i == bindQuery && (!l.ipaAccepted || !l.queries[wdaQuery].accepted || l.dataSetup || !l.storage)) continue;
+        if (i == bindQuery && (!l.ipaAccepted || !l.queries[wdaQuery].accepted ||
+            (cc ? (!l.dataSetup || l.ccWdsBound || !l.ccConfigured) : l.dataSetup) || !l.storage)) continue;
         if (i == dpmQuery && (!l.ipaAccepted || l.dataSetup || !l.storage)) continue;
         if (i == wdaQuery && (!l.ipaAccepted || !l.queries[dpmQuery].accepted || l.dataSetup || !l.storage)) continue;
         if (i == signalQuery && !q.waiting && !serving.registered) continue;
@@ -801,7 +809,7 @@ void issueQueries(Link &l) {
         }
         if (i == bindQuery) {
             const uint8_t req[] = {0,uint8_t(l.transaction),uint8_t(l.transaction>>8),0xa2,0,15,0,
-                0x11,1,0,1, 0x10,8,0,4,0,0,0,1,0,0,0};
+                0x11,1,0,wdsMux(l), 0x10,8,0,4,0,0,0,1,0,0,0};
             if (qcom_qrtr_send_data(&l.router,r.client,q.node,q.port,req,sizeof req)) continue;
             q.txn=l.transaction; q.queued=true; continue;
         }
@@ -994,7 +1002,20 @@ bool statusReply(Link &l, const uint8_t *p) {
             // require a fresh snapshot before allowing packets to flow again.
             if (l.wdsStarted && (v[0] != 2 || v[1] || l.wdsSuspended)) {
                 l.wdsSuspended = v[0] == 3;
-                if (!l.wdsSuspended && v[0] != 2) l.wdsStarted = false;
+                if (!l.wdsSuspended && v[0] != 2) {
+                    l.wdsStarted = false;
+                    if (l.owner == DataOwner::CommCenter && l.ccWdsReconnects < 6u) {
+                        ++l.ccWdsReconnects;
+                        auto &sq = l.queries[startQuery];
+                        const uint32_t snode = sq.node, sport = sq.port;
+                        sq = {};
+                        sq.node = snode;
+                        sq.port = sport;
+                        sq.refresh = true;
+                        clock_interval_to_deadline(2000, kMillisecondScale, &sq.deadline);
+                        mpssLog("K80 MPSS WDS reconnect scheduled #%u reason=%u\n", l.ccWdsReconnects, reason);
+                    }
+                }
                 l.network = {};
                 l.queries[settingsQuery] = {};
             }
@@ -1076,6 +1097,12 @@ bool statusReply(Link &l, const uint8_t *p) {
                     q.done = !q.tryLow;
                     return true;
                 }
+                if (i == startQuery && q.attempts < 3) {
+                    q.refresh = true;
+                    q.done = false;
+                    clock_interval_to_deadline(3000, kMillisecondScale, &q.deadline);
+                    return true;
+                }
                 if (i == servingQuery) q.home=false;
                 q.refresh = i == servingQuery && (word(result) >> 16) == 74 && q.attempts < 3;
                 if (l.owner == DataOwner::CommCenter && (i == modeQuery || i == servingQuery) &&
@@ -1142,8 +1169,10 @@ bool statusReply(Link &l, const uint8_t *p) {
                 return true;
             }
             if (i == bindQuery) {
-                q.waiting = false; q.done = true; l.dataSetup = true;
-                mpssLog("K80 MPSS WDS mux bound=1\n");
+                q.waiting = false; q.done = true;
+                if (l.owner == DataOwner::CommCenter) l.ccWdsBound = true;
+                else l.dataSetup = true;
+                mpssLog("K80 MPSS WDS mux bound=%u\n", unsigned(wdsMux(l)));
                 return true;
             }
             if (i == ipaInitQuery) {
@@ -1304,6 +1333,12 @@ bool statusReply(Link &l, const uint8_t *p) {
                     nas.attempts=0;
                     nas.done=nas.refresh=false;
                 }
+            } else if (l.owner == DataOwner::CommCenter && (l.wdsStarted || l.wdsSuspended || l.network.address)) {
+                l.wdsStarted = l.wdsSuspended = false;
+                l.ccWdsReconnects = 0;
+                l.network = {};
+                l.queries[startQuery] = {};
+                l.queries[settingsQuery] = {};
             }
             mpssLog("K80 MPSS DMS mode=%u offline=%u reason=%u restricted=%u fields=%u\n",
                     unsigned(*v),unsigned(q.offline),reason,restricted,fields);
@@ -1543,7 +1578,8 @@ void receive(void *ctx, QcomGlinkChannel *, const uint8_t *p, uint32_t n) {
             const auto &q = l.queries[i];
             if (q.node != word(p+44) || q.port != word(p+48)) continue;
             for (unsigned j=i; j<=settingsQuery; ++j) l.queries[j] = {};
-            l.wdsStarted = l.wdsSuspended = l.dataSetup = false;
+            l.wdsStarted = l.wdsSuspended = l.dataSetup = l.ccWdsBound = false;
+            l.ccWdsReconnects = 0;
             l.network = {};
             break;
         }
@@ -1577,7 +1613,8 @@ void receive(void *ctx, QcomGlinkChannel *, const uint8_t *p, uint32_t n) {
     const uint32_t ipaNode = index < 0 ? 0 : l.router.remote[index].node;
     const uint32_t ipaPort = index < 0 ? 0 : l.router.remote[index].port;
     if (l.ipaNode != ipaNode || l.ipaPort != ipaPort) {
-        l.ipaAccepted = l.ipaReady = l.wdsStarted = l.wdsSuspended = l.dataSetup = false;
+        l.ipaAccepted = l.ipaReady = l.wdsStarted = l.wdsSuspended = l.dataSetup = l.ccWdsBound = false;
+        l.ccWdsReconnects = 0;
         l.network = {};
         for (unsigned j = dpmQuery; j <= settingsQuery; ++j) l.queries[j] = {};
         l.ipaNode = ipaNode;

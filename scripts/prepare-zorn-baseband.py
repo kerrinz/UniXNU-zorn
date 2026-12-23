@@ -331,6 +331,51 @@ static void zorn_nas_promote_nr_domain(uint8_t *sdu, uint32_t bytes, uint8_t sub
   if (info[2] == 1u && info[3] == 2u) info[3] = 3u;
 }
 
+static uint32_t zorn_nas_sanitize_sig_info(uint8_t *sdu, uint32_t size)
+{
+  if (!sdu || size < 7u || size > 256u) return size;
+  const uint16_t msg_id = cbd_rd16(sdu + 3);
+  const bool sig_rsp = sdu[0] == CBQ_QMI_RESPONSE && msg_id == 0x004fu && !cbd_error(sdu, size);
+  const bool sig_ind = sdu[0] == CBQ_QMI_INDICATION && msg_id == 0x0051u;
+  if ((!sig_rsp && !sig_ind) || 7u + cbd_rd16(sdu + 5) != size) return size;
+  uint32_t lte_len = 0, nr_len = 0;
+  const uint8_t *lte = cbd_find(sdu, size, 0x14u, &lte_len);
+  const uint8_t *nr = cbd_find(sdu, size, 0x17u, &nr_len);
+  const int lte_rsrp = (lte && lte_len == 6u) ? int(int16_t(cbd_rd16(lte + 2u))) : 32767;
+  const int nr_rsrp = (nr && nr_len == 4u) ? int(int16_t(cbd_rd16(nr))) : 32767;
+  const bool lte_valid = lte && lte_len == 6u && lte_rsrp >= -160 && lte_rsrp <= -40;
+  const bool nr_valid = nr && nr_len == 4u && nr_rsrp >= -160 && nr_rsrp <= -40;
+  if (!lte_valid && !nr_valid) return size;
+  uint8_t tmp[256];
+  memcpy(tmp, sdu, 7u);
+  uint32_t used = 7u;
+  for (uint32_t at = 7u; at + 3u <= size;) {
+    const uint32_t t = sdu[at], z = cbd_rd16(sdu + at + 1);
+    at += 3u;
+    if (z > size - at) return size;
+    const bool drop = (t == 0x14u && !lte_valid) ||
+                      ((t == 0x17u || t == 0x18u) && !nr_valid);
+    if (!drop) {
+      if (used + 3u + z > sizeof tmp) return size;
+      tmp[used] = uint8_t(t);
+      cbd_wr16(tmp + used + 1u, uint16_t(z));
+      memcpy(tmp + used + 3u, sdu + at, z);
+      used += 3u + z;
+    }
+    at += z;
+  }
+  if (used < size && used > 7u) {
+    memcpy(sdu, tmp, used);
+    cbd_wr16(sdu + 5, uint16_t(used - 7u));
+    static unsigned san_seen;
+    if (__atomic_fetch_add(&san_seen, 1, __ATOMIC_RELAXED) < 24u)
+      printf("ZORN NAS sig sanitize: msg=0x%x %u->%u lte_v=%u nr_v=%u\n",
+             msg_id, size, used, unsigned(lte_valid), unsigned(nr_valid));
+    return used;
+  }
+  return size;
+}
+
 static int bb_nas_mux_host_to_modem(const struct cbq_result &r, const uint8_t *sdu)
 {
   if (r.service != CBD_SVC_NAS || r.len < CBQ_SDU_HDR || !cbd_sdu_ok(sdu, r.len)) return 0;
@@ -377,6 +422,35 @@ static int bb_nas_mux_host_to_modem(const struct cbq_result &r, const uint8_t *s
     static unsigned bind_seen;
     if (__atomic_fetch_add(&bind_seen, 1, __ATOMIC_RELAXED) < 16)
       printf("ZORN NAS mux bind: cid=%u sub=%u mux_slot=%d\n", r.cid, sub, bb_nas_mux_slot[sub]);
+  }
+  if (sub == 0u && msg_id == 0x006cu) {
+    static unsigned cfg6c_seen;
+    const unsigned n = __atomic_fetch_add(&cfg6c_seen, 1, __ATOMIC_RELAXED);
+    if (n < 4u) {
+      char line[224];
+      unsigned part = 0u;
+      int off = snprintf(line, sizeof line, "ZORN NAS cfg0x6c #%u.%u cid=%u len=%u:", n + 1u, part, r.cid, r.len);
+      for (uint32_t at = 7u; at + 3u <= r.len;) {
+        const uint32_t t = sdu[at], l = cbd_rd16(sdu + at + 1u);
+        at += 3u;
+        if (l > r.len - at) break;
+        char entry[64];
+        int eoff = snprintf(entry, sizeof entry, " %02x:%u=", t, l);
+        for (uint32_t bi = 0; bi < l && bi < 12u && eoff > 0 && eoff < int(sizeof entry) - 4; ++bi)
+          eoff += snprintf(entry + eoff, sizeof entry - size_t(eoff), "%02x", sdu[at + bi]);
+        if (l > 12u && eoff > 0 && eoff < int(sizeof entry) - 2)
+          eoff += snprintf(entry + eoff, sizeof entry - size_t(eoff), "+");
+        if (off > 0 && off + eoff >= 188) {
+          printf("%s\n", line);
+          ++part;
+          off = snprintf(line, sizeof line, "ZORN NAS cfg0x6c #%u.%u:", n + 1u, part);
+        }
+        if (off > 0 && off + eoff < int(sizeof line) - 1)
+          off += snprintf(line + off, sizeof line - size_t(off), "%s", entry);
+        at += l;
+      }
+      printf("%s\n", line);
+    }
   }
   if (msg_id == 0x0002u) bb_nas_host_ev[host_slot] = 1;
   uint32_t tx_len = r.len;
@@ -470,14 +544,15 @@ static void bb_nas_mux_modem_to_host(uint8_t sub, const uint8_t *sdu, uint32_t s
             printf("ZORN NAS mux rsp err: sub=%u cid=%u msg=0x%x err=0x%x\n",
                    sub, e.host_cid, msg_id, err);
         }
-        cbq_frame_header(bb_out, size, CBD_SVC_NAS, e.host_cid);
         memcpy(bb_out + CBQ_HDR, sdu, size);
         if (promote) {
           zorn_nas_promote_nr_domain(bb_out + CBQ_HDR, size, sub);
           xigua_nas_ims_pref_promote_nr_vops(bb_out + CBQ_HDR, size);
         }
+        const uint32_t out_size = zorn_nas_sanitize_sig_info(bb_out + CBQ_HDR, size);
+        cbq_frame_header(bb_out, out_size, CBD_SVC_NAS, e.host_cid);
         cbq_wr16(bb_out + CBQ_HDR + 1, e.host_txn);
-        bb_push(e.host_channel ? CBH_QMUX2 : CBH_QMUX1, bb_out, CBQ_HDR + size);
+        bb_push(e.host_channel ? CBH_QMUX2 : CBH_QMUX1, bb_out, CBQ_HDR + out_size);
       }
       break;
     }
@@ -497,13 +572,87 @@ static void bb_nas_mux_modem_to_host(uint8_t sub, const uint8_t *sdu, uint32_t s
       default:      want = bb_nas_host_reg_any[h] != 0; break;
       }
       if (!want) continue;
-      cbq_frame_header(bb_out, size, CBD_SVC_NAS, cl.cid);
       memcpy(bb_out + CBQ_HDR, sdu, size);
       if (promote) {
         zorn_nas_promote_nr_domain(bb_out + CBQ_HDR, size, sub);
         xigua_nas_ims_pref_promote_nr_vops(bb_out + CBQ_HDR, size);
       }
-      bb_push(cl.channel ? CBH_QMUX2 : CBH_QMUX1, bb_out, CBQ_HDR + size);
+      const uint32_t out_size = zorn_nas_sanitize_sig_info(bb_out + CBQ_HDR, size);
+      cbq_frame_header(bb_out, out_size, CBD_SVC_NAS, cl.cid);
+      bb_push(cl.channel ? CBH_QMUX2 : CBH_QMUX1, bb_out, CBQ_HDR + out_size);
+    }
+  }
+  if (sub == 0u && ((sdu[0] == CBQ_QMI_RESPONSE && msg_id == 0x004fu && !cbd_error(sdu, size)) ||
+                    (sdu[0] == CBQ_QMI_INDICATION && msg_id == 0x0051u))) {
+    uint32_t lte_len = 0, nr_len = 0, nr_q_len = 0;
+    const uint8_t *lte = cbd_find(sdu, size, 0x14u, &lte_len);
+    const uint8_t *nr = cbd_find(sdu, size, 0x17u, &nr_len);
+    const uint8_t *nr_q = cbd_find(sdu, size, 0x18u, &nr_q_len);
+    const int lte_rssi = (lte && lte_len == 6u) ? int(int8_t(lte[0])) : 32767;
+    const int lte_rsrq = (lte && lte_len == 6u) ? int(int8_t(lte[1])) : 32767;
+    const int lte_rsrp = (lte && lte_len == 6u) ? int(int16_t(cbd_rd16(lte + 2u))) : 32767;
+    const int lte_snr = (lte && lte_len == 6u) ? int(int16_t(cbd_rd16(lte + 4u))) : 32767;
+    const int nr_rsrp = (nr && nr_len == 4u) ? int(int16_t(cbd_rd16(nr))) : 32767;
+    const int nr_snr = (nr && nr_len == 4u) ? int(int16_t(cbd_rd16(nr + 2u))) : 32767;
+    const int nr_rsrq = (nr_q && nr_q_len == 2u) ? int(int16_t(cbd_rd16(nr_q))) : 32767;
+    static int last_lte = 32766, last_nr = 32766;
+    static unsigned sig_seen;
+    if ((lte_rsrp != last_lte || nr_rsrp != last_nr) && sig_seen < 24u) {
+      last_lte = lte_rsrp;
+      last_nr = nr_rsrp;
+      ++sig_seen;
+      printf("ZORN NAS sig: msg=0x%x lte=(%d,%d,%d,%d) nr=(%d,%d,%d)\n",
+             msg_id, lte_rssi, lte_rsrq, lte_rsrp, lte_snr, nr_rsrp, nr_snr, nr_rsrq);
+    }
+    if (lte && lte_len == 6u && lte_rsrp >= -160 && lte_rsrp <= -40) {
+      static uint16_t last_lm;
+      static int last_lrssi = 32766, last_lrsrq = 32766, last_lrsrp = 32766, last_lsnr = 32766;
+      static unsigned lte_sig_seen;
+      if ((msg_id != last_lm || lte_rssi != last_lrssi || lte_rsrq != last_lrsrq ||
+           lte_rsrp != last_lrsrp || lte_snr != last_lsnr) && lte_sig_seen < 24u) {
+        last_lm = msg_id; last_lrssi = lte_rssi; last_lrsrq = lte_rsrq;
+        last_lrsrp = lte_rsrp; last_lsnr = lte_snr;
+        ++lte_sig_seen;
+        char tlvs[96];
+        int toff = 0;
+        tlvs[0] = '\0';
+        for (uint32_t at = 7u; at + 3u <= size && toff < int(sizeof tlvs) - 12;) {
+          const uint32_t t = sdu[at], z = cbd_rd16(sdu + at + 1u);
+          at += 3u;
+          if (z > size - at) break;
+          toff += snprintf(tlvs + toff, sizeof tlvs - size_t(toff), "%s%02x:%u", toff ? "," : "", t, z);
+          at += z;
+        }
+        printf("ZORN NAS sig lte: msg=0x%x raw=%u tlvs=%s rssi=%d rsrq=%d rsrp=%d snr=%d nr=(%d,%d,%d)\n",
+               msg_id, size, tlvs, lte_rssi, lte_rsrq, lte_rsrp, lte_snr, nr_rsrp, nr_snr, nr_rsrq);
+      }
+    }
+  }
+  if (sub == 0u && ((sdu[0] == CBQ_QMI_RESPONSE && msg_id == 0x004du && !cbd_error(sdu, size)) ||
+                    (sdu[0] == CBQ_QMI_INDICATION && msg_id == 0x004eu))) {
+    const uint8_t ns_t = (msg_id == 0x004du) ? 0x4au : 0x4cu;
+    const uint8_t ni_t = (msg_id == 0x004du) ? 0x4bu : 0x4du;
+    uint32_t ls_len = 0, ns_len = 0, li_len = 0, ni_len = 0;
+    const uint8_t *ls = cbd_find(sdu, size, 0x14u, &ls_len);
+    const uint8_t *ns = cbd_find(sdu, size, ns_t, &ns_len);
+    const uint8_t *li = cbd_find(sdu, size, 0x19u, &li_len);
+    const uint8_t *ni = cbd_find(sdu, size, ni_t, &ni_len);
+    const int lte_srv = (ls && ls_len == 3u) ? int(ls[0]) : -1;
+    const int nr_srv = (ns && ns_len == 3u) ? int(ns[0]) : -1;
+    const int lte_dom = (li && li_len >= 2u && li[0] == 1u) ? int(li[1]) : -1;
+    const int nr_dom = (ni && ni_len >= 2u && ni[0] == 1u) ? int(ni[1]) : -1;
+    const int lte_roam = (li && li_len >= 6u && li[4] == 1u) ? int(li[5]) : -1;
+    const int nr_roam = (ni && ni_len >= 6u && ni[4] == 1u) ? int(ni[5]) : -1;
+    static uint16_t last_sm;
+    static int last_ls = -2, last_ns = -2, last_ld = -2, last_nd = -2, last_lr = -2, last_nr_r = -2;
+    static unsigned sys_seen;
+    if ((msg_id != last_sm || lte_srv != last_ls || nr_srv != last_ns || lte_dom != last_ld ||
+         nr_dom != last_nd || lte_roam != last_lr || nr_roam != last_nr_r) && sys_seen < 16u) {
+      last_sm = msg_id; last_ls = lte_srv; last_ns = nr_srv; last_ld = lte_dom; last_nd = nr_dom;
+      last_lr = lte_roam; last_nr_r = nr_roam;
+      ++sys_seen;
+      printf("ZORN NAS sys: msg=0x%x lte_srv=%d nr_srv=%d lte_dom=%d nr_dom=%d lte_roam=%d nr_roam=%d\n",
+             msg_id, lte_srv, nr_srv, lte_dom, nr_dom, lte_roam, nr_roam);
     }
   }
   // Call after pushing host frames because bb_nas_emit_ims_pref_ind reuses bb_out.

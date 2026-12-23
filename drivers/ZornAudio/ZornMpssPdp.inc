@@ -69,6 +69,7 @@ static errno_t enqueuePacket(ifnet_t ifp,mbuf_t m) {
     }
     return ifnet_enqueue(ifp,m);
 }
+static void stop();
 #include "ZornMpssEther.inc"
 static void stop() {
     if (!device) return;
