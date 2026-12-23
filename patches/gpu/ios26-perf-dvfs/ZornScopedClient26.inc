@@ -9,5 +9,7 @@ if (!ZornScopedImports26::inspect(*request, [&](uint64_t handle, bool write, voi
     if (!mapping || mapping->memory != &entry->memory || mapping->iova != entry->iova ||
         (write && !(mapping->permissions & ZornSmmuSparse4KWrite))) return false;
     surface = mapping->surface246;
+    if (write && !surface && zorn26_vm_is_disjoint_scanout(vm_, entry->mapped))
+        surface = reinterpret_cast<void *>(ZornScopedImports26::DisjointNonScanout);
     return true;
 }, imports)) return kIOReturnBadArgument;

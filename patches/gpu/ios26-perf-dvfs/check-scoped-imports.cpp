@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: BSD-2-Clause-Patent
 #include "ZornScopedImports26.h"
+#include "ZornScanLease26.h"
 #include <cassert>
 #include <cstdio>
 #include <thread>
@@ -90,5 +91,60 @@ int main() {
         assert(r.lookup(i,i+1)!=Matched);
     }
     writer.join();
-    puts("PASS v1 import suffix, exact generation, overflow, duplicate, stale and raced receipts");
+    // MultiReceipts + matchedRetiredWithMulti
+    Receipts sr{};
+    MultiReceipts mrec{};
+    Scope sMulti{}; b.buffer_count=1; b.reserved=Scoped|2; b.buffers[1]={1,0,3}; b.buffers[2]={2,0,3};
+    assert([&]{ return inspect(b,lookup,sMulti); }() && sMulti.several);
+    sr.publish(10, sMatch, 9);
+    sr.publish(11, sMulti, 0);
+    uint32_t g11[2] = {11, 12};
+    mrec.publish(11, g11, 2);
+    assert(matchedRetiredWithMulti(sr, mrec, 11, 11, 11));
+    assert(matchedRetiredWithMulti(sr, mrec, 11, 11, 12));
+    assert(!matchedRetiredWithMulti(sr, mrec, 11, 10, 11));
+    // Intervening multi-write batch after single-write gen 9 is skipped cleanly
+    assert(matchedRetiredWithMulti(sr, mrec, 11, 11, 9));
+    assert(matchedRetiredWithMulti(sr, mrec, 11, 10, 9));
+    assert(!matchedRetiredWithMulti(sr, mrec, 11, 9, 9));
+    // Unrecorded Multiple (overflow) conservatively fails
+    sr.publish(12, sMulti, 0);
+    assert(!matchedRetiredWithMulti(sr, mrec, 12, 12, 9));
+    assert(!matchedRetiredWithMulti(sr, mrec, 12, 12, 11));
+    // Concurrent writer/reader on MultiReceipts
+    std::thread mw([&]{
+        for (unsigned i = 512; i < 100000; ++i) {
+            uint32_t gs[2] = {i, i + 1000000u};
+            mrec.publish(i, gs, 2);
+        }
+    });
+    for (unsigned i = 512; i < 100000; ++i) {
+        auto k1 = mrec.lookup(i, i);
+        auto k2 = mrec.lookup(i, i + 1000000u);
+        assert(k1 == Multiple || k1 == Matched);
+        assert(k2 == Multiple || k2 == Matched);
+        assert(mrec.lookup(i, i + 1u) != Matched);
+    }
+    mw.join();
+    // DisjointNonScanout write: treated as non-conflicting Empty batch, skips behind Matched fence.
+    Batch db{};
+    db.buffer_count = 1;
+    db.reserved = Scoped | 1;
+    db.buffers[1] = {42, 0, 3};
+    Scope sDisj{};
+    auto lookupDisj = [&](uint64_t h, bool write, void *&surface) {
+        if (h == 42 && write) { surface = reinterpret_cast<void *>(DisjointNonScanout); return true; }
+        return false;
+    };
+    assert(inspect(db, lookupDisj, sDisj) && sDisj.present && sDisj.writes == 0 && sDisj.unmatched == 0);
+    Receipts dr{};
+    MultiReceipts dm{};
+    dr.publish(30, sMatch, 9);
+    dr.publish(31, sDisj, 0);
+    assert(dr.lookup(31, 9) == Empty);
+    assert(matchedRetiredWithMulti(dr, dm, 31, 31, 9));
+    assert(matchedRetiredWithMulti(dr, dm, 31, 30, 9));
+    assert(!matchedRetiredWithMulti(dr, dm, 31, 29, 9));
+    assert(!ZornScanLease26::conflictAll(sDisj, [](void *){ return false; }, [](void *){ return 0u; }, 9, 10, 11));
+    puts("PASS v1 import suffix, exact generation, multi-receipts, disjoint non-scanout, overflow, duplicate, stale and raced receipts");
 }

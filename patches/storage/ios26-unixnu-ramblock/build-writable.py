@@ -2463,11 +2463,10 @@ extern "C" IOReturn zorn_adreno_init_pool(size_t bytes)
                 '#endif /* VMGO_SMALL_CONFIG */',
                 '\t\t/*\n'
                 '\t\t * K80 MiniIOSurface maps 2-16 MiB surfaces in KMEM_RANGE_ID_DATA_SHARED;\n'
-                '\t\t * bypass multi-slot guard-object chunks above 256 KiB to prevent VA exhaustion.\n'
+                '\t\t * bypass multi-slot guard-object chunks to prevent VA exhaustion.\n'
                 '\t\t */\n'
-                '\t\tif (size > KiB(256) &&\n'
-                '\t\t    (vmk_flags.vmkf_range_id == KMEM_RANGE_ID_DATA_SHARED ||\n'
-                '\t\t    vmk_flags.vmkf_range_id == KMEM_RANGE_ID_DATA_PRIVATE)) {\n'
+                '\t\tif (vmk_flags.vmkf_range_id == KMEM_RANGE_ID_DATA_SHARED ||\n'
+                '\t\t    vmk_flags.vmkf_range_id == KMEM_RANGE_ID_DATA_PRIVATE) {\n'
                 '\t\t\treturn true;\n'
                 '\t\t}',
             )
@@ -4380,7 +4379,8 @@ extern "C" void zorn26_bind_probe(void (*probe)(void *)) { zornProbe26 = probe; 
                 zorn_gen7_present_ledger245(&actualTail, &actualDone) &&
                 int32_t(actualDone - producerFence) >= 0 &&
                 ZornDpuFrame26::eligible(surfaces[0], zcSrc, zcDst, fWidth, fHeight) &&
-                ZornScopedImports26::receipts.matchedRetired(actualTail, actualDone,
+                ZornScopedImports26::matchedRetiredWithMulti(ZornScopedImports26::receipts,
+                    ZornScopedImports26::multiReceipts, actualTail, actualDone,
                     zorn26_bench_generation(surfaces[0])))
                 """ + hook)
                     hook = '// Under the presenter lock, sample only the last confirmed source.'
@@ -6128,6 +6128,103 @@ extern "C" int zorn26_bench_lit_points()
                 'if(!mapping->memory->writeCombined())return kIOReturnSuccess;   /* maintained before every submission anyway */',
                 'if(!mapping->memory->writeCombined() || coherentMapping(mapping->writeback,mapping->shareability))return kIOReturnSuccess;   /* maintained before every submission anyway */',
             )
+            if args.zorn_scoped_imports:
+                vm_body = checked_replace(
+                    vm_body,
+                    'extern "C" volatile uint32_t native_adreno_trace_stage;',
+                    'extern "C" volatile uint32_t native_adreno_trace_stage;\n'
+                    'extern "C" bool zorn_surface_backing_disjoint_scanout246(const ZornSurfaceBacking246 &backing);\n'
+                    'static volatile uint32_t zorn_disj_lock = 0;\n'
+                    'struct ZornDisjointEntry { const void *vm; uint64_t handle; };\n'
+                    'static ZornDisjointEntry zorn_disj_table[256] = {};\n'
+                    'static inline void zorn_disj_acquire() {\n'
+                    '    while (__atomic_exchange_n(&zorn_disj_lock, 1u, __ATOMIC_ACQUIRE)) { __asm__ volatile("yield"); }\n'
+                    '}\n'
+                    'static inline void zorn_disj_release() {\n'
+                    '    __atomic_store_n(&zorn_disj_lock, 0u, __ATOMIC_RELEASE);\n'
+                    '}\n'
+                    'static void zorn26_vm_disjoint_add(const void *vm, uint64_t handle) {\n'
+                    '    if (!vm || !handle) return;\n'
+                    '    zorn_disj_acquire();\n'
+                    '    for (unsigned i = 0; i < 256u; ++i) {\n'
+                    '        if (!zorn_disj_table[i].vm) {\n'
+                    '            zorn_disj_table[i].vm = vm;\n'
+                    '            zorn_disj_table[i].handle = handle;\n'
+                    '            break;\n'
+                    '        }\n'
+                    '    }\n'
+                    '    zorn_disj_release();\n'
+                    '}\n'
+                    'static void zorn26_vm_disjoint_remove(const void *vm, uint64_t handle) {\n'
+                    '    if (!vm || !handle) return;\n'
+                    '    zorn_disj_acquire();\n'
+                    '    for (unsigned i = 0; i < 256u; ++i) {\n'
+                    '        if (zorn_disj_table[i].vm == vm && zorn_disj_table[i].handle == handle) {\n'
+                    '            zorn_disj_table[i].vm = nullptr;\n'
+                    '            zorn_disj_table[i].handle = 0;\n'
+                    '            break;\n'
+                    '        }\n'
+                    '    }\n'
+                    '    zorn_disj_release();\n'
+                    '}\n'
+                    'static void zorn26_vm_disjoint_clear_vm(const void *vm) {\n'
+                    '    if (!vm) return;\n'
+                    '    zorn_disj_acquire();\n'
+                    '    for (unsigned i = 0; i < 256u; ++i) {\n'
+                    '        if (zorn_disj_table[i].vm == vm) {\n'
+                    '            zorn_disj_table[i].vm = nullptr;\n'
+                    '            zorn_disj_table[i].handle = 0;\n'
+                    '        }\n'
+                    '    }\n'
+                    '    zorn_disj_release();\n'
+                    '}\n'
+                    'extern "C" bool zorn26_vm_is_disjoint_scanout(const void *vm, uint64_t handle) {\n'
+                    '    if (!vm || !handle) return false;\n'
+                    '    bool found = false;\n'
+                    '    zorn_disj_acquire();\n'
+                    '    for (unsigned i = 0; i < 256u; ++i) {\n'
+                    '        if (zorn_disj_table[i].vm == vm && zorn_disj_table[i].handle == handle) {\n'
+                    '            found = true;\n'
+                    '            break;\n'
+                    '        }\n'
+                    '    }\n'
+                    '    zorn_disj_release();\n'
+                    '    return found;\n'
+                    '}',
+                )
+                vm_body = checked_replace(
+                    vm_body,
+                    '        unsigned match=ZornSurfaceInvalid246;\n'
+                    '        record->surface246=zorn_surface_copy_backing246(backing,&match);\n'
+                    '    }\n'
+                    '    record->handle = next_handle_++;',
+                    '        unsigned match=ZornSurfaceInvalid246;\n'
+                    '        record->surface246=zorn_surface_copy_backing246(backing,&match);\n'
+                    '        const bool isDisj = ((permissions & ZornSmmuSparse4KWrite) && !record->surface246 &&\n'
+                    '                             match == ZornSurfaceNone246 &&\n'
+                    '                             zorn_surface_backing_disjoint_scanout246(backing));\n'
+                    '        record->handle = next_handle_++;\n'
+                    '        if (isDisj) {\n'
+                    '            zorn26_vm_disjoint_add(this, record->handle);\n'
+                    '        }\n'
+                    '    } else {\n'
+                    '        record->handle = next_handle_++;\n'
+                    '    }',
+                )
+                vm_body = checked_replace(
+                    vm_body,
+                    '    if(record->surface246)zorn_surface_drop246(record->surface246);',
+                    '    zorn26_vm_disjoint_remove(this, handle);\n'
+                    '    if(record->surface246)zorn_surface_drop246(record->surface246);',
+                )
+                vm_body = checked_replace(
+                    vm_body,
+                    '    freeMetadata();attached_=false;\n'
+                    '    __atomic_fetch_add(&zorn_wc_reassert_gen,1ull,__ATOMIC_RELEASE);',
+                    '    zorn26_vm_disjoint_clear_vm(this);\n'
+                    '    freeMetadata();attached_=false;\n'
+                    '    __atomic_fetch_add(&zorn_wc_reassert_gen,1ull,__ATOMIC_RELEASE);',
+                )
             if args.zorn_swipe_bench:
                 vm_body = '#include "ZornBenchScan26.h"\n#include <kern/thread.h>\n' + vm_body
                 hook = '    status=ZornSmmuSparse4KLiveAuditContext(context_,lower.arena?&lower:nullptr,upper.arena?&upper:nullptr,&audit);'
@@ -6144,7 +6241,9 @@ extern "C" int zorn26_bench_lit_points()
             client = """#include "ZornGen7DirectVm26.h"
 #include "ZornScopedImports26.h"
 extern "C" uint32_t zorn26_scoped_generation(void *);
+extern "C" bool zorn26_vm_is_disjoint_scanout(const void *, uint64_t);
 ZornScopedImports26::Receipts ZornScopedImports26::receipts{};
+ZornScopedImports26::MultiReceipts ZornScopedImports26::multiReceipts{};
 """ + original.read_text()
             client = checked_replace(client, 'params->flags=NativeAdrenoParamsHostImport|NativeAdrenoParamsSubmitBatch;',
                 'params->flags=NativeAdrenoParamsHostImport|NativeAdrenoParamsSubmitBatch|ZornScopedImports26::Capability;')
@@ -6159,6 +6258,17 @@ ZornScopedImports26::Receipts ZornScopedImports26::receipts{};
             client = checked_replace(client, hook, """
     ZornScopedImports26::receipts.publish(fence, imports, imports.first ?
         zorn26_scoped_generation(imports.first) : 0);
+    if (imports.present && imports.several && !imports.unmatched && !imports.overflow &&
+        imports.writtenCount > 0 && imports.writtenCount <= ZornScopedImports26::Scope::MaxWritten) {
+        uint32_t mGens[ZornScopedImports26::Scope::MaxWritten]{};
+        bool allValid = true;
+        for (uint32_t wi = 0; wi < imports.writtenCount; ++wi) {
+            const uint32_t g = imports.written[wi] ? zorn26_scoped_generation(imports.written[wi]) : 0u;
+            if (!g || g > ZornScopedImports26::Receipts::MaxGeneration) { allValid = false; break; }
+            mGens[wi] = g;
+        }
+        if (allValid) ZornScopedImports26::multiReceipts.publish(fence, mGens, imports.writtenCount);
+    }
 """ + hook)
             if args.zorn_scan_lease:
                 client = '#include "ZornScanLease26.h"\nextern "C" bool zorn26_owned_backing(void *);\n' + client
@@ -6814,6 +6924,112 @@ extern "C" uint32_t zorn26_scoped_generation(void *token)
                 '\t\t\t    args->scalarInputCount, args->scalarOutputCount, args->structureInputSize, args->structureOutputSize);\n'
                 '\t\t}\n'
                 '\t}',
+            )
+            mi_body = checked_replace(
+                mi_body,
+                '\tif (memory == NULL) {\n'
+                '\t\tmemory = IOBufferMemoryDescriptor::inTaskWithOptions(kernel_task, kIODirectionInOut | kIOMemoryKernelUserShared, bytes,\n'
+                '\t\t    PAGE_SIZE);\n'
+                '\t\t/* (new memory is zeroed by the processor too, page by page) */\n'
+                '\t\tif (memory != NULL) {\n'
+                '\t\t\tsurfaceMemoryWriteBack(memory->getBytesNoCopy(), memory->getCapacity());\n'
+                '\t\t}\n'
+                '\t}',
+                '\tif (memory == NULL) {\n'
+                '\t\tmemory = IOBufferMemoryDescriptor::inTaskWithOptions(kernel_task, kIODirectionInOut | kIOMemoryKernelUserShared, bytes,\n'
+                '\t\t    PAGE_SIZE);\n'
+                '\t\tif (memory == NULL) {\n'
+                '\t\t\tIOBufferMemoryDescriptor * drained[SURFACE_KEPT] = {};\n'
+                '\t\t\tunsigned evicted = 0;\n'
+                '\t\t\tif (gSurfaceKeptLock != NULL) {\n'
+                '\t\t\t\tIOLockLock(gSurfaceKeptLock);\n'
+                '\t\t\t\tfor (unsigned i = 0; i < SURFACE_KEPT; i++) {\n'
+                '\t\t\t\t\tif (gSurfaceKept[i].memory != NULL && !gSurfaceKept[i].busy) {\n'
+                '\t\t\t\t\t\tdrained[evicted++] = gSurfaceKept[i].memory;\n'
+                '\t\t\t\t\t\tgSurfaceKept[i].memory = NULL;\n'
+                '\t\t\t\t\t\tgSurfaceKept[i].clear = false;\n'
+                '\t\t\t\t\t}\n'
+                '\t\t\t\t}\n'
+                '\t\t\t\tIOLockUnlock(gSurfaceKeptLock);\n'
+                '\t\t\t}\n'
+                '\t\t\tfor (unsigned i = 0; i < evicted; i++) {\n'
+                '\t\t\t\tdrained[i]->release();\n'
+                '\t\t\t}\n'
+                '\t\t\tmemory = IOBufferMemoryDescriptor::inTaskWithOptions(kernel_task, kIODirectionInOut | kIOMemoryKernelUserShared, bytes,\n'
+                '\t\t\t    PAGE_SIZE);\n'
+                '\t\t}\n'
+                '\t\t/* (new memory is zeroed by the processor too, page by page) */\n'
+                '\t\tif (memory != NULL) {\n'
+                '\t\t\tsurfaceMemoryWriteBack(memory->getBytesNoCopy(), memory->getCapacity());\n'
+                '\t\t}\n'
+                '\t}',
+            )
+            mi_body = checked_replace(
+                mi_body,
+                'extern "C" void zorn_surface_drop246(void *surface)',
+                'extern "C" bool zorn_surface_backing_disjoint_scanout246(const ZornSurfaceBacking246 &backing)\n'
+                '{\n'
+                '    if(!backing.segment || !backing.bytes || backing.bytes>=(4u<<20) || !gSurfaceLock)return false;\n'
+                '    struct Seg { uint64_t pa, len; };\n'
+                '    Seg bsegs[512];\n'
+                '    unsigned bcnt=0;\n'
+                '    for(uint64_t at=0;at<backing.bytes;){\n'
+                '        uint64_t pa=0,len=0;\n'
+                '        if(!backing.segment(backing.cookie,at,&pa,&len) || !pa || !len || bcnt>=512u)return false;\n'
+                '        if(len>backing.bytes-at)len=backing.bytes-at;\n'
+                '        bsegs[bcnt++]={pa,len};\n'
+                '        at+=len;\n'
+                '    }\n'
+                '    bool surfLocked=false;\n'
+                '    for(unsigned tries=0;tries<20u;++tries){\n'
+                '        if(IOLockTryLock(gSurfaceLock)){surfLocked=true;break;}\n'
+                '        IODelay(15);\n'
+                '    }\n'
+                '    if(!surfLocked)return false;\n'
+                '    bool disjoint=true;\n'
+                '    for(unsigned sid=nextOccupiedSurface(1);sid<MINISURF_TABLE_SIZE && disjoint;sid=nextOccupiedSurface(sid+1)){\n'
+                '        auto *surface=gSurfaceTable[sid];\n'
+                '        if(!surface || surface->client || !surface->memory || surface->info.allocSize<(4u<<20))continue;\n'
+                '        const uint64_t offset=PAGE_SIZE;\n'
+                '        const uint64_t rem=surface->info.allocSize;\n'
+                '        if(offset>surface->memory->getLength() || rem>surface->memory->getLength()-offset){disjoint=false;break;}\n'
+                '        for(uint64_t at=0;at<rem && disjoint;){\n'
+                '            IOByteCount segLen=0;\n'
+                '            const uint64_t pa=surface->memory->getPhysicalSegment(offset+at,&segLen,kIOMemoryMapperNone);\n'
+                '            if(!pa || !segLen){disjoint=false;break;}\n'
+                '            uint64_t n=segLen;\n'
+                '            if(n>rem-at)n=rem-at;\n'
+                '            for(unsigned k=0;k<bcnt;++k){\n'
+                '                if(pa<bsegs[k].pa+bsegs[k].len && bsegs[k].pa<pa+n){disjoint=false;break;}\n'
+                '            }\n'
+                '            at+=n;\n'
+                '        }\n'
+                '    }\n'
+                '    IOLockUnlock(gSurfaceLock);\n'
+                '    return disjoint;\n'
+                '}\n'
+                'extern "C" void zorn_surface_drop246(void *surface)',
+            )
+            mi_body = checked_replace(
+                mi_body,
+                'extern "C" void *zorn_surface_copy_backing246(const ZornSurfaceBacking246 &backing,unsigned *status)\n'
+                '{\n'
+                '    if(!status)return nullptr;*status=ZornSurfaceInvalid246;\n'
+                '    if(!backing.segment || !backing.bytes)return nullptr;\n'
+                '    *status=ZornSurfaceUnavailable246;\n'
+                '    if(!gSurfaceLock || !IOLockTryLock(gSurfaceLock))return nullptr;',
+                'extern "C" void *zorn_surface_copy_backing246(const ZornSurfaceBacking246 &backing,unsigned *status)\n'
+                '{\n'
+                '    if(!status)return nullptr;*status=ZornSurfaceInvalid246;\n'
+                '    if(!backing.segment || !backing.bytes)return nullptr;\n'
+                '    *status=ZornSurfaceUnavailable246;\n'
+                '    if(!gSurfaceLock)return nullptr;\n'
+                '    bool surfLocked=false;\n'
+                '    for(unsigned tries=0;tries<20u;++tries){\n'
+                '        if(IOLockTryLock(gSurfaceLock)){surfLocked=true;break;}\n'
+                '        IODelay(15);\n'
+                '    }\n'
+                '    if(!surfLocked)return nullptr;',
             )
             new_source.write_text(mi_body)
             cmd.extend(['-iquote', str(v560_src.parent), '-iquote', str(original.parent)])

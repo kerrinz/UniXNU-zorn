@@ -8,6 +8,7 @@
 namespace ZornScopedImports26 {
 constexpr uint32_t Capability = 1u << 30, Scoped = 1u << 31;
 constexpr uint64_t Read = 1, Write = 2;
+constexpr uintptr_t DisjointNonScanout = 1;
 struct Scope {
     static constexpr unsigned MaxWritten = 8;
     bool present = false;
@@ -43,6 +44,7 @@ bool inspect(const Batch &request, Lookup lookup, Scope &out)
         const bool write = (ref.bytes & Write) != 0;
         if (!lookup(ref.handle, write, surface)) return false;
         if (!write) continue;
+        if (reinterpret_cast<uintptr_t>(surface) == DisjointNonScanout) continue;
         ++result.writes;
         if (!surface) ++result.unmatched;
         else {
@@ -108,5 +110,63 @@ struct Receipts {
         for (unsigned i=0; i<Kinds; ++i) out[i]=__atomic_load_n(counts+i, __ATOMIC_RELAXED);
     }
 };
+struct MultiReceipts {
+    struct Slot {
+        uint32_t seq;
+        uint32_t fence;
+        uint32_t count;
+        uint32_t gens[Scope::MaxWritten];
+    };
+    Slot slots[256]{};
+    void publish(uint32_t fence, const uint32_t *gens, uint32_t count) {
+        if (!fence || !gens || !count || count > Scope::MaxWritten) return;
+        auto &slot = slots[fence % 256];
+        const uint32_t s = __atomic_load_n(&slot.seq, __ATOMIC_RELAXED);
+        __atomic_store_n(&slot.seq, s + 1u, __ATOMIC_RELEASE);
+        __atomic_thread_fence(__ATOMIC_ACQ_REL);
+        slot.fence = fence;
+        slot.count = count;
+        for (uint32_t i = 0; i < count; ++i) slot.gens[i] = gens[i];
+        __atomic_store_n(&slot.seq, s + 2u, __ATOMIC_RELEASE);
+    }
+    Kind lookup(uint32_t fence, uint32_t generation) const {
+        if (!fence || !generation) return Multiple;
+        const auto &slot = slots[fence % 256];
+        for (unsigned tries = 0; tries < 4u; ++tries) {
+            const uint32_t s1 = __atomic_load_n(&slot.seq, __ATOMIC_ACQUIRE);
+            if (s1 & 1u) continue;
+            const uint32_t f = slot.fence;
+            const uint32_t c = slot.count;
+            uint32_t g[Scope::MaxWritten]{};
+            if (f == fence && c > 0 && c <= Scope::MaxWritten) {
+                for (uint32_t i = 0; i < c; ++i) g[i] = slot.gens[i];
+            }
+            __atomic_thread_fence(__ATOMIC_ACQUIRE);
+            const uint32_t s2 = __atomic_load_n(&slot.seq, __ATOMIC_ACQUIRE);
+            if (s1 != s2) continue;
+            if (f != fence || !c || c > Scope::MaxWritten) return Multiple;
+            for (uint32_t i = 0; i < c; ++i)
+                if (g[i] == generation) return Matched;
+            return Other;
+        }
+        return Multiple;
+    }
+};
+inline bool matchedRetiredWithMulti(const Receipts &single, const MultiReceipts &multi,
+                                    uint32_t actualTail, uint32_t actualDone,
+                                    uint32_t generation, unsigned maxScan = 16) {
+    if (!actualTail || !generation || int32_t(actualTail - actualDone) < 0) return false;
+    for (unsigned step = 0; step < maxScan; ++step) {
+        const uint32_t f = actualTail - step;
+        if (!f) return false;
+        Kind k = single.lookup(f, generation);
+        if (k == Multiple) k = multi.lookup(f, generation);
+        const bool retired = int32_t(actualDone - f) >= 0;
+        if (k == Matched) return retired;
+        if (k != Other && k != Empty) return false;
+    }
+    return false;
+}
 extern Receipts receipts;
+extern MultiReceipts multiReceipts;
 } // namespace ZornScopedImports26
