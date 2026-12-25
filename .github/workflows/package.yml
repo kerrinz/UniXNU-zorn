@@ -12,7 +12,13 @@ on:
       - 'feeds.toml'
       - 'unixnu.lock'
       - 'patches/**'
+      - 'drivers/ZornAudio/**'
+      - 'native/audio/**'
+      - 'tests/**'
       - 'scripts/*package*'
+      - 'scripts/check-zorn-host.sh'
+      - 'scripts/prepare-zorn-baseband.py'
+      - 'scripts/build-zorn-audio.py'
       - 'scripts/build-zorn-native-metal-r3.py'
       - 'scripts/build-zorn-turnip-upstream.py'
       - 'scripts/zorn_mesa_compiler.py'
@@ -92,7 +98,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: UniXNU/UniXNU
-          ref: 137740473de6ce9026484f69eb3c5d1703cf77ee
+          ref: 39364ec9148c9d761b64ca0d9921b1d45ea25c18
           path: UniXNU
       - uses: actions/setup-python@v5
         with:
@@ -102,6 +108,13 @@ jobs:
           git -C UniXNU submodule update --init drivers/RamBlock
           cd UniXNU-zorn
           python3 -B patches/storage/ios26-unixnu-ramblock/check-data-size.py
+      - name: Run self-contained K80 host tests
+        run: |
+          git -C UniXNU submodule update --init drivers/QcomBaseband kits/ArmSmmu4K
+          bash UniXNU-zorn/scripts/check-zorn-host.sh
+      - name: Check porting record
+        run: |
+          python3 UniXNU/scripts/porting-record.py check --device UniXNU-zorn
       - name: Resolve pinned K80 profiles
         run: |
           git -C UniXNU submodule update --init kits/XnuPrelink

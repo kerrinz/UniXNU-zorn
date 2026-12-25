@@ -2,30 +2,94 @@
 
 [English](README.md)
 
-红米 K80（`zorn`，SM8650-AB，12 GB + 256 GB）的 UniXNU 设备仓库。**iOS 26.6.2（23G90）是当前主线**，覆盖 Adreno 750 GPU、Metal、显示呈现和 FT3683 触控。iPadOS 17 GPU 适配已退役。 [iOS 26 主线与证据](docs/ios26-mainline.md) · [历史 OS 适配记录](docs/archived-os.md)
+红米 K80（`zorn`，SM8650-AB，12 GB / 16 GB + 256 GB+）的 UniXNU 设备仓库。**当前主线为 iOS 26.6.2（`23G90`，`iPhone18,1` / `V53AP`）**；历史 iPadOS 17.7.11（`21H461`）适配已退役。[iOS 26 主线](docs/ios26-mainline.md) · [历史 OS 适配记录](docs/archived-os.md)
 
-## 当前验证范围
+## 当前已验证能力（截至 `r523`）
 
-v572 在操作提示后持续保持 2‑TE 普通呈现 552.84 秒。552 个连续窗口各记录 60–61 次显示接口扫描。操作者确认流畅度基本维持开机水平，随后手动返回 TWRP。实际 UI 帧率、Metal 和触控完整验收仍待验证。[实机记录](docs/evidence/k80-gpu-v572-manual-end-device-2026-11-22.json)
+- **显示、GPU 与触控**：主线 Route 3 [NativeMetal](scripts/build-zorn-native-metal-r3.py)（基于官方 `UniXNU/NativeMetal`）、DPU SMMU 三缓冲直扫零拷贝（`zc=80000003`）、液态玻璃、锁屏动态壁纸（`ZornPosterInit26`）、FT3683 硬件 SPI+中断触控（`~135 Hz`）、点亮唤醒（Tap-to-Wake），持久化 HFSX Data 上 48 个原厂系统 App 正常保留。
+- **Wi-Fi**：WCN7850（`drivers/Ath12kWifi` 子模块，`ath12k` + `wpa_supplicant`）。
+- **蜂窝与电话（`r513–r523`）**：SM8650 MPSS/IPA/GSI 5G/4G 流量（`en1`）、4G/5G 信号格数显示、VoLTE/VoNR IMS 注册（`IMSDCM 0x302`，`IMSA registration=2 technology=1 sms=2 voice=2`），`callservicesd` / `MobilePhone` / `InCallService` 解阻塞并实测来电 UI 与应答（`ZORN VOICE req/rsp/call`）。调制解调器语音音频下行/麦克风上行（Phase 2）进行中。
+- **音频**：SM8650 ADSP/Glink/AudioReach + 双 SIA9187 PA 扬声器（`≤ 30%` 硬件/HAL 双重限幅）与 `"Receiver"` 听筒 CoreAudio HAL（`≤ 15%` 限幅）。
 
-持久化 HFSX Data 主线（`hfs-nopersona-lsd-r245-apps-wp`）已实机验证全部 48 个原厂 iOS 26.6.2 系统 App 安装与跨启动保留（`MigrationInfo.plist`、二次正常启动 `nstg=3/0/0/0/0`）、锁屏动态壁纸（`ZornPosterInit26`）、WCN7850 Wi-Fi、上游 AdrenoMetal／Turnip GPU 以及 SM8650 ADSP／Glink／AudioReach + 双 CS35L43 扬声器音频与音量条／物理音量键联动（`≤ 30%` 硬件保护上限）。[iOS 26 主线](docs/ios26-mainline.md)
+## 需要准备什么
 
-性能与触控主线（`hfs-nopersona-lsd-r253-perf-geni-irq-fix`，`--zorn-perf-dvfs`）已实机验证 SM8650 四簇 CPU DVFS + TSENS 温控、Adreno 750 GMU HFI DCVS（最高 903 MHz）、一致性帧缓冲免刷缓存与硬件 QUP1 SE4 GENI SE DMA SPI（12 MHz）+ TLMM GPIO 162 负沿中断触控（`~135 Hz`、0 重试、`1.34–1.42 ms`/帧），交互窗口峰值 **`97.2 FPS`**、零致命 GPU 环停机（`stop=0/0/0 hb=0`）、静态待机温度回落至 `46.5°C / 45.1°C`（操作者确认跟手度与动画流畅度显著提升）。
+构建与测试仅依赖**官方 `UniXNU` 主仓库**、`UniXNU-zorn` 和 `uefi-zorn`，**不依赖 `UniXNU-houji`、`UniXNU-caihong` 等其他机型仓库**。
 
-Route 3 NativeMetal 与零拷贝主线（`r286`、`hfs-nopersona-lsd-r384-free-wakeup-poster60`）已实机验证 Adreno 750 LLCC `GPU`/`GPUHTW`、DPU SMMU 1-scan 直扫零拷贝（`zc=80000003`）、作用域化 v1 导入、环内 `CP_SMMU_TABLE_UPDATE` 切换、NativeMetal V2（`GMEM5_FB` + `CA_FORCE_TRIPLE_BUFFERED_LATENCY` + `ca-free-wakeup`）及 60 Hz 活跃壁纸限流：自动化滑屏基准综合达 **`79.64 wall / 82.81 fps`**（左滑 `90.88`、右滑 `93.31`、通知中心 `79.14`、控制中心 `67.67`），`0 GPUERR`，GPU 峰值 `<= 70.9°C`、CPU `<= 81.7°C`。
+1. **设备**：已解锁 Bootloader 的 **Redmi K80（`zorn`，SM8650-AB，槽位 `_a`）**、可用的 Recovery（支持 `adb` / `fastboot`）和 USB-C 数据线。
+2. **iOS 系统输入（二选一）**：
+   - 官方 **`iPhone18,1`（`V53AP`）iOS 26.6.2（`23G90`）恢复镜像（`iPhone18,1_26.6.2_23G90_Restore.ipsw`）**（首次安装及本机提取基带资源时使用）；**或**
+   - 对应的 **iOS 26.6.2（`23G90`）** 预构建系统卷 / 持久化 Data 数据卷（复用既有安装时使用）。
+3. **代码仓库**（克隆到同一父目录）：
+   - 官方 `UniXNU`（CI 与预检锁定提交：`39364ec9148c9d761b64ca0d9921b1d45ea25c18`）
+   - `UniXNU-zorn`（带 `--recursive` 拉取 `drivers/Ath12kWifi` 子模块）
+   - [uefi-zorn](https://github.com/kerrinz/uefi-zorn)（板级固件、BootShim、菜单模板与打包工具）
+   - 仅在需要重编 3 MiB UEFI FD 时，才需准备 `Mu-Silicium`、`EDK II` 及本机提取的 SM8650 DXE。
+4. **宿主机工具**：macOS（Xcode 与命令行工具）、Python 3.11+、`clang`、`llvm-objcopy`、`llvm-nm`、`dtc`、`mtools`、`adb`、`fastboot`。
 
-## 目录
+## 如何构建
 
-- `native/`、`soc/sm8650/`、`patches/` 和 `scripts/` 存放内核集成、板级资源、构建与验证工具。
-- **NativeMetal（Route 3）** 复用 [caihong 的 PadNativeMetal](https://github.com/breezeczz/UniXNU-caihong/tree/cc0a82ec2bb4796e007ac712348a45fdab13546a/drivers/PadNativeMetal)。[K80 构建脚本](scripts/build-zorn-native-metal-r3.py)在复制源码后应用板级适配。见[源码、生成目录与链接核验](docs/ios26-frame-pipeline.md#nativemetal)。
-- `board.toml`、`configs/`、`profiles/os/`、`feeds.toml` 和 `unixnu.lock` 定义格式 2 构建输入。主线显式选择 `ios-26.6.2-23G90`，目录默认配置沿用历史 iPadOS 17 profile。
-- [porting.toml](porting.toml) 记录整机适配范围，`docs/evidence/` 存放精确输入与试验摘要。
-- [uefi-zorn](https://github.com/kerrinz/uefi-zorn) 提供板级固件、BootShim、菜单和镜像封装工具。
+遵循官方 [UniXNU 设备仓库规范](https://unixnu.com/zh/porting/device-repository)与[打包脚本规范](https://unixnu.com/zh/porting/packaging)。
 
-## 构建与保护
+### 1. 拉取仓库
 
-先阅读[构建和证据入口](docs/build-and-debug.md)及[设备规则](AGENTS.md)。构建指南提供格式 2 预检、主线原生构建输入和离线打包验证命令。[UniXNU 设备仓库指南](https://unixnu.com/zh/porting/device-repository)
+```sh
+git clone https://github.com/UniXNU/UniXNU.git
+git -C UniXNU checkout 39364ec9148c9d761b64ca0d9921b1d45ea25c18
+git -C UniXNU submodule update --init drivers/RamBlock drivers/QcomBaseband kits/ArmSmmu4K kits/XnuPrelink
+git clone --recursive https://github.com/kerrinz/UniXNU-zorn.git
+git clone https://github.com/kerrinz/uefi-zorn.git
+```
 
-目标为 `92988a43`／`zorn`／slot A，使用独立 64 GiB `unixnu` 分区。实机试验需要新清单、独立看门狗、现场核验 Recovery 和 BCB 整页读回。Android、保留的 iPadOS 系统和 Data 均有明确保护窗口。 [存储边界](docs/storage-unixnu64.md)
+### 2. 运行主机自测与格式 2 预检
 
-新增代码主要使用 [BSD-2-Clause-Patent](LICENSE)，PMGR 保留 [MIT 许可](native/pmgr/LICENSE.MIT)，源自 Linux 的 Iris 视频队列与 `drivers/QcomIris/` 保留 [GPL-2.0-only](drivers/QcomIris/LICENSE)。Apple 镜像、厂商二进制、私钥和生成镜像留在本地工作区。
+```sh
+bash UniXNU-zorn/scripts/check-zorn-host.sh
+bash UniXNU-zorn/scripts/check-package-profiles.sh "$PWD/out/profile-check"
+python3 UniXNU/scripts/porting-record.py check --device UniXNU-zorn
+dtc -I dts -O dtb -i UniXNU-zorn/soc/sm8650/dts -o "$PWD/out/zorn.dtb" UniXNU-zorn/dts/zorn.dts
+```
+
+### 3. 官方打包入口与板级组件构建
+
+`scripts/package.sh` 原样同步自官方 `UniXNU/templates/package.sh`：
+
+```sh
+UniXNU-zorn/scripts/package.sh --os ios-26.6.2-23G90 --no-deps --check --out "$PWD/out/check"
+```
+
+各板级组件构建入口（仅依赖官方 `UniXNU`）：
+- **NativeMetal（Route 3）**：`python3 -B UniXNU-zorn/scripts/build-zorn-native-metal-r3.py --stage-only`
+- **CoreAudio HAL（`ZornAudio.driver`）**：`UniXNU-zorn/native/audio/build-zorn-audio-hal.py`
+- **K80 音频与 MPSS GLINK/IPA 对象**：`UniXNU-zorn/scripts/build-zorn-audio.py --with-mpss`（使用仓库内置 `drivers/ZornAudio/QcomGlink.c`）
+- **QcomBaseband K80 转换**：`UniXNU-zorn/scripts/prepare-zorn-baseband.py`
+- **UEFI FD 与启动镜像封装**：见 [uefi-zorn README](https://github.com/kerrinz/uefi-zorn/blob/main/README_CN.md)（`make-zorn-payload.py`、`package-zorn-boot.py`）。
+
+> **构建链路现状说明**：完整 23G90 原生内核 release 回放（`scripts/build-ios26-release.py`）目前仍绑定本地固定的 23G90 预备输入清单（见 [build-and-debug.md](docs/build-and-debug.md)）。`r474–r523` 蜂窝、VoLTE/VoNR 与听筒驱动源码已全部入库并通过主机测试，后续将收口为单一的从零 `package.sh` 构建入口。
+
+## 如何上机
+
+目标为 **`zorn` / 槽位 `_a`**，使用独立的 **64 GiB `unixnu` 分区**（详见[存储边界与保护](docs/storage-unixnu64.md)）。**严禁将 iOS 原始镜像刷入 Android `userdata` 或 `boot`。**
+
+1. 在 Recovery（`adb`）下确认电池温度 `≤ 36.3°C`，并备份完整 8192 字节 `misc` 分区及其 SHA-256。
+2. 仅将 `boot-recovery` BCB 写入 `misc` **前 864 字节**，确保超时或异常时自动回到 Recovery。
+3. 重启到 bootloader（`adb reboot bootloader`），核验 `fastboot getvar current-slot` 为 `a`。
+4. 在引导前提前启动 USB CDC 串口日志记录。
+5. 仅执行 **`fastboot boot boot.img`**（临时 RAM 引导，**严禁 `fastboot flash`**）。
+6. 到达 `zorn26_trial_seconds` / 看门狗自动回 Recovery 后，校验 `misc` 8192 字节 SHA-256 与备份一致（如有差异则按前 864 字节恢复）。
+
+硬件安全约束：扬声器输出上限 `≤ 30%`，听筒（`Receiver`）上限 `≤ 15%`，切换 `kPinSpkSw` 前先静音双路 PA。
+
+## 目录结构
+
+- `board.toml`、`configs/`、`profiles/os/`、`feeds.toml`、`unixnu.lock`、`dts/`、`soc/sm8650/`：格式 2 板级输入。请显式传入 `--os ios-26.6.2-23G90`（默认值保留历史 iPadOS 17.7.11）。
+- `drivers/ZornAudio/`：SM8650 ADSP/AudioReach/SIA9187 音频、内置 BSD-2-Clause-Patent `QcomGlink.c`/`QcomQrtr.c`（`8/64`）与 MPSS/IPA/IMS（`ZornMpss*.inc`）。
+- `drivers/Ath12kWifi/`：WCN7850 Wi-Fi 子模块。
+- `native/`、`patches/`、`scripts/`、`tests/`：内核适配、主机单测（`scripts/check-zorn-host.sh`）、构建与校验工具。
+- `porting.toml` 与 `docs/evidence/`：结构化移植记录与实测证据。
+- `proprietary-files.txt`：需用户自行准备的外部输入清单（仓库不分发任何专有文件）。
+
+## 许可与合规
+
+新增代码主要使用 [BSD-2-Clause-Patent](LICENSE)；PMGR 保留 [MIT](native/pmgr/LICENSE.MIT)；源自 Linux 的 Iris 视频队列与 `drivers/QcomIris/` 保留 [GPL-2.0-only](drivers/QcomIris/LICENSE)。
+
+> **重要提示（严禁传播构建产物）：** **请勿分享、发布或传播任何构建镜像及衍生产物**（包括 `boot.img`、`payload.img`、`kernel.macho`、系统卷 / Data 数据卷、`trustcache`、`kernelcache`、Apple IPSW、高通/小米专有固件及私钥等），否则可能违反《数字千年版权法》（DMCA）及相关著作权法律法规。所有专有输入与构建产物必须仅保留在本地工作区，`.gitignore` 已默认排除。

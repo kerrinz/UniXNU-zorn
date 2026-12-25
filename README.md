@@ -2,36 +2,94 @@
 
 [简体中文](README_CN.md)
 
-UniXNU device repository for the Redmi K80 (`zorn`, SM8650-AB, 12 GB + 256 GB). **iOS 26.6.2 (23G90) is the active port** for Adreno 750 GPU, Metal, display presentation and FT3683 touch. The iPadOS 17 GPU port is retired. [iOS 26 mainline and evidence](docs/ios26-mainline.md) · [Historical OS ports](docs/archived-os.md)
+UniXNU device repository for the **Redmi K80 (`zorn`, SM8650-AB, 12 GB / 16 GB + 256 GB+)**. **iOS 26.6.2 (`23G90`, `iPhone18,1` / `V53AP`)** is the active port. The historical iPadOS 17.7.11 (`21H461`) port is retired. [iOS 26 mainline](docs/ios26-mainline.md) · [Historical OS ports](docs/archived-os.md)
 
-## Current evidence
+## Verified status (through `r523`)
 
-On iOS 26.6.2, v572 sustained ordinary presentation at 2‑TE for 552.84 seconds after the operator cue. Each of 552 consecutive windows recorded 60–61 display interface scans. The operator reported stable responsiveness and returned to TWRP. Physical UI FPS and full Metal and touch acceptance remain open. [Device receipt](docs/evidence/k80-gpu-v572-manual-end-device-2026-11-22.json)
+- **Display, GPU & touch**: Route 3 [NativeMetal](scripts/build-zorn-native-metal-r3.py) (from official `UniXNU/NativeMetal` mainline), 3-buffer zero-copy DPU SMMU direct scanout (`zc=80000003`), Liquid Glass, dynamic Lock Screen wallpaper (`ZornPosterInit26`), FT3683 hardware SPI+IRQ touch (`~135 Hz`), Tap-to-Wake, and all 48 stock system apps on persistent HFSX Data.
+- **Wi-Fi**: WCN7850 via the `drivers/Ath12kWifi` submodule (`ath12k` + `wpa_supplicant`).
+- **Cellular & telephony (`r513–r523`)**: SM8650 MPSS/IPA/GSI 5G/4G data (`en1`), 4G and 5G signal bars, VoLTE/VoNR IMS registration (`IMSDCM 0x302`, `IMSA registration=2 technology=1 sms=2 voice=2`), and unblocked `callservicesd` / `MobilePhone` / `InCallService` incoming call UI and answer (`ZORN VOICE req/rsp/call`). Modem voice audio path (Phase 2) is in progress.
+- **Audio**: SM8650 ADSP/Glink/AudioReach + dual SIA9187 PA speakers (`<= 30%` hardware/HAL cap) and `"Receiver"` earpiece CoreAudio HAL (`<= 15%` cap).
 
-On persistent HFSX Data (`hfs-nopersona-lsd-r245-apps-wp`), all 48 stock iOS 26.6.2 system apps install and persist across boots (`MigrationInfo.plist`, Boot 2 `nstg=3/0/0/0/0`) alongside dynamic Lock Screen wallpaper (`ZornPosterInit26`), WCN7850 Wi-Fi, upstream AdrenoMetal/Turnip GPU, and SM8650 ADSP/Glink/AudioReach + dual CS35L43 speaker audio with CoreAudio HAL volume slider & hardware button control (`<= 30%` speaker safety clamp; operator-confirmed). [iOS 26 mainline](docs/ios26-mainline.md)
+## Prerequisites
 
-On `hfs-nopersona-lsd-r253-perf-geni-irq-fix` (`--zorn-perf-dvfs`), SM8650 4-cluster CPU DVFS with TSENS thermal guard, Adreno 750 GMU HFI DCVS (up to 903 MHz), coherent framebuffer acquire skip, and hardware QUP1 SE4 GENI SE DMA SPI (12 MHz) + TLMM GPIO 162 falling-edge interrupt touch (`~135 Hz`, 0 retries, `1.34–1.42 ms`/frame) are verified on device with peak `97.2 FPS`, `0` fatal GPU ring stops (`stop=0/0/0 hb=0`), and `46.5°C / 45.1°C` idle CPU/GPU temperatures (operator-confirmed).
+You only need the **official `UniXNU` repository** alongside `UniXNU-zorn` and `uefi-zorn` — sibling device repositories (such as `UniXNU-houji` or `UniXNU-caihong`) are **not** required.
 
-On `hfs-nopersona-lsd-r286-native-metal-r3-avg-low-fps`, Route 3 NativeMetal (replacing metal2vulkan/Turnip with `ZornMetalBundleData` + `AdrenoMetal` scheduled present + `WaitFence` fast path + Adreno 750 LLCC `GPU`/`GPUHTW` activation), WB GPU BO pool, efficiency-first SM8650 CPU/GPU DVFS (`kneeKhz=2265/2496/2592 MHz`, smooth thermal mitigation up to 105°C TSENS stop, instant 903 MHz GPU burst ramp with 231 MHz idle), and clean watchdog speaker mute are verified on device with `0 GPUERR`, `0` thermal reboots, `100%` `WaitFence` fast-path hit rate, peak `100.1 FPS`, sustained scrolling `70–97.5 FPS` (`lw=1.36–2.69 ms`), ProMotion `10 FPS` idle, and Liquid Glass + dynamic wallpaper working.
+1. **Device**: Bootloader-unlocked **Redmi K80 (`zorn`, SM8650-AB, slot `_a`)** with Recovery (`adb` / `fastboot`) and a USB-C data cable.
+2. **iOS system input (either / or)**:
+   - Official **`iPhone18,1` (`V53AP`) iOS 26.6.2 (`23G90`)** restore image (`iPhone18,1_26.6.2_23G90_Restore.ipsw`) for a fresh install and local baseband asset extraction; **OR**
+   - The corresponding pre-generated **iOS 26.6.2 (`23G90`)** OS / persistent Data volumes when reusing an existing installation.
+3. **Repositories** (cloned into the same parent directory):
+   - Official `UniXNU` (pinned in CI / preflight: `39364ec9148c9d761b64ca0d9921b1d45ea25c18`)
+   - `UniXNU-zorn` (with `--recursive` for `drivers/Ath12kWifi`)
+   - [uefi-zorn](https://github.com/kerrinz/uefi-zorn) (board firmware, BootShim, menu template, packers)
+   - `Mu-Silicium` + `EDK II` + your own K80 SM8650 DXE inputs **only** if rebuilding the 3 MiB UEFI FD
+4. **Host tools**: macOS with Xcode & Command Line Tools, Python 3.11+, `clang`, `llvm-objcopy`, `llvm-nm`, `dtc`, `mtools`, `adb`, `fastboot`.
 
-On `hfs-nopersona-lsd-r384-free-wakeup-poster60`, DPU SMMU 1-scan zero-copy direct scanout (`zc=80000003`), scoped v1 imports, in-ring `CP_SMMU_TABLE_UPDATE`, Route 3 NativeMetal V2 (`GMEM5_FB` + `CA_FORCE_TRIPLE_BUFFERED_LATENCY` + `ca-free-wakeup`), and 60 Hz active-compositing poster pacing are verified on the automated swipe benchmark (`scored 79.64 wall / 82.81 fps`: `left 90.88`, `right 93.31`, `notification 79.14`, `control 67.67`) with `0 GPUERR`, `<= 70.9°C` GPU, and `<= 81.7°C` CPU.
+## How to build
 
-## Upstream integration
+Follow the official [UniXNU device repository](https://unixnu.com/zh/porting/device-repository) and [packaging](https://unixnu.com/zh/porting/packaging) layout.
 
-The r395 candidate stages NativeMetal mainline at `13855c6`. The r394 device baseline recorded real `SwapWait` with three-buffer zero-copy and scored 94.29 wall / 98.68 FPS. The candidate has an offline arm64e plugin build. Device results still refer to r394. [Upstream audit and r395 build commands](docs/ios26-upstream-r395.md)
+### 1. Clone workspace
+
+```sh
+git clone https://github.com/UniXNU/UniXNU.git
+git -C UniXNU checkout 39364ec9148c9d761b64ca0d9921b1d45ea25c18
+git -C UniXNU submodule update --init drivers/RamBlock drivers/QcomBaseband kits/ArmSmmu4K kits/XnuPrelink
+git clone --recursive https://github.com/kerrinz/UniXNU-zorn.git
+git clone https://github.com/kerrinz/uefi-zorn.git
+```
+
+### 2. Run host checks and format-2 preflight
+
+```sh
+bash UniXNU-zorn/scripts/check-zorn-host.sh
+bash UniXNU-zorn/scripts/check-package-profiles.sh "$PWD/out/profile-check"
+python3 UniXNU/scripts/porting-record.py check --device UniXNU-zorn
+dtc -I dts -O dtb -i UniXNU-zorn/soc/sm8650/dts -o "$PWD/out/zorn.dtb" UniXNU-zorn/dts/zorn.dts
+```
+
+### 3. Official packaging entrypoint & board components
+
+`scripts/package.sh` is an unmodified copy of official `UniXNU/templates/package.sh`:
+
+```sh
+UniXNU-zorn/scripts/package.sh --os ios-26.6.2-23G90 --no-deps --check --out "$PWD/out/check"
+```
+
+Individual board component builders (all self-contained with official `UniXNU`):
+- **NativeMetal (Route 3)**: `python3 -B UniXNU-zorn/scripts/build-zorn-native-metal-r3.py --stage-only`
+- **CoreAudio HAL (`ZornAudio.driver`)**: `UniXNU-zorn/native/audio/build-zorn-audio-hal.py`
+- **K80 Audio & MPSS GLINK/IPA objects**: `UniXNU-zorn/scripts/build-zorn-audio.py --with-mpss` (uses bundled `drivers/ZornAudio/QcomGlink.c`)
+- **QcomBaseband K80 transform**: `UniXNU-zorn/scripts/prepare-zorn-baseband.py`
+- **UEFI FD & boot image packing**: see [uefi-zorn README](https://github.com/kerrinz/uefi-zorn#readme) (`make-zorn-payload.py`, `package-zorn-boot.py`).
+
+> **Note on current release pipeline**: Full 23G90 native kernel release replay (`scripts/build-ios26-release.py`) currently binds pinned local 23G90 prepared inputs (see [build-and-debug.md](docs/build-and-debug.md)). The `r474–r523` cellular, VoLTE/VoNR, and earpiece driver sources are all in-tree and host-tested, and are being consolidated into a clean single-command `package.sh` release flow.
+
+## How to boot on device
+
+Target is **`zorn` / slot `_a`** using the dedicated **64 GiB `unixnu`** partition ([storage map and safeguards](docs/storage-unixnu64.md)). **Never flash raw iOS images to Android `userdata` or `boot`.**
+
+1. Boot into Recovery (`adb`), verify battery temperature (`<= 36.3°C`), and save an 8192 B backup of `misc` plus its SHA-256.
+2. Write the `boot-recovery` BCB **only to the first 864 bytes** of `misc` so any failure or trial timeout returns automatically to Recovery.
+3. Reboot to bootloader (`adb reboot bootloader`) and verify `fastboot getvar current-slot` reports `a`.
+4. Start USB CDC serial logging **before** booting.
+5. Run **`fastboot boot boot.img`** (temporary RAM boot only — **never `fastboot flash`**).
+6. After the device returns to Recovery (watchdog / `zorn26_trial_seconds`), verify the 8192 B `misc` SHA-256 matches your backup (restore the first 864 B if needed).
+
+Hardware safety limits: speaker output is clamped at `<= 30%`, earpiece (`Receiver`) output at `<= 15%`, and both PAs are muted before toggling `kPinSpkSw`.
 
 ## Repository layout
 
-- `native/`, `soc/sm8650/`, `patches/` and `scripts/` contain the kernel integration, board resources and build and verification tools.
-- **NativeMetal (Route 3)** uses a pinned archive from UniXNU's NativeMetal mainline. The K80 build script applies the board's ABI v1, backboardd and Adreno 750 adaptations in the build output. [Build script](scripts/build-zorn-native-metal-r3.py) · [Source and link checks](docs/ios26-frame-pipeline.md#nativemetal)
-- `board.toml`, `configs/`, `profiles/os/`, `feeds.toml` and `unixnu.lock` define the format-2 inputs. Select `ios-26.6.2-23G90` explicitly for the active profile. The catalog default still resolves the historical iPadOS 17 configuration.
-- [porting.toml](porting.toml) records the device scope. `docs/evidence/` holds exact input and run summaries.
-- [uefi-zorn](https://github.com/kerrinz/uefi-zorn) supplies the board firmware, BootShim, menu and image packing tools.
+- `board.toml`, `configs/`, `profiles/os/`, `feeds.toml`, `unixnu.lock`, `dts/`, `soc/sm8650/`: format-2 board inputs. Select `ios-26.6.2-23G90` explicitly with `--os ios-26.6.2-23G90` (default remains the historical iPadOS 17.7.11 profile).
+- `drivers/ZornAudio/`: SM8650 ADSP/AudioReach/SIA9187 audio, bundled BSD-2-Clause-Patent `QcomGlink.c`/`QcomQrtr.c` (`8/64`), and MPSS/IPA/IMS (`ZornMpss*.inc`).
+- `drivers/Ath12kWifi/`: submodule for WCN7850 Wi-Fi.
+- `native/`, `patches/`, `scripts/`, `tests/`: kernel adaptations, host unit tests (`scripts/check-zorn-host.sh`), build & verification tools.
+- `porting.toml` and `docs/evidence/`: structured porting record and run receipts.
+- `proprietary-files.txt`: external user-supplied input list (nothing proprietary distributed here).
 
-## Build and protection
+## Licenses & DMCA compliance
 
-Start with the [iOS 26 build and evidence guide](docs/build-and-debug.md) and [device rules](AGENTS.md). The guide includes the format-2 preflight, the exact native build inputs and the verified offline packaging command. See the [UniXNU device repository guide](https://unixnu.com/zh/porting/device-repository).
+Most new code is licensed under [BSD-2-Clause-Patent](LICENSE). PMGR retains [MIT](native/pmgr/LICENSE.MIT); Linux-derived Iris video queue and `drivers/QcomIris/` retain [GPL-2.0-only](drivers/QcomIris/LICENSE).
 
-The target is `92988a43` / `zorn` / slot A with dedicated 64 GiB `unixnu` storage. Device runs require a fresh exact manifest, independent watchdog, Recovery identity and full BCB readback. Android, the retained iPadOS system and Data have explicit protected windows. [Storage map and safeguards](docs/storage-unixnu64.md)
-
-Most new code uses [BSD-2-Clause-Patent](LICENSE). PMGR retains its [MIT license](native/pmgr/LICENSE.MIT); the Linux-derived Iris video queue and `drivers/QcomIris/` retain [GPL-2.0-only](drivers/QcomIris/LICENSE). Apple images, vendor binaries, private keys and generated boot images stay in the local workspace.
+> **Important (Do Not Redistribute Build Artifacts):** Do **not** share, publish, or redistribute built images or derived artifacts (including `boot.img`, `payload.img`, `kernel.macho`, OS/Data volumes, `trustcache`, `kernelcache`, Apple IPSWs, Qualcomm/Xiaomi vendor firmware, and private keys). Doing so may violate copyright laws and the DMCA. Keep all proprietary inputs and generated build products strictly in your local workspace; `.gitignore` excludes them by default.

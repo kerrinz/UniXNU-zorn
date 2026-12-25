@@ -12,13 +12,13 @@ v401 沿用 v400 的扫描写入和恢复路径，通过只读 `kern.zorn_screen
 
 检查系统进程是否读到上次留下的偏好时，在 `patches/storage/ios26-unixnu-ramblock/` 运行 `prepare-session-read.py --snapshot <上次回收的 snapshot.json> --initial-seed-record <初装种子记录> --out <witness.json>`，再用 `build-writable.py --session-read-witness <witness.json>` 加入同一次续启配方。先运行 `check-session-read.py` 检查错误摘要、短读和复制失败。设备回到 Recovery 后运行 `inspect-session-read.py <observation-resume 目录>`。它核对启动标识、镜像、续启页和串口，分别报告文件打开、完整长度读取与内容匹配。读取 UID 取自文件描述符，进程名独立记录。仅当有相应客户端证据时，才能判断偏好是否实际用于界面。[首次真机验证和输入](evidence/k80-ios26-apfs-data-23g90.json)
 
-在共同父目录维护 `UniXNU/`、`UniXNU-houji/`、`UniXNU-zorn/`、`uefi-zorn/`、K80 小米内核与设备树参考。匹配候选记录中的 XNU、工具链、IPSW、依赖组件和原厂固件。Wi-Fi、摄像头等未验收组件的历史资料见对应阶段记录。
+在共同父目录维护官方 `UniXNU/`、`UniXNU-zorn/`、`uefi-zorn/`（不依赖其他机型仓库），以及按需准备的 K80 小米内核与设备树参考。匹配候选记录中的 XNU、工具链、IPSW、依赖组件和原厂固件。Wi-Fi、摄像头等未验收组件的历史资料见对应阶段记录。
 
 隔离 iOS 26 产物放在 `out/zorn/ios26-feasibility-20261107/`。复核新候选时查看同一轮的源码清单、实际编译配方、完整链接输入和 `boot-package/verified.json`。从新目录构建，保留已有归档及精确 SHA-256。准备工作区和证据中的本地输入路径均归属具体候选。 [主线验证记录](progress-2026-11-18-ios26-upstream-gpu.md)
 
 ## 格式 2 配置预检
 
-在独立父目录准备 `UniXNU-zorn` 及同级 `UniXNU`，后者固定到 `630b85a307f19c8d8a4699d5bfc12f6796b874aa`。用 Python 3.11 或以上版本运行。
+在独立父目录准备 `UniXNU-zorn` 及同级官方 `UniXNU`，后者固定到 `39364ec9148c9d761b64ca0d9921b1d45ea25c18`。用 Python 3.11 或以上版本运行。
 
 ```sh
 git -C UniXNU submodule update --init kits/XnuPrelink

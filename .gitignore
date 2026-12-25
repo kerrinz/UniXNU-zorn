@@ -4,29 +4,52 @@
 /Conf/
 /out/
 /.cache/
+/.local*/
+/Mu_Basecore/
 /refer/
 
 # Local development files
 *.log
+*.terminal
 *.swp
+*.swo
 *~
 .DS_Store
 .vscode/
 .idea/
 __pycache__/
 *.pyc
+*.dSYM/
 
-# Inputs and images. The IPSW, ramdisk and boot image stay outside this repository.
+# Proprietary firmware, Apple images, keys, traces, and generated build products.
+# None of these belong in Git (keep DMCA-protected and device-specific artifacts local).
 *.ipsw
 *.dmg
 *.im4p
 *.img
+*.simg
+*.dbr
 *.fd
 *.macho
 *.dtb
 *.efi
 *.o
+*.cpo
 *.a
+*.dylib
+*.bc
+*.spv
+*.metallib
+*.bin
+*.elf
+*.mbn
+*.bbfw
+*.fw
+*.pem
+*.key
+*.tracev3
+*.ips
+*.raw
 .env
 local.toml
 unixnu.local.toml

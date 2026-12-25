@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: BSD-2-Clause-Patent
-// Link the pinned Houji QcomGlink.c and the generated ZornMpssGlink.c.
+// Link the bundled ../drivers/ZornAudio/QcomGlink.c and the generated ZornMpssGlink.c.
 #include "../drivers/ZornAudio/QcomGlink.h"
 #include <assert.h>
 #include <string.h>

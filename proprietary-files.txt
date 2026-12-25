@@ -1,12 +1,19 @@
-# No proprietary binaries are distributed by this repository.
-# Prepare matching iPad7,1 / iPadOS17.7.11 /21H461 IPSW and original trust cache.
+# No proprietary or DMCA-protected binaries are distributed by this repository.
+# Users must obtain all Apple OS images and device firmware locally.
+
+# Active mainline: iOS 26.6.2 (23G90), iPhone 18,1 (iPhone18,1 / V53AP)
+# Provide EITHER:
+#   - Official restore image: iPhone18,1_26.6.2_23G90_Restore.ipsw
+#   - OR the corresponding pre-generated iOS 26.6.2 (23G90) OS / persistent Data volumes
+# Baseband firmware for the cellular bridge is read locally at build time from the
+# user's own IPSW (Mav25 bbfw entries); device modem/ADSP/IPA partitions (modem_a,
+# modemfirmware_a) are read directly on the user's own unlocked Redmi K80.
+# SM8650 UEFI DXE inputs are required only when rebuilding the 3 MiB UEFI FD from Mu-Silicium.
+
+# Optional GPU firmware (obtain from your own Redmi K80 stock partitions):
+# Relative paths, sizes and SHA-256 digests are listed in native/gpu-owned/firmware-pins.json.
+# AQE gen70900_aqe.fw; SQE gen70900_sqe.fw; GMU gmu_gen70900.bin; ZAP gen70900_zap.mbn.
+
+# Archived / retired profile: iPad7,1 / iPadOS 17.7.11 (21H461)
 # kernelcache.decompressed sha256 f18b4df865405f2a287b84977d7aca745e056d656d9fc9df1662970ce2969de7
 # trustcache.bundle sha256 7416ca4f8377146626bb284e2133c76bee6cb4e3ee0af5d648b186235a7323a7
-# SM8650 DXE inputs are resolved from the existing Mu-Silicium giulia source.
-# Exact FD, seed, ABI and host-tool identities are per-build input manifests;
-# these files are required external inputs, not downloads performed by this list.
-
-# Optional CPU-only GPU-memory preflight: obtain these SM8650 stock files locally.
-# The local relative paths/sizes/full SHA256 values are native/gpu-owned/firmware-pins.json.
-# AQE gen70900_aqe.fw; SQE gen70900_sqe.fw; GMU gmu_gen70900.bin; ZAP gen70900_zap.mbn.
-# This lists required inputs only and does not authorize signature bypass or firmware execution.

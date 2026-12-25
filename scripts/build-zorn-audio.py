@@ -56,11 +56,12 @@ def compile_unit(cmd: list[str], cwd: str, log_path: Path) -> None:
 
 def modem_poll(source: Path, audio_dir: Path, out: Path) -> Path:
     """Isolate the MPSS receiver from the shared ADSP/PMIC codec."""
-    # lonzzi/UniXNU-houji 98bc0960, battery/QcomGlink.c (BSD-2-Clause-Patent).
+    # Bundled in drivers/ZornAudio/QcomGlink.c (BSD-2-Clause-Patent,
+    # originally adapted from lonzzi/UniXNU-houji 98bc0960).
     raw = source.read_bytes()
     if hashlib.sha256(raw).hexdigest() != '3d7e18c2cae2c6136b1b7bf43f8d69e49c99ed8e60d3ee7cd98c37891df9b1ba':
         raise ValueError('Unexpected MPSS GLINK source')
-    if source.with_suffix('.h').read_bytes() != (audio_dir / 'QcomGlink.h').read_bytes():
+    if (audio_dir / 'QcomGlink.h').read_bytes() != (source.with_suffix('.h')).read_bytes():
         raise ValueError('MPSS GLINK ABI mismatch')
     # Retain the FIFO helpers, channel progress and receiver. The shared
     # object still supplies the public FIFO, init, channel and send APIs.
@@ -84,6 +85,8 @@ def main() -> None:
     parser.add_argument('output', type=Path)
     parser.add_argument('--c-recipe', type=Path, required=True)
     parser.add_argument('--cxx-recipe', type=Path, required=True)
+    parser.add_argument('--with-mpss', action='store_true',
+                        help='build MPSS GLINK and IPA SMMU objects using the bundled QcomGlink.c')
     args = parser.parse_args()
 
     out = args.output.resolve()
@@ -107,7 +110,11 @@ def main() -> None:
         audio_dir / 'ZornAdspTransport.cpp',
     ]
 
-    modem_source = os.environ.get('ZORN_MPSS_GLINK_SOURCE')
+    env_modem = os.environ.get('ZORN_MPSS_GLINK_SOURCE')
+    if env_modem == '1' or (args.with_mpss and not env_modem):
+        modem_source = str(audio_dir / 'QcomGlink.c')
+    else:
+        modem_source = env_modem
     kit = repo.parent / 'UniXNU/kits/ArmSmmu4K'
     # Keep audio independently linkable when Iris is absent.
     ipa_api = """Build BuildUpper EncodeContext ValidateContextReadback ProgramDisabledContext
