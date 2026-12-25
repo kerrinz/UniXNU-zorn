@@ -43,17 +43,17 @@ bash UniXNU-zorn/scripts/check-package-profiles.sh "$PWD/out/profile-check"
 
 独立板级内核 `baa78013` 继承持久 Data 实测基线 `d123c2b1` 的配方，编入一份 APFS 种子。与 APFS 共享头文件有关的七个对象来自同版 16 KiB 完整重编，逐个核对了编译参数和依赖内容。该内核完整链接通过。其 PID 1 仍使用 HFS 挂载路径，当前归档止于离线内核。[板级内核和实际链接输入](evidence/k80-ios26-apfs-data-23g90.json)
 
-在独立父目录准备 `UniXNU-zorn`、`uefi-zorn` 和固定提交的 `UniXNU`。主机需要 Xcode 27.0（27A266a）、Python 3.11 以上、mtools、LLVM 的 `clang`、`llvm-objcopy`、`llvm-nm`。`inputs` 指向保留 `out/zorn/ios26-feasibility-20261107/` 和 `references/ios26-build-inputs-20261107/` 的本地输入树。
+在独立父目录准备 `UniXNU-zorn`、`uefi-zorn` 和固定提交 `39364ec9148c9d761b64ca0d9921b1d45ea25c18` 的 `UniXNU`。主机需要 Xcode 27.0（27A266a）、Python 3.11 以上、mtools、LLVM 的 `clang`、`llvm-objcopy`、`llvm-nm`。`inputs` 指向保留 `out/zorn/ios26-feasibility-20261107/` 和 `references/ios26-build-inputs-20261107/` 的本地输入树。
 
 ```sh
 inputs=/path/to/pinned-23g90-inputs
-bash UniXNU-zorn/scripts/prepare-ios26-release.sh
+bash UniXNU-zorn/scripts/prepare-ios26-release.sh --unixnu "$PWD/UniXNU"
 UniXNU-zorn/scripts/package.sh --os ios-26.6.2-23G90 --no-deps \
   --release-inputs "$inputs" --uefi "$PWD/uefi-zorn" \
   --out "$PWD/out/zorn-release-23g90" --jobs 5
 ```
 
-准备脚本只在独立的上游检出应用板级构建钩子，`scripts/package.sh` 沿用官方模板。通用 `release` 负责配置、步骤编排和最终 `verify`。23G90 的板级钩子从固定源码重建 XNU 和支持库，再编译板级对象，按记录顺序链接 arm64e 内核。生成的 `assym.s` 验证 CPU 页移位为 14。构建清单固定了已准备的 XNU 源码树、私有源文件和编译配方。[原生构建输入](../profiles/os/ios-26.6.2-23G90/native-release.json)
+准备脚本已对齐官方 `UniXNU` `39364ec9148c9d761b64ca0d9921b1d45ea25c18`（可通过 `--unixnu <path>` 或 `UNIXNU_ROOT` 指定隔离检出），只在独立的上游检出应用板级构建钩子 `patches/unixnu-release/board-release-backend.patch`，`scripts/package.sh` 保持原样同步官方模板；历史 `ipados-17.7.11-21H461` 仍可在未打补丁的官方 `UniXNU` 上直接走标准流程。出于 DMCA 合规与纯 UniXNU 原则，历史非 UniXNU 对象（`hakios`/`redwood`）、闭源固件数组以及 58 MiB OS 根镜像 overlay 页刻意不进入 Git 仓库。通用 `release` 负责配置、步骤编排和最终 `verify`。23G90 的板级钩子从固定源码重建 XNU 和支持库，再编译板级对象，按记录顺序链接 arm64e 内核。生成的 `assym.s` 验证 CPU 页移位为 14。构建清单固定了已准备的 XNU 源码树、私有源文件和编译配方。[原生构建输入](../profiles/os/ios-26.6.2-23G90/native-release.json)
 
 打包阶段新建 512 字节簇的 FAT32，写入新内核、固定加载器和 ADT，以流式 SHA-256 回读每个成员，再写入看门狗／触控交接标记并把 FAT 与固定 FD 封装为启动镜像。最终在 `zorn/ios-26.6.2-23G90/zorn_ios26/` 生成 `boot/boot.img`、`payload/payload.img`、`kernel/kernel.macho`、`package.manifest.json`。`kernel/native-inputs.json` 和 `payload/payload.json` 记录本次链接与封装输入。FD、加载器、ADT 和安装根采用精确的 v371 归档，本流程重建内核和载体。重试请选择新的输出目录。
 

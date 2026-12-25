@@ -1,6 +1,6 @@
 --- a/scripts/unixnu/cli.py
 +++ b/scripts/unixnu/cli.py
-@@ -84,8 +84,9 @@
+@@ -87,8 +87,9 @@
      status = sub.add_parser('status', parents=[c], help='show the device, configuration and where each module comes from')
      status.add_argument('--json', action='store_true', help='print resolved configuration as JSON without fetching sources')
      sub.add_parser('clean', parents=[c], help='remove the build output of the device (keeps fetched sources)')
@@ -10,7 +10,7 @@
      k.add_argument('--check', action='store_true', help='fetch, resolve and list the patch series, then stop before any build step')
      return top
 
-@@ -327,15 +328,22 @@
+@@ -340,15 +341,22 @@
          log(f'patch {number:02} {path}')
      if args.check:
          log(f'check done: {len(order)} patches, configuration {ctx.config_name}, OS {ctx.work.parent.name}')

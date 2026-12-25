@@ -20,6 +20,16 @@ fi
 cmp "$profile_source" "$profile_dir/profile.toml"
 cmp "$device/scripts/package.sh" "$upstream/templates/package.sh"
 
+# Ensure the opt-in 23G90 release hook stays aligned with the pinned upstream revision.
+grep -qx "revision=$revision" "$device/scripts/prepare-ios26-release.sh" || {
+    echo "scripts/prepare-ios26-release.sh does not pin revision=$revision" >&2
+    exit 1
+}
+backend_patch="$device/patches/unixnu-release/board-release-backend.patch"
+if ! git -C "$upstream" apply --check "$backend_patch" 2>/dev/null; then
+    git -C "$upstream" apply --reverse --check "$backend_patch"
+fi
+
 export PYTHONDONTWRITEBYTECODE=1
 for target in ipados-17.7.11-21H461 "$profile"; do
     "$device/scripts/package.sh" --no-deps --check --os "$target" --out "$output"

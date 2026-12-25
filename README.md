@@ -64,7 +64,9 @@ Individual board component builders (all self-contained with official `UniXNU`):
 - **QcomBaseband K80 transform**: `UniXNU-zorn/scripts/prepare-zorn-baseband.py`
 - **UEFI FD & boot image packing**: see [uefi-zorn README](https://github.com/kerrinz/uefi-zorn#readme) (`make-zorn-payload.py`, `package-zorn-boot.py`).
 
-> **Note on current release pipeline**: Full 23G90 native kernel release replay (`scripts/build-ios26-release.py`) currently binds pinned local 23G90 prepared inputs (see [build-and-debug.md](docs/build-and-debug.md)). The `r474–r523` cellular, VoLTE/VoNR, and earpiece driver sources are all in-tree and host-tested, and are being consolidated into a clean single-command `package.sh` release flow.
+> **Packaging status by OS profile**:
+> - **`ipados-17.7.11-21H461` (historical profile)**: works with unmodified official `UniXNU` (`39364ec9148c9d761b64ca0d9921b1d45ea25c18`) via `scripts/package.sh` with zero upstream patches.
+> - **`ios-26.6.2-23G90` (active mainline)**: format-2 preflight (`scripts/package.sh --os ios-26.6.2-23G90 --no-deps --check`), host tests (`scripts/check-zorn-host.sh`), and all in-tree board component builders (`NativeMetal`, `ZornAudio.driver`, `ZornAudio`/MPSS, `QcomBaseband` transform) run directly against official `UniXNU` (`39364ec9148c9d761b64ca0d9921b1d45ea25c18`). The legacy full 23G90 native kernel replay (`scripts/prepare-ios26-release.sh --unixnu <isolated-checkout>` + `scripts/build-ios26-release.py`) is aligned to `UniXNU` `39364ec9148c9d761b64ca0d9921b1d45ea25c18` via `patches/unixnu-release/board-release-backend.patch` on an isolated checkout (see [build-and-debug.md](docs/build-and-debug.md)). Historical non-UniXNU objects (`hakios`/`redwood`), proprietary firmware arrays, and 58 MiB OS root overlay pages are intentionally kept out of Git for DMCA and pure-UniXNU compliance; full clean-checkout 23G90 kernel packaging awaits migration to standard official `UniXNU` packaging without those historical dependencies.
 
 ## How to boot on device
 

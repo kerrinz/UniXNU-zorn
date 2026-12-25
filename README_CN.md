@@ -64,7 +64,9 @@ UniXNU-zorn/scripts/package.sh --os ios-26.6.2-23G90 --no-deps --check --out "$P
 - **QcomBaseband K80 转换**：`UniXNU-zorn/scripts/prepare-zorn-baseband.py`
 - **UEFI FD 与启动镜像封装**：见 [uefi-zorn README](https://github.com/kerrinz/uefi-zorn/blob/main/README_CN.md)（`make-zorn-payload.py`、`package-zorn-boot.py`）。
 
-> **构建链路现状说明**：完整 23G90 原生内核 release 回放（`scripts/build-ios26-release.py`）目前仍绑定本地固定的 23G90 预备输入清单（见 [build-and-debug.md](docs/build-and-debug.md)）。`r474–r523` 蜂窝、VoLTE/VoNR 与听筒驱动源码已全部入库并通过主机测试，后续将收口为单一的从零 `package.sh` 构建入口。
+> **各 OS profile 打包现状说明**：
+> - **`ipados-17.7.11-21H461`（历史 profile）**：可直接使用未打补丁的官方 `UniXNU`（`39364ec9148c9d761b64ca0d9921b1d45ea25c18`）通过 `scripts/package.sh` 构建，零上游补丁。
+> - **`ios-26.6.2-23G90`（当前主线）**：格式 2 预检（`scripts/package.sh --os ios-26.6.2-23G90 --no-deps --check`）、主机测试（`scripts/check-zorn-host.sh`）以及全部入库板级组件构建器（`NativeMetal`、`ZornAudio.driver`、`ZornAudio`/MPSS、`QcomBaseband` 转换）均可直接基于官方 `UniXNU`（`39364ec9148c9d761b64ca0d9921b1d45ea25c18`）运行。旧版 23G90 原生内核回放入口（`scripts/prepare-ios26-release.sh --unixnu <隔离检出>` + `scripts/build-ios26-release.py`）已通过 `patches/unixnu-release/board-release-backend.patch` 对齐到官方 `UniXNU` `39364ec9148c9d761b64ca0d9921b1d45ea25c18`（仅作用于隔离检出，详见 [build-and-debug.md](docs/build-and-debug.md)）。出于 DMCA 合规与纯 UniXNU 原则，历史非 UniXNU 对象（`hakios`/`redwood`）、闭源固件数组以及 58 MiB OS 根镜像 overlay 页均刻意排除在 Git 之外；完整的从零 23G90 内核 `package.sh` 打包需待迁移至无历史依赖的官方标准打包流程。
 
 ## 如何上机
 
