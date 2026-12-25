@@ -91,6 +91,7 @@ public:
     }
     IOReturn clientClose() override {
         (void)zorn_audio_request(ZornAudioStopOutput);
+        (void)zorn_audio_request(ZornAudioStopReceiver);
         zorn_audio_svc_stats[2] = zorn_audio_svc_stats[2] + 1;
         terminate();
         return kIOReturnSuccess;
@@ -109,7 +110,7 @@ public:
         if (selector == ZornAudioSetHostClock && args->scalarInputCount == 1 && !args->structureInputSize) {
             return setHostClock(owner, args->scalarInput[0]);
         }
-        if (selector > ZornAudioStopOutput || args->scalarInputCount || args->structureInputSize) {
+        if (selector > ZornAudioStopReceiver || args->scalarInputCount || args->structureInputSize) {
             return kIOReturnBadArgument;
         }
         zorn_audio_svc_stats[3] = zorn_audio_svc_stats[3] + 1;

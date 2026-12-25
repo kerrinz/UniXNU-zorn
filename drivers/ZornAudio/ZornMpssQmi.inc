@@ -202,6 +202,8 @@ int queuePacket(void *ctx, const uint8_t *p, uint32_t n) {
     return 0;
 }
 
+#include "ZornMpssImsDcm.inc"
+
 // K80 service registry metadata from modemfirmware_a (modemr, modemuo)
 // and modem_a (adspr, adsps, adspua, battmgr). The shared codec
 // includes tms/servreg for each domain. Do not log client payloads.
@@ -516,7 +518,15 @@ void state(void *ctx, QcomGlinkChannel *, int up) {
         if (l.storage && qcom_qrtr_add_service(&l.router, 14, 1, storagePort, storageRequest, ctx)) return;
         if (l.storage && qcom_qrtr_add_service(&l.router, 0x34, 0x101, heapPort, heapRequest, ctx)) return;
         if (l.storage && qcom_qrtr_add_service(&l.router, ipaService, 0x101, ipaHostPort, ipaRequest, ctx)) return;
+        if (l.storage) {
+            const int dcmRc = qcom_qrtr_add_service(&l.router, imsDcmService, imsDcmInstance,
+                                                    imsDcmHostPort, imsDcmRequest, ctx);
+            mpssLog("K80 MPSS IMSDCM add=%d service=0x%x port=0x%x\n",
+                    dcmRc, imsDcmService, imsDcmHostPort);
+        }
         qcom_qrtr_start(&l.router);
+    } else {
+        imsDcmReset();
     }
     mpssLog("K80 MPSS IPCRTR up=%d\n", up);
 }
@@ -870,6 +880,7 @@ bool stalePacket(const Packet &msg, const Query *q) {
     return !q && msg.bytes >= QCOM_QRTR_HEADER && word(msg.data+4) == QCOM_QRTR_DATA &&
            word(msg.data+12) != locatorPort && word(msg.data+12) != storagePort &&
            word(msg.data+12) != heapPort && word(msg.data+12) != ipaHostPort &&
+           word(msg.data+12) != imsDcmHostPort && !imsDcmWdsPort(word(msg.data+12)) &&
 #ifdef ZORN_QCOM_BASEBAND
            !ccPort(word(msg.data+12)) &&
 #endif
@@ -1467,7 +1478,8 @@ void receive(void *ctx, QcomGlinkChannel *, const uint8_t *p, uint32_t n) {
             ++l.announcements;
             if (service < 128) l.announced[service/32] |= 1u << (service%32);
         }
-        if (type == QCOM_QRTR_NEW_SERVER && (service == 2 || service == 3 || service == 47 || service == 26))
+        if (type == QCOM_QRTR_NEW_SERVER && (service == 2 || service == 3 || service == 47 || service == 26 ||
+                                             service == 5 || service == 9 || service == 0x12 || service == 0x21))
             mpssLog("K80 MPSS data service=%u instance=%x port=%u\n",service,word(p+40),word(p+48));
         if (service == 66) {
             if (type == QCOM_QRTR_NEW_SERVER) mpssLog("K80 MPSS servreg instance=%x\n",word(p+40));
@@ -1478,6 +1490,23 @@ void receive(void *ctx, QcomGlinkChannel *, const uint8_t *p, uint32_t n) {
             if (word(p+40) != ipaInstance) return;
         } else if (service != 1 && service != 2 && service != 3 && service != 11 &&
                    service != 26 && service != 36 && service != 47) return;
+    }
+    if (type == QCOM_QRTR_DATA && imsDcmWdsPort(word(p+28))) {
+        imsDcmWdsReceive(l, word(p+28), word(p+8), word(p+12), p + 32, word(p+20));
+        if (word(p+16) != 0) {
+            uint8_t ack[52];
+            memset(ack, 0, sizeof ack);
+            const uint32_t v = 1u, t = QCOM_QRTR_RESUME_TX, sz = 20u;
+            memcpy(ack + 0, &v, 4);
+            memcpy(ack + 4, &t, 4);
+            memcpy(ack + 8, p + 24, 8);
+            memcpy(ack + 20, &sz, 4);
+            memcpy(ack + 24, p + 8, 8);
+            memcpy(ack + 32, &t, 4);
+            memcpy(ack + 36, p + 24, 8);
+            (void)queuePacket(&l, ack, sizeof ack);
+        }
+        return;
     }
 #ifdef ZORN_QCOM_BASEBAND
     if (l.owner == DataOwner::CommCenter && type == QCOM_QRTR_DATA && ccPort(word(p+28))) {
@@ -1563,12 +1592,14 @@ void receive(void *ctx, QcomGlinkChannel *, const uint8_t *p, uint32_t n) {
     }
     if (type == QCOM_QRTR_BYE) {
         resetStorage(l);
+        imsDcmReset();
         for (auto &q : l.queries) q = {};
         l.first = l.pending = 0;
         l.router.hello_sent = 0;
         l.shutdown = {};
     }
     if (type == QCOM_QRTR_DEL_SERVER) {
+        imsDcmPeerLost(word(p+36), word(p+44), word(p+48));
         auto &stop = l.shutdown.request;
         if (stop.node == word(p+44) && stop.port == word(p+48) && stop.queued) {
             stop.queued = false;

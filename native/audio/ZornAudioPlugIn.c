@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: BSD-2-Clause-Patent
 /*
  * CoreAudio AudioServerPlugIn for Redmi K80 (zorn, SM8650-AB) on iOS 26.
- * Exposes the four built-in iPhone HAL devices VirtualAudio expects for the
- * native speaker route (`pspk`): "Speaker", "Hawking", "Actuator", and "Codec".
- * Only "Speaker" output writes into the kernel ADSP ring (ZornAudioService),
- * strictly enforcing the <= 30% physical speaker ceiling (kMaxGain = 0.30f and
- * +/-ZORN_AUDIO_MAX_SAMPLE_S16 clamp).
+ * Exposes the built-in iPhone HAL devices VirtualAudio expects for native
+ * speaker (`pspk`) and earpiece receiver (`prec`) routing:
+ * "Speaker", "Receiver", "Hawking", "Actuator", and "Codec".
+ * Strictly enforces <= 30% physical speaker ceiling (kMaxGain = 0.30f and
+ * +/-ZORN_AUDIO_MAX_SAMPLE_S16) and <= 15% physical earpiece ceiling
+ * (kMaxReceiverGain = 0.15f and +/-ZORN_AUDIO_MAX_RECEIVER_S16).
  */
 #include <CoreAudio/AudioServerPlugIn.h>
 #include <CoreFoundation/CoreFoundation.h>
@@ -33,10 +34,11 @@
 
 enum {
     kDevSpeaker = 0,
-    kDevHawking = 1,
-    kDevActuator = 2,
-    kDevCodec = 3,
-    kNumDevs = 4,
+    kDevReceiver = 1,
+    kDevHawking = 2,
+    kDevActuator = 3,
+    kDevCodec = 4,
+    kNumDevs = 5,
 };
 
 enum {
@@ -57,9 +59,10 @@ typedef struct {
 
 static const BuiltInDevDesc kBuiltInDevs[kNumDevs] = {
     { "Speaker",  ZORN_AUDIO_OUT_CHANNELS, 2u, true,  false }, /* bit 0 */
-    { "Hawking",  0u,                      1u, false, false }, /* bit 1 */
-    { "Actuator", 1u,                      0u, false, false }, /* bit 2 */
-    { "Codec",    0u,                      1u, false, true  }, /* bit 3 */
+    { "Receiver", 1u,                      0u, true,  false }, /* bit 1 */
+    { "Hawking",  0u,                      1u, false, false }, /* bit 2 */
+    { "Actuator", 1u,                      0u, false, false }, /* bit 3 */
+    { "Codec",    0u,                      1u, false, true  }, /* bit 4 */
 };
 
 static inline AudioObjectID devObjId(UInt32 idx, UInt32 sub) {
@@ -86,8 +89,10 @@ static const Float64 kRate = ZORN_AUDIO_RATE;
 static const UInt32 kZeroPeriod = ZORN_AUDIO_RING_FRAMES;
 
 /* Hard speaker protection ceiling: 30% linear (-10.46 dB) at 100% iOS volume. */
+/* Hard earpiece protection ceiling: 15% linear (-16.48 dB) at 100% iOS volume. */
 static const Float32 kMinDb = -48.0f;
 static const Float32 kMaxGain = 0.30f;
+static const Float32 kMaxReceiverGain = 0.15f;
 
 static AudioServerPlugInHostRef gHost;
 static pthread_mutex_t gLock = PTHREAD_MUTEX_INITIALIZER;
@@ -99,9 +104,10 @@ static int16_t *gOut;
 static UInt32 gDevRunning[kNumDevs];
 static UInt64 gDevAnchor[kNumDevs];
 static UInt64 gDevPeriods[kNumDevs];
-static UInt32 gOutActive[kNumDevs] = { 1u, 1u, 1u, 1u };
-static UInt32 gInActive[kNumDevs] = { 1u, 1u, 1u, 1u };
+static UInt32 gOutActive[kNumDevs] = { 1u, 1u, 1u, 1u, 1u };
+static UInt32 gInActive[kNumDevs] = { 1u, 1u, 1u, 1u, 1u };
 static Float32 gSpeakerVolume = 0.5f;
+static Float32 gReceiverVolume = 0.5f;
 static UInt32 gExsm[kNumDevs];
 static UInt32 gSiso[kNumDevs];
 static UInt32 gDrte[kNumDevs];
@@ -210,7 +216,7 @@ static AudioStreamBasicDescription streamFormat(UInt32 channels) {
 } while (0)
 
 static UInt32 latencyFrames(UInt32 idx) {
-    if (idx != kDevSpeaker) return 0u;
+    if (idx != kDevSpeaker && idx != kDevReceiver) return 0u;
     return gControl ? gControl->lead_frames : 2u * ZORN_AUDIO_PERIOD_FRAMES;
 }
 
@@ -230,6 +236,11 @@ static Float32 toScalar(Float32 db) {
 static Float32 effectiveSpeakerGain(void) {
     if (gSpeakerVolume <= 0.0f) return 0.0f;
     return powf(10.0f, toDb(gSpeakerVolume) / 20.0f) * kMaxGain;
+}
+
+static Float32 effectiveReceiverGain(void) {
+    if (gReceiverVolume <= 0.0f) return 0.0f;
+    return powf(10.0f, toDb(gReceiverVolume) / 20.0f) * kMaxReceiverGain;
 }
 
 static void keepImageResident(void) {
@@ -270,7 +281,7 @@ static OSStatus Initialize(AudioServerPlugInDriverRef d, AudioServerPlugInHostRe
         diag->volume_milli = (UInt32)(gSpeakerVolume * 1000.0f);
     }
     pthread_mutex_unlock(&gLock);
-    os_log(OS_LOG_DEFAULT, "ZornAudioPlugIn: initialized built-in devices (Speaker/Hawking/Actuator/Codec)");
+    os_log(OS_LOG_DEFAULT, "ZornAudioPlugIn: initialized built-in devices (Speaker/Receiver/Hawking/Actuator/Codec)");
     return 0;
 }
 
@@ -330,8 +341,10 @@ static OSStatus SetPropertyData(AudioServerPlugInDriverRef d, AudioObjectID o, p
         Float32 v = *(const Float32 *)data;
         if (a->mSelector == kAudioLevelControlPropertyDecibelValue) v = toScalar(v);
         else if (a->mSelector != kAudioLevelControlPropertyScalarValue) goto done;
-        gSpeakerVolume = v < 0.0f ? 0.0f : v > 1.0f ? 1.0f : v;
-        if (gControl) {
+        v = v < 0.0f ? 0.0f : v > 1.0f ? 1.0f : v;
+        if (idx == kDevReceiver) gReceiverVolume = v;
+        else gSpeakerVolume = v;
+        if (gControl && idx == kDevSpeaker) {
             ZornAudioDiag *diag = (ZornAudioDiag *)((uint8_t *)gControl + ZORN_AUDIO_DIAG_OFFSET);
             diag->volume_milli = (UInt32)(gSpeakerVolume * 1000.0f);
             diag->volume_sets += 1;
@@ -532,7 +545,7 @@ static OSStatus propertyData(AudioObjectID o, const AudioObjectPropertyAddress *
             if (inDataSize < 2u * sizeof(UInt32)) return kAudioHardwareBadPropertySizeError;
             if (!sizingOnly) {
                 ((UInt32 *)outData)[0] = 1u;
-                ((UInt32 *)outData)[1] = 2u;
+                ((UInt32 *)outData)[1] = (desc->outChannels >= 2u) ? 2u : 1u;
             }
             *outDataSize = 2u * (UInt32)sizeof(UInt32);
             return 0;
@@ -592,7 +605,8 @@ static OSStatus propertyData(AudioObjectID o, const AudioObjectPropertyAddress *
         case kAudioStreamPropertyIsActive: REPLY(UInt32, isIn ? gInActive[idx] : gOutActive[idx]);
         case kAudioStreamPropertyDirection: REPLY(UInt32, isIn);
         case kAudioStreamPropertyTerminalType:
-            REPLY(UInt32, isIn ? kAudioStreamTerminalTypeMicrophone : kAudioStreamTerminalTypeSpeaker);
+            REPLY(UInt32, isIn ? kAudioStreamTerminalTypeMicrophone
+                               : (idx == kDevReceiver ? 0x72637672u /* 'rcvr' */ : kAudioStreamTerminalTypeSpeaker));
         case kAudioStreamPropertyStartingChannel: REPLY(UInt32, 1u);
         case kAudioStreamPropertyLatency: REPLY(UInt32, 0u);
         case kAudioStreamPropertyVirtualFormat:
@@ -616,8 +630,10 @@ static OSStatus propertyData(AudioObjectID o, const AudioObjectPropertyAddress *
         case kAudioObjectPropertyOwnedObjects: *outDataSize = 0; return 0;
         case kAudioControlPropertyScope: REPLY(AudioObjectPropertyScope, kAudioObjectPropertyScopeOutput);
         case kAudioControlPropertyElement: REPLY(AudioObjectPropertyElement, kAudioObjectPropertyElementMain);
-        case kAudioLevelControlPropertyScalarValue: REPLY(Float32, gSpeakerVolume);
-        case kAudioLevelControlPropertyDecibelValue: REPLY(Float32, toDb(gSpeakerVolume));
+        case kAudioLevelControlPropertyScalarValue:
+            REPLY(Float32, idx == kDevReceiver ? gReceiverVolume : gSpeakerVolume);
+        case kAudioLevelControlPropertyDecibelValue:
+            REPLY(Float32, toDb(idx == kDevReceiver ? gReceiverVolume : gSpeakerVolume));
         case kAudioLevelControlPropertyDecibelRange: {
             const AudioValueRange r = { kMinDb, 0.0 };
             REPLY(AudioValueRange, r);
@@ -708,12 +724,13 @@ static OSStatus StartIO(AudioServerPlugInDriverRef d, AudioObjectID o, UInt32 cl
     pthread_mutex_lock(&gLock);
     OSStatus r = 0;
     if (gDevRunning[idx] == 0u) {
-        if (idx == kDevSpeaker) {
+        if (idx == kDevSpeaker || idx == kDevReceiver) {
             if (connectService() || !gControl) {
                 r = kAudioHardwareNotRunningError;
             } else {
                 setHostClock();
-                if (callService(ZornAudioStartOutput) != KERN_SUCCESS) {
+                const uint32_t sel = (idx == kDevReceiver) ? ZornAudioStartReceiver : ZornAudioStartOutput;
+                if (callService(sel) != KERN_SUCCESS) {
                     r = kAudioHardwareNotRunningError;
                 } else {
                     const uint64_t host = mach_absolute_time();
@@ -740,6 +757,8 @@ static OSStatus StopIO(AudioServerPlugInDriverRef d, AudioObjectID o, UInt32 cli
     if (gDevRunning[idx] && --gDevRunning[idx] == 0u) {
         if (idx == kDevSpeaker) {
             (void)callService(ZornAudioStopOutput);
+        } else if (idx == kDevReceiver) {
+            (void)callService(ZornAudioStopReceiver);
         }
     }
     pthread_mutex_unlock(&gLock);
@@ -754,7 +773,7 @@ static OSStatus GetZeroTimeStamp(AudioServerPlugInDriverRef d, AudioObjectID o, 
     const uint64_t now = mach_absolute_time();
     const Float64 period = gHostTicksPerFrame * kZeroPeriod;
 
-    if (idx == kDevSpeaker) {
+    if (idx == kDevSpeaker || idx == kDevReceiver) {
         if (!gControl) return kAudioHardwareNotRunningError;
         uint32_t seq;
         uint64_t anchor;
@@ -802,6 +821,13 @@ static inline int16_t toS16Safe(Float32 v) {
     return (int16_t)v;
 }
 
+static inline int16_t toS16SafeReceiver(Float32 v) {
+    v *= 32767.0f;
+    if (v > (Float32)ZORN_AUDIO_MAX_RECEIVER_S16) v = (Float32)ZORN_AUDIO_MAX_RECEIVER_S16;
+    if (v < -(Float32)ZORN_AUDIO_MAX_RECEIVER_S16) v = -(Float32)ZORN_AUDIO_MAX_RECEIVER_S16;
+    return (int16_t)v;
+}
+
 static OSStatus DoIOOperation(AudioServerPlugInDriverRef d, AudioObjectID o, AudioObjectID stream,
                               UInt32 client, UInt32 op, UInt32 frames,
                               const AudioServerPlugInIOCycleInfo *info, void *main, void *secondary) {
@@ -810,7 +836,7 @@ static OSStatus DoIOOperation(AudioServerPlugInDriverRef d, AudioObjectID o, Aud
     if (!decodeObj(o, &idx, &sub) || !decodeObj(stream, &sidx, &ssub) || !main) return 0;
 
     if (op == kAudioServerPlugInIOOperationWriteMix && ssub == kSubOutStream) {
-        if (sidx != kDevSpeaker || !gControl || !gOut) return 0;
+        if ((sidx != kDevSpeaker && sidx != kDevReceiver) || !gControl || !gOut) return 0;
         const uint64_t host = mach_absolute_time();
         const uint64_t anchor = gControl->out_anchor_host;
         const int64_t nowFrames = host > anchor ? (int64_t)((Float64)(host - anchor) / gHostTicksPerFrame) : 0;
@@ -826,19 +852,35 @@ static OSStatus DoIOOperation(AudioServerPlugInDriverRef d, AudioObjectID o, Aud
 
         const Float32 *src = main;
         uint64_t t = (uint64_t)info->mOutputTime.mSampleTime;
-        const Float32 g = effectiveSpeakerGain();
-        Float32 peak = 0.0f;
-        for (UInt32 i = 0; i < 2u * frames; ++i) {
-            const Float32 v = fabsf(src[i]);
-            if (v > peak) peak = v;
-        }
-        const UInt32 p = (UInt32)(fminf(peak, 1.0f) * 32767.0f);
-        if (p > diag->mix_peak) diag->mix_peak = p;
+        if (sidx == kDevReceiver) {
+            const Float32 g = effectiveReceiverGain();
+            Float32 peak = 0.0f;
+            for (UInt32 i = 0; i < frames; ++i) {
+                const Float32 v = fabsf(src[i]);
+                if (v > peak) peak = v;
+            }
+            const UInt32 p = (UInt32)(fminf(peak, 1.0f) * 32767.0f);
+            if (p > diag->mix_peak) diag->mix_peak = p;
+            for (UInt32 i = 0; i < frames; ++i, ++t) {
+                int16_t *dst = gOut + 2u * (t % ZORN_AUDIO_RING_FRAMES);
+                dst[0] = toS16SafeReceiver((Float32)dst[0] / 32767.0f + src[i] * g);
+                if (!gDevRunning[kDevSpeaker]) dst[1] = 0;
+            }
+        } else {
+            const Float32 g = effectiveSpeakerGain();
+            Float32 peak = 0.0f;
+            for (UInt32 i = 0; i < 2u * frames; ++i) {
+                const Float32 v = fabsf(src[i]);
+                if (v > peak) peak = v;
+            }
+            const UInt32 p = (UInt32)(fminf(peak, 1.0f) * 32767.0f);
+            if (p > diag->mix_peak) diag->mix_peak = p;
 
-        for (UInt32 i = 0; i < frames; ++i, ++t) {
-            int16_t *dst = gOut + 2u * (t % ZORN_AUDIO_RING_FRAMES);
-            dst[0] = toS16Safe((Float32)dst[0] / 32767.0f + src[2u * i] * g);
-            dst[1] = toS16Safe((Float32)dst[1] / 32767.0f + src[2u * i + 1u] * g);
+            for (UInt32 i = 0; i < frames; ++i, ++t) {
+                int16_t *dst = gOut + 2u * (t % ZORN_AUDIO_RING_FRAMES);
+                dst[0] = toS16Safe((Float32)dst[0] / 32767.0f + src[2u * i] * g);
+                dst[1] = toS16Safe((Float32)dst[1] / 32767.0f + src[2u * i + 1u] * g);
+            }
         }
         if (t > gControl->out_written) gControl->out_written = t;
         gControl->out_written_host = host;

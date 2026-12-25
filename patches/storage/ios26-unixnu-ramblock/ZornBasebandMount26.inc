@@ -184,7 +184,7 @@ zorn26_baseband_prepare(proc_t p)
 	/* Enable stock com.apple.CommCenter by replacing disabled.plist cleanly.
 	 * Unlink first because HFSX vnode_open(O_TRUNC) can leave trailing bytes. */
 	int dis_rc = 0;
-	static const char dis_marker[] = "/private/var/.zorn26-disabled-jobs-v3";
+	static const char dis_marker[] = "/private/var/.zorn26-disabled-jobs-v4";
 	vnode_t mkvp = NULLVP;
 	if (vnode_lookup(dis_marker, VNODE_LOOKUP_NOFOLLOW, &mkvp, ctx) == ENOENT) {
 		static const char dis_plist[] = "/private/var/db/com.apple.xpc.launchd/disabled.plist";
@@ -199,7 +199,12 @@ zorn26_baseband_prepare(proc_t p)
 		    "\t<key>com.apple.bluetoothd</key><true/>\n"
 		    "\t<key>com.apple.locationd</key><true/>\n"
 		    "\t<key>com.apple.identityservicesd</key><true/>\n"
-		    "\t<key>com.apple.cryptexd</key><true/>\n"
+		    "\t<key>com.apple.security.cryptexd</key><true/>\n"
+		    "\t<key>com.apple.syncdefaultsd</key><true/>\n"
+		    "\t<key>com.apple.PerfPowerServices</key><true/>\n"
+		    "\t<key>com.apple.fairplayd.H2</key><true/>\n"
+		    "\t<key>com.apple.wifip2pd</key><true/>\n"
+		    "\t<key>com.apple.prngseedd</key><true/>\n"
 		    "</dict>\n</plist>\n";
 		if (copyout(dis_plist, (user_addr_t)scratch, sizeof(dis_plist)) == 0) {
 			struct unlink_args ureq = { .path = (user_addr_t)scratch };

@@ -37,7 +37,6 @@ def prepare(source: Path) -> str:
     insert('template <class Service>\nstatic Service *bb_publish', r"""
 static IOService *zorn_baseband;
 static IOService *zorn_control;
-static unsigned zorn_stage;
 
 // Same transition as QcomSdx70Baseband CommCenterBootState.inc.
 // Do not send messages under bb_lock or repeat alive on each poll.
@@ -316,19 +315,34 @@ static void zorn_nas_promote_nr_domain(uint8_t *sdu, uint32_t bytes, uint8_t sub
   const uint16_t msg = cbd_rd16(sdu + 3);
   if (msg != 0x004du && msg != 0x004eu) return;
   const uint32_t off = (msg == 0x004du) ? 0x4au : 0x4cu;
-  uint8_t *info = nullptr;
+  uint8_t *nr_info = nullptr;
+  uint8_t *lte_info = nullptr;
   bool nr_srv = false;
+  bool lte_srv = false;
   for (uint32_t at = 7u; at + 3u <= bytes;) {
     const uint32_t t = sdu[at], z = cbd_rd16(sdu + at + 1);
     at += 3u;
     if (z > bytes - at) return;
     if (t == off && z == 3u) nr_srv = (sdu[at] == 2u);
-    else if (t == off + 1u && z >= 4u) info = sdu + at;
+    else if (t == off + 1u && z >= 4u) nr_info = sdu + at;
+    else if (t == 0x14u && z == 3u) lte_srv = (sdu[at] == 2u);
+    else if (t == 0x19u && z >= 4u) lte_info = sdu + at;
     at += z;
   }
-  if (!nr_srv || !info) return;
-  if (info[0] == 1u && info[1] == 2u) info[1] = 3u;
-  if (info[2] == 1u && info[3] == 2u) info[3] = 3u;
+  if (nr_srv && nr_info) {
+    if (nr_info[0] == 1u && nr_info[1] == 2u) nr_info[1] = 3u;
+    if (nr_info[2] == 1u && nr_info[3] == 2u) nr_info[3] = 3u;
+  }
+  if (lte_srv && lte_info) {
+    bool lte_promoted = false;
+    if (lte_info[0] == 1u && lte_info[1] == 2u) { lte_info[1] = 3u; lte_promoted = true; }
+    if (lte_info[2] == 1u && lte_info[3] == 2u) { lte_info[3] = 3u; lte_promoted = true; }
+    if (lte_promoted) {
+      static unsigned lte_prom_seen;
+      if (__atomic_fetch_add(&lte_prom_seen, 1, __ATOMIC_RELAXED) < 16u)
+        printf("ZORN NAS lte promote: msg=0x%x sub=%u dom 2->3\n", msg, sub);
+    }
+  }
 }
 
 static uint32_t zorn_nas_sanitize_sig_info(uint8_t *sdu, uint32_t size)
@@ -717,11 +731,352 @@ static void bb_nas_mux_modem_to_host(uint8_t sub, const uint8_t *sdu, uint32_t s
     replace_once(
         '    } else if (bb_plmn_slot >= 0 && dst_port == CBQ_PORT_BASE + (uint32_t)bb_plmn_slot) {\n'
         '      bb_nas_handle_plmn_resp(static_cast<const uint8_t *>(body), size);\n',
+        '    } else if (bb_telephony_reference_reply(r, static_cast<const uint8_t *>(body), size)) {\n'
         '    } else if (bb_plmn_slot >= 0 && dst_port == CBQ_PORT_BASE + (uint32_t)bb_plmn_slot) {\n'
         '      bb_nas_handle_plmn_resp(static_cast<const uint8_t *>(body), size);\n'
         '    } else if (bb_nas_mux_slot[0] >= 0 && dst_port == CBQ_PORT_BASE + (uint32_t)bb_nas_mux_slot[0]) {\n'
         '      bb_nas_mux_modem_to_host(0, static_cast<const uint8_t *>(body), size);\n'
         '    } else if (bb_nas_mux_slot[1] >= 0 && dst_port == CBQ_PORT_BASE + (uint32_t)bb_nas_mux_slot[1]) {\n'
         '      bb_nas_mux_modem_to_host(1, static_cast<const uint8_t *>(body), size);\n',
+    )
+    # Telephony reference read-only probe + QMI_VOICE (0x09) 0x2e VoLTE/VoNR rewrite + AppleH6CamIn sentinel.
+    # Ported from UniXNU/drivers/QcomSdx70Baseband/wds-bridge/baseband/CommCenterTelephonyReference.inc.
+    insert(
+        'static void bb_init(void)\n',
+        r"""extern "C" void zorn_audio_modem_call_list(const uint32_t *entries, uint32_t count) __attribute__((weak_import));
+static unsigned zorn_stage;
+static void bb_queue_tx(uint32_t local_port, uint32_t node, uint32_t port, const uint8_t *data, uint32_t len);
+
+enum ZornTelReply {
+  ZTelBindSub, ZTelReadReg, ZTelReadServices, ZTelReadEnabled, ZTelReadSmsReady, ZTelReadSmsCenter
+};
+struct ZornTelQuery {
+  unsigned service;
+  uint16_t message;
+  ZornTelReply reply;
+  uint8_t subscription;
+};
+static constexpr ZornTelQuery kZornTelQueries[] = {
+  { 0x21u, 0x33u, ZTelBindSub,       0u },
+  { 0x21u, 0x20u, ZTelReadReg,       0u },
+  { 0x21u, 0x21u, ZTelReadServices,  0u },
+  { 0x12u, 0x98u, ZTelBindSub,       0u },
+  { 0x12u, 0x90u, ZTelReadEnabled,   0u },
+  { 0x05u, 0x4cu, ZTelBindSub,       0u },
+  { 0x05u, 0x5cu, ZTelReadSmsReady,  0u },
+  { 0x05u, 0x34u, ZTelReadSmsCenter, 0u },
+};
+static constexpr unsigned kZornTelQueryCount = sizeof kZornTelQueries / sizeof *kZornTelQueries;
+
+struct ZornTelProbe {
+  unsigned next, extra_scans;
+  uint16_t transaction;
+  int slot;
+  unsigned node, port, start_at, deadline;
+  bool pending;
+};
+static ZornTelProbe bb_tel_probe = { 0u, 0u, 0x8d00u, -1, 0u, 0u, 0u, 0u, false };
+
+static void bb_tel_advance(bool skip_sub)
+{
+  auto &p = bb_tel_probe;
+  if (skip_sub) {
+    do { ++p.next; }
+    while (p.next < kZornTelQueryCount && kZornTelQueries[p.next].reply != ZTelBindSub);
+  } else {
+    ++p.next;
+  }
+  if (p.slot >= 0 && (p.next == kZornTelQueryCount || kZornTelQueries[p.next].reply == ZTelBindSub)) {
+    cbq_client_free(&bb_qmux, unsigned(p.slot));
+    p.slot = -1;
+  }
+  p.pending = false;
+}
+
+static int bb_tel_field(const uint8_t *sdu, uint32_t len, unsigned type, unsigned width)
+{
+  uint32_t bytes = 0;
+  const uint8_t *value = cbd_find(sdu, len, type, &bytes);
+  if (!value || bytes != width) return -1;
+  return (width == 1u) ? int(value[0]) : int(cbd_rd32(value));
+}
+
+static bool bb_telephony_reference_reply(const cbq_result &r, const uint8_t *sdu, uint32_t len)
+{
+  auto &p = bb_tel_probe;
+  if (!p.pending || p.slot < 0 || r.local_port != CBQ_PORT_BASE + unsigned(p.slot)) return false;
+  const auto &q = kZornTelQueries[p.next];
+  if (len < 14u || sdu[0] != CBQ_QMI_RESPONSE || cbd_rd16(sdu + 1) != p.transaction ||
+      cbd_rd16(sdu + 3) != q.message || cbd_rd16(sdu + 5) != len - 7u || !cbd_sdu_ok(sdu, len))
+    return true;
+  const unsigned error = cbd_error(sdu, len);
+  const bool skip = (q.reply == ZTelBindSub && error != 0u);
+  switch (q.reply) {
+  case ZTelBindSub:
+    printf("ZORN telephony read: bind service=0x%x sub=%u error=%u\n", q.service, q.subscription, error);
+    break;
+  case ZTelReadReg:
+    printf("ZORN telephony read: IMSA sub=%u error=%u registration=%d technology=%d\n",
+           q.subscription, error, bb_tel_field(sdu, len, 0x12u, 4u), bb_tel_field(sdu, len, 0x14u, 4u));
+    break;
+  case ZTelReadServices:
+    printf("ZORN telephony read: IMSA sub=%u error=%u sms=%d voice=%d\n",
+           q.subscription, error, bb_tel_field(sdu, len, 0x10u, 4u), bb_tel_field(sdu, len, 0x11u, 4u));
+    break;
+  case ZTelReadEnabled:
+    printf("ZORN telephony read: IMSS sub=%u error=%u voice=%d registration=%d sms=%d\n",
+           q.subscription, error, bb_tel_field(sdu, len, 0x11u, 1u),
+           bb_tel_field(sdu, len, 0x19u, 1u), bb_tel_field(sdu, len, 0x1bu, 1u));
+    break;
+  case ZTelReadSmsReady:
+    printf("ZORN telephony read: WMS sub=%u error=%u ready=%d\n",
+           q.subscription, error, bb_tel_field(sdu, len, 0x11u, 4u));
+    break;
+  case ZTelReadSmsCenter:
+    printf("ZORN telephony read: WMS SMSC sub=%u error=%u\n", q.subscription, error);
+    break;
+  }
+  bb_tel_advance(skip);
+  return true;
+}
+
+static void bb_telephony_reference_poll(void)
+{
+  if (!bb_lock || !bb_published) return;
+  uint32_t tx_port = 0, tx_node = 0, tx_dst = 0, tx_len = 0;
+  uint8_t request[14];
+  IOLockLock(bb_lock);
+  auto &p = bb_tel_probe;
+  if (p.next == kZornTelQueryCount) {
+    if (p.extra_scans >= 2u) { IOLockUnlock(bb_lock); return; }
+    ++p.extra_scans;
+    p.next = 0u;
+    p.start_at = bb_now_ms() + 45000u;
+  }
+  const unsigned now = bb_now_ms();
+  if (!p.start_at) {
+    if (zorn_stage != 3u) { IOLockUnlock(bb_lock); return; }
+    p.start_at = now + 12000u;
+  }
+  if (int32_t(now - p.start_at) < 0) { IOLockUnlock(bb_lock); return; }
+  const auto &q = kZornTelQueries[p.next];
+  if (p.pending) {
+    if (int32_t(now - p.deadline) >= 0) {
+      printf("ZORN telephony read: timeout service=0x%x msg=0x%x\n", q.service, q.message);
+      bb_tel_advance(true);
+    }
+    IOLockUnlock(bb_lock);
+    return;
+  }
+  const struct cbq_server *peer = cbq_server_find(&bb_qmux, q.service);
+  if (!peer || (p.slot >= 0 && (p.node != peer->node || p.port != peer->port))) {
+    printf("ZORN telephony read: QRTR peer unavailable service=0x%x\n", q.service);
+    bb_tel_advance(true);
+    IOLockUnlock(bb_lock);
+    return;
+  }
+  if (p.slot < 0) {
+    p.slot = cbq_client_alloc(&bb_qmux, CBQ_INTERNAL, q.service);
+    if (p.slot < 0) { p.next = kZornTelQueryCount; IOLockUnlock(bb_lock); return; }
+    p.node = peer->node;
+    p.port = peer->port;
+  }
+  const unsigned payload = (q.reply != ZTelBindSub) ? 0u : (q.service == 5u ? 1u : 4u);
+  const uint8_t tlv_type = (q.service == 0x21u) ? 0x10u : 0x01u;
+  memset(request, 0, sizeof request);
+  request[0] = CBQ_QMI_REQUEST;
+  cbd_wr16(request + 1, ++p.transaction);
+  cbd_wr16(request + 3, q.message);
+  cbd_wr16(request + 5, payload ? uint16_t(3u + payload) : 0u);
+  if (payload) {
+    request[7] = tlv_type;
+    cbd_wr16(request + 8, uint16_t(payload));
+    request[10] = q.subscription;
+  }
+  tx_port = CBQ_PORT_BASE + unsigned(p.slot);
+  tx_node = p.node;
+  tx_dst = p.port;
+  tx_len = payload ? (10u + payload) : 7u;
+  p.pending = true;
+  p.deadline = now + 4000u;
+  bb_queue_tx(tx_port, tx_node, tx_dst, request, tx_len);
+  IOLockUnlock(bb_lock);
+}
+
+enum ZornVoiceBindState : uint8_t { ZVB_Unbound = 0, ZVB_Pending = 1, ZVB_Confirmed = 2 };
+struct ZornVoiceBinding {
+  uint32_t node, port, deadline_ms;
+  uint16_t transaction;
+  uint8_t sub;
+  ZornVoiceBindState state;
+};
+static ZornVoiceBinding bb_voice_bindings[CBQ_MAX_CLIENTS];
+static uint32_t bb_voice_sub_calls[2][16 * 3];
+static unsigned bb_voice_sub_count[2];
+
+static ZornVoiceBinding *bb_voice_binding(uint32_t local_port, uint8_t channel, uint8_t service)
+{
+  const unsigned slot = local_port - CBQ_PORT_BASE;
+  return (service == 9u && channel != CBQ_INTERNAL && slot < CBQ_MAX_CLIENTS)
+      ? &bb_voice_bindings[slot] : nullptr;
+}
+
+static void bb_voice_bind_sent(const cbq_result &r, const uint8_t *sdu)
+{
+  if (r.service != 9u || r.len < CBQ_SDU_HDR) return;
+  const uint16_t msg = cbd_rd16(sdu + 3);
+  if (msg == 0x0020u || msg == 0x0021u || msg == 0x0022u) {
+    static unsigned voice_req_seen;
+    if (__atomic_fetch_add(&voice_req_seen, 1, __ATOMIC_RELAXED) < 32u)
+      printf("ZORN VOICE req: cid=%u msg=0x%x len=%u\n", r.cid, msg, r.len);
+  }
+  auto *b = bb_voice_binding(r.local_port, r.channel, r.service);
+  if (!b || msg != 0x0044u) return;
+  memset(b, 0, sizeof *b);
+  if (r.len == 11u && sdu[7] == 1u && cbd_rd16(sdu + 8) == 1u && sdu[10] <= 1u) {
+    *b = { r.node, r.port, bb_now_ms() + 2000u, cbd_rd16(sdu + 1), sdu[10], ZVB_Pending };
+  }
+}
+
+static void bb_voice_peer_removed(uint32_t node, uint32_t port)
+{
+  bool confirmed = false;
+  for (auto &b : bb_voice_bindings) {
+    if (b.node == node && b.port == port) {
+      confirmed = confirmed || b.state == ZVB_Confirmed;
+      memset(&b, 0, sizeof b);
+    }
+  }
+  if (confirmed) {
+    bb_voice_sub_count[0] = bb_voice_sub_count[1] = 0u;
+    if (zorn_audio_modem_call_list) zorn_audio_modem_call_list(nullptr, 0u);
+  }
+}
+
+static void bb_voice_status_reply(const cbq_result &r, uint32_t dst_port, uint32_t node, uint32_t port,
+                                  uint8_t *sdu, uint32_t size)
+{
+  if (r.service != 9u || size < CBQ_SDU_HDR || cbd_rd16(sdu + 5) != size - CBQ_SDU_HDR || !cbd_sdu_ok(sdu, size))
+    return;
+  const unsigned message = cbd_rd16(sdu + 3);
+  if (sdu[0] == CBQ_QMI_RESPONSE && (message == 0x0020u || message == 0x0021u || message == 0x0022u)) {
+    static unsigned voice_rsp_seen;
+    if (__atomic_fetch_add(&voice_rsp_seen, 1, __ATOMIC_RELAXED) < 32u) {
+      uint32_t cbytes = 0;
+      const uint8_t *cid = cbd_find(sdu, size, 0x10u, &cbytes);
+      printf("ZORN VOICE rsp: cid=%u msg=0x%x err=%u call=%d\n",
+             r.cid, message, cbd_error(sdu, size), (cid && cbytes == 1u) ? int(cid[0]) : -1);
+    }
+  }
+  auto *b = bb_voice_binding(dst_port, r.channel, r.service);
+  if (!b || b->state == ZVB_Unbound || b->node != node || (port && b->port != port)) return;
+  if (sdu[0] == CBQ_QMI_RESPONSE && message == 0x0044u) {
+    if (b->state == ZVB_Pending && cbd_rd16(sdu + 1) == b->transaction) {
+      const bool ok = int32_t(bb_now_ms() - b->deadline_ms) < 0 && !cbd_error(sdu, size);
+      b->state = ok ? ZVB_Confirmed : ZVB_Unbound;
+      if (ok) {
+        static unsigned voice_bind_seen;
+        if (__atomic_fetch_add(&voice_bind_seen, 1, __ATOMIC_RELAXED) < 16u)
+          printf("ZORN VOICE bind confirmed: cid=%u sub=%u\n", r.cid, b->sub);
+      }
+    }
+    return;
+  }
+  if (b->state != ZVB_Confirmed || sdu[0] != CBQ_QMI_INDICATION || message != 0x002eu) return;
+  unsigned bytes = 0;
+  uint8_t *calls = const_cast<uint8_t *>(cbd_find(sdu, size, 1u, &bytes));
+  if (!calls || !bytes || calls[0] > 16u || bytes != 1u + 7u * calls[0]) return;
+  if (zorn_audio_modem_call_list) {
+    const unsigned sub = b->sub < 2u ? b->sub : 0u;
+    unsigned count = 0u;
+    for (unsigned i = 0; i < calls[0]; ++i) {
+      const uint8_t *call = calls + 1u + 7u * i;
+      if (call[2] != 2u || (call[4] != 4u && call[4] != 8u)) continue;
+      bb_voice_sub_calls[sub][count * 3u]      = call[0] | (sub << 8);
+      bb_voice_sub_calls[sub][count * 3u + 1u] = call[1];
+      bb_voice_sub_calls[sub][count * 3u + 2u] = call[3];
+      ++count;
+    }
+    bb_voice_sub_count[sub] = count;
+    uint32_t merged[16 * 3];
+    memset(merged, 0, sizeof merged);
+    unsigned total = 0u;
+    for (unsigned s = 0; s < 2u && total < 16u; ++s) {
+      for (unsigned i = 0; i < bb_voice_sub_count[s] && total < 16u; ++i) {
+        merged[total * 3u]      = bb_voice_sub_calls[s][i * 3u];
+        merged[total * 3u + 1u] = bb_voice_sub_calls[s][i * 3u + 1u];
+        merged[total * 3u + 2u] = bb_voice_sub_calls[s][i * 3u + 2u];
+        ++total;
+      }
+    }
+    zorn_audio_modem_call_list(merged, total);
+  }
+  for (unsigned i = 0; i < calls[0]; ++i) {
+    uint8_t *call = calls + 1u + 7u * i;
+    if (call[2] != 2u || (call[4] != 4u && call[4] != 8u)) continue;
+    const unsigned mode = call[4];
+    call[2] = 0u;
+    call[4] = 2u;
+    static unsigned reports;
+    if (__atomic_fetch_add(&reports, 1, __ATOMIC_RELAXED) < 48u)
+      printf("ZORN VOICE call: sub=%u call=%u state=%u mode=%u->2 type=2->0\n",
+             b->sub, call[0], call[1], mode);
+  }
+}
+
+class AppleH6CamIn : public IOService {
+  OSDeclareDefaultStructors(AppleH6CamIn)
+};
+OSDefineMetaClassAndStructors(AppleH6CamIn, IOService)
+
+""",
+    )
+    replace_once(
+        '  bb_sim_request(r, sdu);\n',
+        '  bb_voice_bind_sent(r, sdu);\n'
+        '  bb_sim_request(r, sdu);\n',
+    )
+    replace_once(
+        '  if (service == CBD_SVC_WDS) bzero(bb_pdp_clients, sizeof bb_pdp_clients);\n',
+        '  if (service == CBD_SVC_WDS) bzero(bb_pdp_clients, sizeof bb_pdp_clients);\n'
+        '  if (service == 9u) bb_voice_peer_removed(node, port);\n',
+    )
+    replace_once(
+        '  if (r.service == CBD_SVC_WDS) bb_pdp_note(dst_port, r.cid, r.channel, static_cast<const uint8_t *>(body), size);\n',
+        '  if (r.service == CBD_SVC_WDS) bb_pdp_note(dst_port, r.cid, r.channel, static_cast<const uint8_t *>(body), size);\n'
+        '  if (r.service == 9u && size + CBQ_HDR <= sizeof bb_out)\n'
+        '    bb_voice_status_reply(r, dst_port, src_node, 0u, bb_out + CBQ_HDR, size);\n',
+    )
+    replace_once(
+        '  bb_pdp_poll();\n',
+        '  bb_pdp_poll();\n'
+        '  bb_telephony_reference_poll();\n',
+    )
+    replace_once(
+        '  made += provider && bb_publish<AppleIPAppender>(provider);\n',
+        '  made += provider && bb_publish<AppleIPAppender>(provider);\n'
+        '  if (provider && bb_publish<AppleH6CamIn>(provider))\n'
+        '    printf("ZORN voice: published AppleH6CamIn fast-probe sentinel\\n");\n',
+    )
+    replace_once(
+        '        for (int i = 0; i < 128; ++i) {\n'
+        '          if (bb_nas_relays[i].used && bb_nas_relays[i].host_channel == qmux)\n'
+        '            bb_nas_relays[i].used = 0;\n'
+        '        }\n',
+        '        for (int i = 0; i < 128; ++i) {\n'
+        '          if (bb_nas_relays[i].used && bb_nas_relays[i].host_channel == qmux)\n'
+        '            bb_nas_relays[i].used = 0;\n'
+        '        }\n'
+        '        for (uint32_t i = 0; i < CBQ_MAX_CLIENTS; ++i) {\n'
+        '          if (!bb_qmux.client[i].used) memset(&bb_voice_bindings[i], 0, sizeof bb_voice_bindings[i]);\n'
+        '        }\n',
+    )
+    replace_once(
+        'extern "C" int coachz_baseband_qrtr(uint32_t dst_port, uint32_t src_node, uint32_t, const void *body, uint32_t size)\n',
+        'extern "C" int coachz_baseband_qrtr(uint32_t dst_port, uint32_t src_node, uint32_t src_port, const void *body, uint32_t size)\n',
+    )
+    replace_once(
+        '    bb_voice_status_reply(r, dst_port, src_node, 0u, bb_out + CBQ_HDR, size);\n',
+        '    bb_voice_status_reply(r, dst_port, src_node, src_port, bb_out + CBQ_HDR, size);\n',
     )
     return text

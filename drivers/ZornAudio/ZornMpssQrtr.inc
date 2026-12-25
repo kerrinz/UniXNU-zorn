@@ -126,6 +126,7 @@ void service() {
     l.adspUp = (gSlave & (kReady | kFatal)) == kReady && !gGlink.broken;
     if (l.channel->up) issueQueries(l);
     if (l.channel->up) checkHealth(l);
+    if (l.channel->up) imsDcmPoll(l);
 #ifdef ZORN_QCOM_BASEBAND
     const bool live = l.channel->up && ccReady(l, mach_absolute_time());
     if (l.ccConfigured) zorn_baseband_bootstage(live ? 3 : 0);

@@ -797,6 +797,23 @@ void runAudioServiceLoop(const Region &gcc, const Region &tlmm, const Region &se
         sia9187PowerOff(geni, 0x6du);
         cfgTlmmGpioOut(tlmm.va, kPinSpkSw, 0);
     };
+    auto applyPaRoute = [&](bool receiverOnly, int32_t *outErr) -> bool {
+        // Always mute both PAs before flipping kPinSpkSw (GPIO 70) to prevent pops.
+        sia9187PowerOff(geni, 0x6cu);
+        sia9187PowerOff(geni, 0x6du);
+        cfgTlmmGpioOut(tlmm.va, kPinSpkSw, receiverOnly ? 1 : 0);
+        if (!sia9187PowerOn(geni, 0x6cu, false)) {
+            if (outErr) *outErr = static_cast<int32_t>(geni->error_status ? geni->error_status : geni->error);
+            powerOffPAs();
+            return false;
+        }
+        if (!receiverOnly && !sia9187PowerOn(geni, 0x6du, true)) {
+            if (outErr) *outErr = static_cast<int32_t>(geni->error_status ? geni->error_status : geni->error);
+            powerOffPAs();
+            return false;
+        }
+        return true;
+    };
 
     gRebootSeVa = se.va;
     gRebootTlmmVa = tlmm.va;
@@ -838,6 +855,7 @@ void runAudioServiceLoop(const Region &gcc, const Region &tlmm, const Region &se
     sendSpfPing();
 
     bool running = false;
+    bool activeReceiverRoute = false;
     uint64_t stopAskedMs = 0;
     uint64_t firstPeriod = 0, nextPeriod = 0, donePeriod = 0;
     uint32_t baseDone = 0;
@@ -860,11 +878,18 @@ void runAudioServiceLoop(const Region &gcc, const Region &tlmm, const Region &se
             gStream.outRing[idx] = 0;
             gStream.outRing[idx + 1u] = 0;
 
-            // HARD KERNEL SPEAKER SAFETY CAP: <= 30.0% full scale ([-9830, +9830])
-            if (sL > ZORN_AUDIO_MAX_SAMPLE_S16) sL = ZORN_AUDIO_MAX_SAMPLE_S16;
-            else if (sL < -ZORN_AUDIO_MAX_SAMPLE_S16) sL = -ZORN_AUDIO_MAX_SAMPLE_S16;
-            if (sR > ZORN_AUDIO_MAX_SAMPLE_S16) sR = ZORN_AUDIO_MAX_SAMPLE_S16;
-            else if (sR < -ZORN_AUDIO_MAX_SAMPLE_S16) sR = -ZORN_AUDIO_MAX_SAMPLE_S16;
+            if (activeReceiverRoute) {
+                // HARD KERNEL EARPIECE SAFETY CAP: <= 15.0% full scale ([-4915, +4915]), right PA off.
+                if (sL > ZORN_AUDIO_MAX_RECEIVER_S16) sL = ZORN_AUDIO_MAX_RECEIVER_S16;
+                else if (sL < -ZORN_AUDIO_MAX_RECEIVER_S16) sL = -ZORN_AUDIO_MAX_RECEIVER_S16;
+                sR = 0;
+            } else {
+                // HARD KERNEL SPEAKER SAFETY CAP: <= 30.0% full scale ([-9830, +9830])
+                if (sL > ZORN_AUDIO_MAX_SAMPLE_S16) sL = ZORN_AUDIO_MAX_SAMPLE_S16;
+                else if (sL < -ZORN_AUDIO_MAX_SAMPLE_S16) sL = -ZORN_AUDIO_MAX_SAMPLE_S16;
+                if (sR > ZORN_AUDIO_MAX_SAMPLE_S16) sR = ZORN_AUDIO_MAX_SAMPLE_S16;
+                else if (sR < -ZORN_AUDIO_MAX_SAMPLE_S16) sR = -ZORN_AUDIO_MAX_SAMPLE_S16;
+            }
 
             const int32_t aL = (sL < 0) ? -sL : sL;
             const int32_t aR = (sR < 0) ? -sR : sR;
@@ -878,7 +903,7 @@ void runAudioServiceLoop(const Region &gcc, const Region &tlmm, const Region &se
 
         uint64_t recent = 0;
         nanoseconds_to_absolutetime(100000000ULL, &recent);
-        if ((__atomic_load_n(&gStream.want, __ATOMIC_ACQUIRE) & ZornAudioOutputRunning) &&
+        if ((__atomic_load_n(&gStream.want, __ATOMIC_ACQUIRE) & (ZornAudioOutputRunning | ZornAudioReceiverActive)) &&
             mach_absolute_time() - gStream.ctl->out_written_host < recent &&
             gStream.ctl->out_written < (n + 1ULL) * kPeriodFrames) {
             gStream.ctl->out_late = gStream.ctl->out_late + 1u;
@@ -891,7 +916,7 @@ void runAudioServiceLoop(const Region &gcc, const Region &tlmm, const Region &se
         return true;
     };
 
-    auto startOutput = [&]() {
+    auto startOutput = [&](bool receiverOnly) {
         if (running) return;
         zorn_audio_ar_diag[7] = zorn_audio_ar_diag[7] + 1u;
         for (unsigned pin : kTdmPins) {
@@ -935,21 +960,15 @@ void runAudioServiceLoop(const Region &gcc, const Region &tlmm, const Region &se
         }
         (void)setupClocksAndPins(gcc, tlmm);
         (void)prepareI2c(gcc, se, *geni);
-        if (!sia9187PowerOn(geni, 0x6cu, false)) {
-            failStart(0x25u, static_cast<int32_t>(geni->error_status ? geni->error_status : geni->error));
+        int32_t paErr = 0;
+        if (!applyPaRoute(receiverOnly, &paErr)) {
+            failStart(receiverOnly ? 0x28u : 0x25u, paErr);
             (void)sendStep(ar_graph_command(gpr, sizeof(gpr), kAudioPort, tok, AR_OP_GRAPH_STOP, AR_SG_PLAY), ArBasicResult, AR_OP_GRAPH_STOP);
             (void)sendStep(ar_graph_command(gpr, sizeof(gpr), kAudioPort, tok, AR_OP_GRAPH_STOP, AR_SG_SPEAKER), ArBasicResult, AR_OP_GRAPH_STOP);
             powerOffPAs();
             return;
         }
-        if (!sia9187PowerOn(geni, 0x6du, true)) {
-            failStart(0x26u, static_cast<int32_t>(geni->error_status ? geni->error_status : geni->error));
-            (void)sendStep(ar_graph_command(gpr, sizeof(gpr), kAudioPort, tok, AR_OP_GRAPH_STOP, AR_SG_PLAY), ArBasicResult, AR_OP_GRAPH_STOP);
-            (void)sendStep(ar_graph_command(gpr, sizeof(gpr), kAudioPort, tok, AR_OP_GRAPH_STOP, AR_SG_SPEAKER), ArBasicResult, AR_OP_GRAPH_STOP);
-            powerOffPAs();
-            return;
-        }
-        cfgTlmmGpioOut(tlmm.va, kPinSpkSw, 0);
+        activeReceiverRoute = receiverOnly;
         zorn_audio_stats[1] = 0;
 
         firstPeriod = (framesNow() + kPeriodFrames - 1ULL) / kPeriodFrames;
@@ -966,7 +985,12 @@ void runAudioServiceLoop(const Region &gcc, const Region &tlmm, const Region &se
         running = true;
 
         while (inFlight < kPeriods && submitPeriod(nextPeriod)) ++nextPeriod;
-        __atomic_or_fetch(&gStream.ctl->state, ZornAudioOutputRunning, __ATOMIC_ACQ_REL);
+        if (activeReceiverRoute) {
+            __atomic_or_fetch(&gStream.ctl->state, ZornAudioOutputRunning | ZornAudioReceiverActive, __ATOMIC_ACQ_REL);
+        } else {
+            __atomic_and_fetch(&gStream.ctl->state, ~ZornAudioReceiverActive, __ATOMIC_ACQ_REL);
+            __atomic_or_fetch(&gStream.ctl->state, ZornAudioOutputRunning, __ATOMIC_ACQ_REL);
+        }
         setStage(12);
         mirrorAdspStats();
     };
@@ -974,11 +998,12 @@ void runAudioServiceLoop(const Region &gcc, const Region &tlmm, const Region &se
     auto stopOutput = [&]() {
         if (!running) return;
         running = false;
+        activeReceiverRoute = false;
         powerOffPAs();
         (void)sendStep(ar_graph_command(gpr, sizeof(gpr), kAudioPort, tok, AR_OP_GRAPH_STOP, AR_SG_PLAY), ArBasicResult, AR_OP_GRAPH_STOP);
         (void)sendStep(ar_graph_command(gpr, sizeof(gpr), kAudioPort, tok, AR_OP_GRAPH_STOP, AR_SG_SPEAKER), ArBasicResult, AR_OP_GRAPH_STOP);
         bzero(gStream.outRing, ZORN_AUDIO_RING_FRAMES * ZORN_AUDIO_OUT_CHANNELS * 2u);
-        __atomic_and_fetch(&gStream.ctl->state, ~ZornAudioOutputRunning, __ATOMIC_ACQ_REL);
+        __atomic_and_fetch(&gStream.ctl->state, ~(ZornAudioOutputRunning | ZornAudioReceiverActive), __ATOMIC_ACQ_REL);
         setStage(11);
     };
 
@@ -996,9 +1021,27 @@ void runAudioServiceLoop(const Region &gcc, const Region &tlmm, const Region &se
             continue;
         }
         const uint32_t want = __atomic_load_n(&gStream.want, __ATOMIC_ACQUIRE);
-        if (want & ZornAudioOutputRunning) {
+        const bool wantRun = (want & (ZornAudioOutputRunning | ZornAudioReceiverActive)) != 0u;
+        const bool wantReceiverOnly = (want & ZornAudioReceiverActive) && !(want & ZornAudioOutputRunning);
+        if (wantRun) {
             stopAskedMs = 0;
-            if (!running) startOutput();
+            if (!running) {
+                startOutput(wantReceiverOnly);
+            } else if (activeReceiverRoute != wantReceiverOnly) {
+                int32_t paErr = 0;
+                if (applyPaRoute(wantReceiverOnly, &paErr)) {
+                    activeReceiverRoute = wantReceiverOnly;
+                    if (wantReceiverOnly) {
+                        __atomic_or_fetch(&gStream.ctl->state, ZornAudioReceiverActive, __ATOMIC_ACQ_REL);
+                    } else {
+                        __atomic_and_fetch(&gStream.ctl->state, ~ZornAudioReceiverActive, __ATOMIC_ACQ_REL);
+                    }
+                    printf("ZORN audio route switch: receiver=%u\n", unsigned(wantReceiverOnly));
+                } else {
+                    zorn_audio_stats[1] = static_cast<int32_t>((0x29u << 24) | (static_cast<uint32_t>(paErr) & 0xffffffu));
+                    stopOutput();
+                }
+            }
         } else if (running) {
             if (!stopAskedMs) stopAskedMs = nowMs();
             else if (nowMs() - stopAskedMs >= kKeepMs) {
@@ -1055,7 +1098,7 @@ void runAudioServiceLoop(const Region &gcc, const Region &tlmm, const Region &se
             IOSleep(2);
         } else {
             const uint64_t pingPeriodMs = (pingFail >= 4u) ? 5000ULL : 250ULL;
-            if (!(want & ZornAudioOutputRunning) && (nowMs() - lastPingMs >= pingPeriodMs)) {
+            if (!wantRun && (nowMs() - lastPingMs >= pingPeriodMs)) {
                 sendSpfPing();
             }
             IOSleep(20);
@@ -1128,8 +1171,25 @@ extern "C" int zorn_audio_request(uint32_t selector) {
     case ZornAudioStopOutput:
         __atomic_and_fetch(&gStream.want, ~ZornAudioOutputRunning, __ATOMIC_ACQ_REL);
         return 0;
+    case ZornAudioStartReceiver:
+        __atomic_or_fetch(&gStream.want, ZornAudioReceiverActive, __ATOMIC_ACQ_REL);
+        return 0;
+    case ZornAudioStopReceiver:
+        __atomic_and_fetch(&gStream.want, ~ZornAudioReceiverActive, __ATOMIC_ACQ_REL);
+        return 0;
     default:
         return -1;
+    }
+}
+
+extern "C" void zorn_audio_modem_call_list(const uint32_t *entries, uint32_t count) {
+    static uint32_t lastCount = 0xffffffffu;
+    static uint32_t lastState0 = 0xffffffffu;
+    const uint32_t state0 = (entries && count) ? entries[1] : 0u;
+    if (count != lastCount || state0 != lastState0) {
+        lastCount = count;
+        lastState0 = state0;
+        printf("ZORN audio modem calls: count=%u state0=%u\n", count, state0);
     }
 }
 

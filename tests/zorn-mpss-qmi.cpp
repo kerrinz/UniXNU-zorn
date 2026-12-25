@@ -6,6 +6,7 @@
 #include "../drivers/ZornAudio/ZornMpssRmtfs.h"
 #include "../drivers/ZornAudio/ZornMpssTftp.h"
 #include <cassert>
+#include <cstdio>
 #include <initializer_list>
 #include <cstring>
 static uint64_t now;
@@ -208,11 +209,12 @@ static void testStorage() {
                         QCOM_QRTR_PORT_CTRL,QCOM_QRTR_HELLO};
     receive(&l,nullptr,reinterpret_cast<uint8_t *>(hello),sizeof hello);
     const auto *ad = l.queue[1].data;
-    assert(l.pending == 6 && fs.node == 2 && word(ad+4) == QCOM_QRTR_NEW_SERVER &&
+    assert(l.pending == 7 && fs.node == 2 && word(ad+4) == QCOM_QRTR_NEW_SERVER &&
            word(ad+36) == 14 && word(ad+40) == 1 && word(ad+48) == storagePort);
     l.pending = 0;
-    assert(word(l.queue[4].data+36) == 4096 && word(l.queue[4].data+48) == filePort);
-    assert(word(l.queue[5].data+36) == 60 && word(l.queue[5].data+48) == healthPort);
+    assert(word(l.queue[4].data+36) == imsDcmService && word(l.queue[4].data+48) == imsDcmHostPort);
+    assert(word(l.queue[5].data+36) == 4096 && word(l.queue[5].data+48) == filePort);
+    assert(word(l.queue[6].data+36) == 60 && word(l.queue[6].data+48) == healthPort);
     uint32_t agent[16] = {1,QCOM_QRTR_DATA,2,94,0,25,1,healthPort};
     auto *body = reinterpret_cast<uint8_t *>(agent)+32;
     const uint8_t registration[] = {0,1,0,0x20,0,18,0,0x10,8,0,'m','s','m','_','m','p','s','s',
@@ -994,7 +996,87 @@ static void testCommCenterHybridWds() {
     now = savedNow;
 }
 
+static void testImsDcm() {
+    static_assert(QCOM_QRTR_MAX_LOCAL == 8u && QCOM_QRTR_MAX_REMOTE == 64u);
+    static Link l;
+    memset(&l, 0, sizeof l);
+    imsDcmReset();
+    qcom_qrtr_init(&l.router, 1, queuePacket, &l);
+    l.router.hello_received = 1;
+    l.router.remote_node = 2;
+    l.router.remote_count = 1;
+    l.router.remote[0] = { 1, 1, 2, 55 };
+    assert(qcom_qrtr_add_service(&l.router, imsDcmService, imsDcmInstance, imsDcmHostPort, imsDcmRequest, &l) == 0);
+    l.pending = 0;
+
+    // Build IMSDCM Activate PDP (0x20) request for APN "ims", IPv4 (0), profile 3, sub 0, slot 1, inst 1.
+    auto makeAct = [&](uint8_t *buf, uint32_t seq, uint32_t fam, uint32_t prof) -> uint32_t {
+        unsigned n = 0;
+        buf[n++] = QCOM_QMI_REQUEST; buf[n++] = 0x11; buf[n++] = 0x00;
+        buf[n++] = 0x20; buf[n++] = 0x00; n += 2;
+        buf[n++] = 0x01; buf[n++] = 20; buf[n++] = 0;
+        buf[n++] = 3; buf[n++] = 'i'; buf[n++] = 'm'; buf[n++] = 's';
+        auto p32 = [&](uint32_t v) { memcpy(buf + n, &v, 4); n += 4; };
+        p32(0); p32(2); p32(fam); p32(prof);
+        auto tlv32 = [&](uint8_t id, uint32_t v) { buf[n++] = id; buf[n++] = 4; buf[n++] = 0; p32(v); };
+        tlv32(0x10, seq); tlv32(0x11, 0); tlv32(0x12, 1); tlv32(0x13, 1);
+        const uint16_t tlen = uint16_t(n - 7);
+        memcpy(buf + 5, &tlen, 2);
+        return n;
+    };
+    uint8_t req[80];
+    const uint32_t rlen = makeAct(req, 77, 0, 3);
+    imsDcmRequest(&l, &l.router, imsDcmHostPort, 2, 99, req, rlen);
+    assert(l.pending == 1 && !stalePacket(l.queue[0], nullptr) && l.queue[0].data[32] == QCOM_QMI_RESPONSE && l.queue[0].data[35] == 0x20);
+    assert(word(l.queue[0].data + 42) == 0 && gImsDcm[0].accepted && gImsDcm[0].step == ImsWdsStep::BindSub);
+    l.pending = 0; l.first = 0;
+
+    // Step WDS state machine: BindSub -> BindMux -> SetFamily -> Start -> Settings -> Active.
+    auto replyWds = [&](uint16_t msg, const uint8_t *extra, unsigned elen) {
+        uint8_t pkt[64];
+        memset(pkt, 0, sizeof pkt);
+        unsigned n = 0;
+        pkt[n++] = QCOM_QMI_RESPONSE;
+        pkt[n++] = uint8_t(gImsDcm[0].txn); pkt[n++] = uint8_t(gImsDcm[0].txn >> 8);
+        pkt[n++] = uint8_t(msg); pkt[n++] = uint8_t(msg >> 8);
+        const uint16_t tl = uint16_t(7 + elen);
+        memcpy(pkt + n, &tl, 2); n += 2;
+        pkt[n++] = 0x02; pkt[n++] = 4; pkt[n++] = 0; n += 4;
+        if (extra && elen) { memcpy(pkt + n, extra, elen); n += elen; }
+        imsDcmWdsReceive(l, imsWdsClientBase, 2, 55, pkt, n);
+    };
+    imsDcmPoll(l); assert(l.pending == 1 && !stalePacket(l.queue[0], nullptr) && l.queue[0].data[35] == 0xaf); l.pending = 0; l.first = 0;
+    replyWds(0x00af, nullptr, 0);
+    imsDcmPoll(l); assert(l.pending == 1 && !stalePacket(l.queue[0], nullptr) && l.queue[0].data[35] == 0xa2 && l.queue[0].data[42] == 5); l.pending = 0; l.first = 0;
+    replyWds(0x00a2, nullptr, 0);
+    imsDcmPoll(l); assert(l.pending == 1 && !stalePacket(l.queue[0], nullptr) && l.queue[0].data[35] == 0x4d && l.queue[0].data[42] == 4); l.pending = 0; l.first = 0;
+    replyWds(0x004d, nullptr, 0);
+    imsDcmPoll(l); assert(l.pending == 1 && !stalePacket(l.queue[0], nullptr) && l.queue[0].data[35] == 0x20 && l.queue[0].data[46] == 1 && l.queue[0].data[50] == 3 && l.queue[0].data[54] == 1); l.pending = 0; l.first = 0;
+    const uint8_t htlv[] = { 0x01, 4, 0, 0xaa, 0xbb, 0xcc, 0xdd };
+    replyWds(0x0020, htlv, sizeof htlv);
+    imsDcmPoll(l); assert(l.pending == 1 && !stalePacket(l.queue[0], nullptr) && l.queue[0].data[35] == 0x2d); l.pending = 0; l.first = 0;
+    const uint8_t ip4[] = { 0x1e, 4, 0, 1, 2, 0x10, 0x0a }; // 10.16.2.1 LE
+    replyWds(0x002d, ip4, sizeof ip4);
+    assert(gImsDcm[0].ready && !strcmp(gImsDcm[0].address, "10.16.2.1"));
+    imsDcmPoll(l);
+    assert(gImsDcm[0].indicated && l.pending == 1 && !stalePacket(l.queue[0], nullptr) && l.queue[0].data[32] == QCOM_QMI_INDICATION && l.queue[0].data[35] == 0x20);
+    l.pending = 0; l.first = 0;
+
+    // Clean deactivate sends WDS stop (0x21).
+    const uint8_t deact[] = { QCOM_QMI_REQUEST, 0x12, 0, 0x21, 0, 11, 0, 0x01, 1, 0, 1, 0x10, 4, 0, 1, 0, 0, 0 };
+    imsDcmRequest(&l, &l.router, imsDcmHostPort, 2, 99, deact, sizeof deact);
+    assert(l.pending == 1 && l.queue[0].data[32] == QCOM_QMI_RESPONSE && l.queue[0].data[35] == 0x21 && gImsDcm[0].closing);
+    l.pending = 0; l.first = 0;
+    imsDcmPoll(l);
+    assert(l.pending == 1 && l.queue[0].data[35] == 0x21 && gImsDcm[0].step == ImsWdsStep::Stopping);
+    l.pending = 0; l.first = 0;
+    replyWds(0x0021, nullptr, 0);
+    imsDcmPoll(l);
+    assert(!gImsDcm[0].accepted);
+}
+
 int main() {
+    testImsDcm();
     testEmbeddedOwner();
     testCommCenterHybridWds();
     testFirmwareFlow();
