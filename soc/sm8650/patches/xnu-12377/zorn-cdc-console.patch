@@ -1,0 +1,86 @@
+diff --git a/osfmk/console/serial_console.c b/osfmk/console/serial_console.c
+--- a/osfmk/console/serial_console.c
++++ b/osfmk/console/serial_console.c
+@@ -257,6 +257,10 @@
+ 
+ 	poll = poll || in_debugger;
+ 
++#if DEVELOPMENT || DEBUG
++	extern void zorn_cdc_log_putc(char c);
++	if (c != '\r') { zorn_cdc_log_putc(c); }
++#endif
+ 	if (c == '\n') {
+ 		_cnputc('\r', poll);
+ 	}
+diff --git a/osfmk/kern/debug.c b/osfmk/kern/debug.c
+--- a/osfmk/kern/debug.c
++++ b/osfmk/kern/debug.c
+@@ -1370,6 +1370,10 @@
+ void __attribute__((noinline, optnone))
+ panic_spin_forever(void)
+ {
++#if DEVELOPMENT || DEBUG
++	extern void zorn_cdc_panic_drain(void);
++	zorn_cdc_panic_drain();
++#endif
+ 	for (;;) {
+ #if defined(__arm__) || defined(__arm64__)
+ 		/* On arm32, which doesn't have a WFE timeout, this may not return.  But that should be OK on this path. */
+@@ -1390,6 +1394,10 @@
+ static void
+ kdp_machine_reboot_type(unsigned int type, uint64_t debugger_flags)
+ {
++#if DEVELOPMENT || DEBUG
++	extern void zorn_cdc_panic_drain(void);
++	zorn_cdc_panic_drain();
++#endif
+ 	if ((type == kPEPanicRestartCPU) && (debugger_flags & DEBUGGER_OPTION_SKIP_PANICEND_CALLOUTS)) {
+ 		PEHaltRestart(kPEPanicRestartCPUNoCallouts);
+ 	} else {
+@@ -1531,6 +1539,10 @@
+ 		 * hooked up for embedded
+ 		 */
+ 		SavePanicInfo(debugger_message, debugger_panic_data, debugger_panic_options, debugger_panic_initiator);
++#if DEVELOPMENT || DEBUG
++		extern void zorn_cdc_panic_drain(void);
++		zorn_cdc_panic_drain();
++#endif
+ 
+ #if DEVELOPMENT || DEBUG
+ 		INJECT_NESTED_PANIC_IF_REQUESTED(PANIC_TEST_CASE_RECURPANIC_POSTLOG);
+diff --git a/osfmk/kern/startup.c b/osfmk/kern/startup.c
+--- a/osfmk/kern/startup.c
++++ b/osfmk/kern/startup.c
+@@ -748,6 +748,10 @@
+ 	 */
+ 	kernel_bootstrap_thread_log("mapping_adjust");
+ 	mapping_adjust();
++#if DEVELOPMENT || DEBUG
++	extern void zorn_cdc_early_init(void);
++	zorn_cdc_early_init();
++#endif
+ 
+ 	/*
+ 	 *	Create the clock service.
+@@ -825,6 +829,10 @@
+ 	 * This will start displaying progress to the user, start as early as possible
+ 	 */
+ 	initialize_screen(NULL, kPEAcquireScreen);
++#if DEVELOPMENT || DEBUG
++	extern void zorn_cdc_start(void);
++	zorn_cdc_start();
++#endif
+ 
+ 	/*
+ 	 *	Initialize the shared region module.
+@@ -919,6 +919,10 @@
+ 	 *	Start the user bootstrap.
+ 	 */
+ #ifdef  MACH_BSD
++#if DEVELOPMENT || DEBUG
++	extern void zorn_cdc_stage(const char *tag);
++	zorn_cdc_stage("entering bsd_init");
++#endif
+ 	bsd_init();
+ #endif
+

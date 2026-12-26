@@ -15,7 +15,7 @@ EOF
 
 device=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 upstream="${UNIXNU_ROOT:-$device/../UniXNU}"
-revision=39364ec9148c9d761b64ca0d9921b1d45ea25c18
+revision=ccd2dc1b4e25d518e007812f39ce375164c8cebe
 profile=ios-26.6.2-23G90
 patch="$device/patches/unixnu-release/board-release-backend.patch"
 

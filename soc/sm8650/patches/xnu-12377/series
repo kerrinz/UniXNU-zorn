@@ -1,0 +1,6 @@
+# Official UniXNU xnu-12377 SoC patch series for zorn (SM8650).
+# Supplies the XNU_SHENG_PMGR block in bsd_init.c quoted as context by the OS series'
+# zzz-boot-progress.patch. CONFIG_XNU_SHENG_PMGR remains off on zorn, so it compiles to nothing.
+arch:../../../patches/xnu/sheng-platform-power.patch
+zorn-platform-sleep-hooks.patch
+zorn-cdc-console.patch

@@ -1,0 +1,14 @@
+--- a/osfmk/arm64/cpu.c
++++ b/osfmk/arm64/cpu.c
+@@ -1019,6 +1019,11 @@ cpu_cluster_id(void)
+ 	return getCpuDatap()->cpu_cluster_id;
+ }
+ 
++void (*arm64_platform_sleep_hook)(boolean_t boot_cpu) = NULL;
++boolean_t (*arm64_platform_idle_enter_hook)(cpu_id_t cpu_id, boolean_t no_local_timer,
++    boolean_t (*migrate_local_timers)(void)) = NULL;
++void (*arm64_platform_idle_resume_hook)(cpu_id_t cpu_id) = NULL;
++
+ __attribute__((noreturn))
+ void
+ ml_arm_sleep(void)

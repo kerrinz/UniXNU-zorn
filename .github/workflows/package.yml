@@ -7,6 +7,7 @@ on:
       - 'board.toml'
       - 'configs/**'
       - 'profiles/**'
+      - 'os-profiles/**'
       - 'dts/**'
       - 'soc/**'
       - 'feeds.toml'
@@ -100,7 +101,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: UniXNU/UniXNU
-          ref: 39364ec9148c9d761b64ca0d9921b1d45ea25c18
+          ref: ccd2dc1b4e25d518e007812f39ce375164c8cebe
           path: UniXNU
       - uses: actions/setup-python@v5
         with:

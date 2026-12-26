@@ -21,6 +21,7 @@ description = "Redmi K80 12GB+256GB"
 kit = "zorn"
 
 # Darwin 23.6 kernel. Same unpatched iPad7,1 / 17.7.11 image as UniXNU-sheng.
+# [ipsw], [ipsw.sha256] and [kernel.prelink] are inherited from the selected OS profile.
 # Use UNIXNU_IPSW or the debug builder --ipsw option for a local IPSW.
 [components]
 include = ["ArmDTPlatform", "ArmCpu", "SoftwareAES", "AppleKeyStoreState", "RamBlock", "VerifiedRoot", "GopFramebuffer", "XnuPrelink", "DarwinBoot"]
@@ -28,20 +29,6 @@ include = ["ArmDTPlatform", "ArmCpu", "SoftwareAES", "AppleKeyStoreState", "RamB
 [device_tree]
 source = "device:dts/zorn.dts"
 include_dirs = ["soc:dts"]
-
-[ipsw]
-url = "https://updates.cdn-apple.com/2025SpringFCS/fullrestores/122-77166/DCA6CFE8-90E9-4B92-880D-3DE171798E40/iPad_Pro_HFR_17.7.11_21H461_Restore.ipsw"
-product = "iPad7,1"
-version = "17.7.11"
-build = "21H461"
-device_class = "j120ap"
-chip_id = 0x8011
-board_id = 12
-fetch = ["KernelCache", "DeviceTree", "StaticTrustCache", "Cryptex1,SystemTrustCache"]
-
-[ipsw.sha256]
-"044-76040-038.dmg" = "3f99b859c9728379110b66657c7b15285bcb1925ad8b5726542e2cdcf8b1028d"
-"044-76034-038.dmg" = "b4908cde41d23e6bc05e6af51a2c9eeb00cf0f863a6a18b1600c96a3fd70414f"
 
 # Capacity-relative geometry of dedicated unixnu64 (16777216 blocks).
 # These are not absolute GPT LBAs. Actual identity is storage/unixnu64.json.
@@ -80,48 +67,6 @@ archives = [
   "build-zorn-data.py",
   "build-zorn-display.py",
   "build-zorn-pmgr.py",
-]
-
-# Same restore image and prelink pins as UniXNU-sheng. The addresses belong
-# to that iPad7,1 kernelcache, not to the zorn Mach-O.
-[kernel.prelink]
-tool = "kits/XnuPrelink/emit_prelink.py"
-kernel = "build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837.unstripped.noctf"
-kernelcache_sha256 = "f18b4df865405f2a287b84977d7aca745e056d656d9fc9df1662970ce2969de7"
-slide = "-0x1000000"
-early_security_init = "com.apple.driver.AppleMobileFileIntegrity=0xfffffff005ab4ae0"
-roots = [
-  "com.apple.AppleFSCompression.AppleFSCompressionTypeZlib",
-  "com.apple.driver.AppleARMPlatform",
-  "com.apple.driver.AppleARMWatchdogTimer",
-  "com.apple.driver.AppleAudioClockLibs",
-  "com.apple.driver.AppleEffaceableStorage",
-  "com.apple.driver.AppleIISController",
-  "com.apple.driver.AppleM2ScalerCSCDriver",
-  "com.apple.driver.AppleMobileFileIntegrity",
-  "com.apple.driver.ApplePMGR",
-  "com.apple.driver.IODARTFamily",
-  "com.apple.filesystems.apfs",
-  "com.apple.iokit.CoreAnalyticsFamily",
-  "com.apple.iokit.IOAVFamily",
-  "com.apple.iokit.IOAudio2Family",
-  "com.apple.iokit.IOCECFamily",
-  "com.apple.iokit.IOCryptoAcceleratorFamily",
-  "com.apple.iokit.IOGPUFamily",
-  "com.apple.iokit.IOHDCPFamily",
-  "com.apple.iokit.IOMobileGraphicsFamily",
-  "com.apple.iokit.IOReportFamily",
-  "com.apple.iokit.IOSlowAdaptiveClockingFamily",
-  "com.apple.iokit.IOStorageFamily",
-  "com.apple.iokit.IOSurface",
-  "com.apple.kec.Libm",
-  "com.apple.kec.corecrypto",
-  "com.apple.kext.AppleMatch",
-  "com.apple.kext.CoreTrust",
-  "com.apple.security.AppleImage4",
-  "com.apple.security.sandbox",
-  "com.apple.iokit.IOHIDFamily",
-  "com.apple.iokit.IOHIDEventDriver",
 ]
 
 [firmware]
@@ -193,7 +138,122 @@ unixnu = "../UniXNU"
 
 [package.defconfig]
 "ipados-17.7.11-21H461" = "zorn_union_defconfig"
+"ipados-27.0.1-24A446" = "zorn_ipados27_defconfig"
+"ios-27.0.1-24A446-v57ap" = "zorn_ios27_defconfig"
 "ios-26.6.2-23G90" = "zorn_ios26_defconfig"
+
+[os_overrides."ipados-27.0.1-24A446"]
+# Inherit official 24A446 [ipsw], [kernel.prelink], [adt], [root] and [userdata] from
+# UniXNU/profiles/os/ipados-27.0.1-24A446/profile.toml; drop iPadOS 17-only board overrides.
+remove = [
+  "payload.trust_cache_sha256",
+  "payload.adt.packed_data_ramdisk",
+  "payload.adt.persistent_data",
+  "payload.adt.ipad_identity",
+  "adt.product.string.artwork-display-gamut",
+]
+
+[os_overrides."ipados-27.0.1-24A446".arch]
+page_size = 16384
+
+[os_overrides."ipados-27.0.1-24A446".components]
+include = ["ArmDTPlatform", "ArmCpu", "GopFramebuffer", "AppleKeyStoreState", "XnuPrelink", "DarwinBoot"]
+
+[os_overrides."ipados-27.0.1-24A446".kernel]
+defconfig = "zorn_ipados27_defconfig"
+config_fragments = ["arch:configs/common.config", "os:configs/ipados.config"]
+patch_series = ["arch:patches/xnu/series", "soc:patches/xnu-12377/series", "os:patches/xnu/series"]
+archives = [
+  "build-corecrypto-14.py",
+  "build-corecrypto-14.py --namespace",
+  "component:ArmDTPlatform",
+  "component:ArmCpu",
+  "build-libpthread-kernel.py",
+  "build-zorn-link-stubs.py",
+  "build-zorn-cdc27.py",
+  "component:AppleKeyStoreState",
+  "build-zorn-display27.py",
+  "build-zorn-hid27.py",
+  "build-fileset-release-reference.py --tree . --lto",
+]
+
+[os_overrides."ipados-27.0.1-24A446".kernel.prelink]
+regression_policy = "scripts/policies/ipados-27.0.1-24A446/zorn-prelink-regression.json"
+
+[os_overrides."ipados-27.0.1-24A446".payload]
+volume = "ZORNESP"
+size_mib = 192
+loader = "firmware"
+title = "Boot XNU (iPadOS 27)"
+dram_size = "0x300000000"
+timeout = 5
+kernel_args = ["-v", "serial=3", "debug=0x14e"]
+
+[os_overrides."ipados-27.0.1-24A446".payload.adt]
+chip_id = "8142"
+unique_chip_id = "required"
+owned_memory_size = "0x200000000"
+cpu_regs = "0"
+psci_method = "smc"
+
+[os_overrides."ipados-27.0.1-24A446".adt.chosen.u32]
+kernel-ctrr-to-be-enabled = 0
+
+[os_overrides."ios-27.0.1-24A446-v57ap"]
+# Inherit device os-profiles/ios-27.0.1-24A446-v57ap/profile.toml (iPhone18,3, iPhone 17).
+remove = [
+  "payload.trust_cache_sha256",
+  "payload.adt.packed_data_ramdisk",
+  "payload.adt.persistent_data",
+  "payload.adt.ipad_identity",
+  "adt.product.string.artwork-display-gamut",
+]
+
+[os_overrides."ios-27.0.1-24A446-v57ap".arch]
+page_size = 16384
+
+[os_overrides."ios-27.0.1-24A446-v57ap".components]
+include = ["ArmDTPlatform", "ArmCpu", "GopFramebuffer", "AppleKeyStoreState", "XnuPrelink", "DarwinBoot"]
+
+[os_overrides."ios-27.0.1-24A446-v57ap".kernel]
+defconfig = "zorn_ios27_defconfig"
+config_fragments = ["arch:configs/common.config", "os:configs/ios.config"]
+patch_series = ["arch:patches/xnu/series", "soc:patches/xnu-12377/series", "os:patches/xnu/series"]
+archives = [
+  "build-corecrypto-14.py",
+  "build-corecrypto-14.py --namespace",
+  "component:ArmDTPlatform",
+  "component:ArmCpu",
+  "build-libpthread-kernel.py",
+  "build-zorn-link-stubs.py",
+  "build-zorn-cdc27.py",
+  "component:AppleKeyStoreState",
+  "build-zorn-display27.py",
+  "build-zorn-hid27.py",
+  "build-fileset-release-reference.py --tree . --lto",
+]
+
+[os_overrides."ios-27.0.1-24A446-v57ap".kernel.prelink]
+regression_policy = "scripts/policies/ios-27.0.1-24A446-v57ap/zorn-prelink-regression.json"
+
+[os_overrides."ios-27.0.1-24A446-v57ap".payload]
+volume = "ZORNESP"
+size_mib = 192
+loader = "firmware"
+title = "Boot XNU (iOS 27)"
+dram_size = "0x300000000"
+timeout = 5
+kernel_args = ["-v", "serial=3", "debug=0x14e"]
+
+[os_overrides."ios-27.0.1-24A446-v57ap".payload.adt]
+chip_id = "8150"
+unique_chip_id = "required"
+owned_memory_size = "0x200000000"
+cpu_regs = "0"
+psci_method = "smc"
+
+[os_overrides."ios-27.0.1-24A446-v57ap".adt.chosen.u32]
+kernel-ctrr-to-be-enabled = 0
 
 [os_overrides."ios-26.6.2-23G90"]
 # The archived iPadOS prelink, payload and storage policy do not describe
