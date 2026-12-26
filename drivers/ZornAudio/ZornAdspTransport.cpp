@@ -62,6 +62,10 @@ extern "C" kern_return_t gic_v3_spi_set_enabled_checked(uint32_t,void *,bool);
 
 extern "C" void houji_battery_start(void);
 extern "C" void zorn_audio_register_adsp_channel(void);
+extern "C" void zorn_adsp_notify_modem_up(void) __attribute__((weak_import));
+extern "C" void zorn_adsp_qrtr_replay_to_mpss(void) __attribute__((weak_import));
+extern "C" int zorn_adsp_qrtr_bridge_server(uint32_t type, uint32_t service, uint32_t instance, uint32_t node, uint32_t port) __attribute__((weak_import));
+extern "C" int zorn_adsp_qrtr_bridge_pkt(const uint8_t *pkt, uint32_t len) __attribute__((weak_import));
 // [0] stage (see Stage; negative: the step that failed), [1] last error, [2] IPCC interrupts, [3] the DSP's slave-kernel bits (-1 no
 // item), [4] items (bit 0 SMP2P in 443, 1 out 429, 2 GLINK 478, 3 479, 4 480, 8 our partition, 9 global partition), [5] QMP state | AOSS
 // link bits << 8, [6] RSC DRV id, [7] adsp.mbn KiB, [8] ms from the start call to "ready", [9] GLINK messages in, [10] out, [11] channels
@@ -141,6 +145,39 @@ constexpr unsigned kMpssLines = 256;
 char gMpssLines[kMpssLines][144];
 uint32_t gMpssHead, gMpssTail, gMpssDropped;
 
+constexpr unsigned kVoiceLines = 64;
+char gVoiceLines[kVoiceLines][144];
+uint32_t gVoiceHead, gVoiceTail, gVoiceDropped;
+
+bool isPriorityVoiceLine(const char *s) {
+    return !strncmp(s, "ZORN voice", 10) || !strncmp(s, "ZORN audio", 10) ||
+           !strncmp(s, "K80 ADSP", 8) || !strncmp(s, "K80 QRTR", 8);
+}
+
+void pushVoiceLine(char *text) {
+    const uint32_t head = __atomic_load_n(&gVoiceHead, __ATOMIC_RELAXED);
+    if (head - __atomic_load_n(&gVoiceTail, __ATOMIC_ACQUIRE) >= kVoiceLines) {
+        __atomic_fetch_add(&gVoiceDropped, 1u, __ATOMIC_RELAXED);
+        return;
+    }
+    for (char *c = text; *c; ++c)
+        if (*c == '\r' || *c == '\n') { *c = 0; break; }
+    strlcpy(gVoiceLines[head % kVoiceLines], text, sizeof(gVoiceLines[0]));
+    __atomic_store_n(&gVoiceHead, head + 1, __ATOMIC_RELEASE);
+}
+
+void voiceLog(const char *format, ...) __attribute__((format(printf, 1, 2)));
+void voiceLog(const char *format, ...) {
+    char text[sizeof(gVoiceLines[0])];
+    va_list args;
+    va_start(args, format);
+    const int n = vsnprintf(text, sizeof(text), format, args);
+    va_end(args);
+    if (n <= 0) return;
+    IOLog("%s", text);
+    pushVoiceLine(text);
+}
+
 void mpssLog(const char *format, ...) __attribute__((format(printf, 1, 2)));
 void mpssLog(const char *format, ...) {
     char text[sizeof(gMpssLines[0])];
@@ -150,6 +187,10 @@ void mpssLog(const char *format, ...) {
     va_end(args);
     if (n <= 0) return;
     IOLog("%s", text);
+    if (isPriorityVoiceLine(text)) {
+        pushVoiceLine(text);
+        return;
+    }
     const uint32_t head = __atomic_load_n(&gMpssHead, __ATOMIC_RELAXED);
     if (head - __atomic_load_n(&gMpssTail, __ATOMIC_ACQUIRE) >= kMpssLines) {
         __atomic_fetch_add(&gMpssDropped, 1u, __ATOMIC_RELAXED);
@@ -163,6 +204,14 @@ void mpssLog(const char *format, ...) {
 }
 
 extern "C" unsigned zorn_mpss_packet(char *line, unsigned cap) {
+    const uint32_t vtail = __atomic_load_n(&gVoiceTail, __ATOMIC_RELAXED);
+    if (vtail != __atomic_load_n(&gVoiceHead, __ATOMIC_ACQUIRE)) {
+        const int n = snprintf(line, cap, "%s vdrop=%u\r\n", gVoiceLines[vtail % kVoiceLines],
+                               __atomic_load_n(&gVoiceDropped, __ATOMIC_RELAXED));
+        if (n <= 0 || unsigned(n) >= cap) return 0;
+        __atomic_store_n(&gVoiceTail, vtail + 1, __ATOMIC_RELEASE);
+        return unsigned(n);
+    }
     const uint32_t tail = __atomic_load_n(&gMpssTail, __ATOMIC_RELAXED);
     if (tail == __atomic_load_n(&gMpssHead, __ATOMIC_ACQUIRE)) return 0;
     const int n = snprintf(line, cap, "%s drop=%u\r\n", gMpssLines[tail % kMpssLines],
@@ -189,7 +238,7 @@ constexpr uint32_t kEvSmp2p = 1, kEvGlink = 2, kEvAop = 4, kEvRsc = 8, kEvSend =
 constexpr uint32_t kMpssPid = 1, kMpssClient = 2, kMpssIn = 435, kMpssOut = 428;
 constexpr uint32_t kEvModemState = 32, kEvModemGlink = 64;
 bool gMpssProbe = false; // selected before the worker and IRQ handler start
-constexpr unsigned kClients = 6, kQueue = 8;
+constexpr unsigned kClients = 6, kQueue = 128;
 
 struct Window {IOMemoryMap *map; volatile uint8_t *va;};
 bool mapWindow(Window &w, uint64_t base, uint64_t size, IOOptionBits cache = kIOMapInhibitCache) {
@@ -1085,12 +1134,61 @@ bool observeMpss() {
 #include "ZornMpssStorage.inc"
 #include "ZornMpssQrtr.inc"
 
+extern "C" int zorn_mpss_qrtr_bridge_server(uint32_t type, uint32_t service, uint32_t instance, uint32_t node, uint32_t port) {
+    if (!ModemRouter::link || !ModemRouter::link->router.hello_received || ModemRouter::link->stopping) return -1;
+    if (type != QCOM_QRTR_NEW_SERVER && type != QCOM_QRTR_DEL_SERVER) return -1;
+    uint8_t pkt[52];
+    const uint32_t hdr[8] = {
+        1u, type, ModemRouter::link->router.local_node, QCOM_QRTR_PORT_CTRL,
+        0u, 20u, ModemRouter::link->router.remote_node, QCOM_QRTR_PORT_CTRL
+    };
+    const uint32_t body[5] = { type, service, instance, node, port };
+    for (unsigned i = 0; i < 8u; ++i) {
+        pkt[i * 4u + 0u] = uint8_t(hdr[i]);
+        pkt[i * 4u + 1u] = uint8_t(hdr[i] >> 8);
+        pkt[i * 4u + 2u] = uint8_t(hdr[i] >> 16);
+        pkt[i * 4u + 3u] = uint8_t(hdr[i] >> 24);
+    }
+    for (unsigned i = 0; i < 5u; ++i) {
+        const unsigned o = QCOM_QRTR_HEADER + i * 4u;
+        pkt[o + 0u] = uint8_t(body[i]);
+        pkt[o + 1u] = uint8_t(body[i] >> 8);
+        pkt[o + 2u] = uint8_t(body[i] >> 16);
+        pkt[o + 3u] = uint8_t(body[i] >> 24);
+    }
+    return ModemRouter::queuePacket(ModemRouter::link, pkt, sizeof pkt);
+}
+
+extern "C" int zorn_mpss_qrtr_bridge_pkt(const uint8_t *pkt, uint32_t len) {
+    if (!ModemRouter::link || !ModemRouter::link->router.hello_received || ModemRouter::link->stopping) return -1;
+    if (!pkt || len < QCOM_QRTR_HEADER) return -1;
+    if (ModemRouter::word(pkt + 24u) != ModemRouter::link->router.remote_node) return -1;
+    return ModemRouter::queuePacket(ModemRouter::link, pkt, len);
+}
+
 void service(uint32_t bits) {
     if (gMpssProbe && (bits & (kEvModemState | kEvModemGlink))) observeMpss();
     if (ModemRouter::link) ModemRouter::service();
     if (bits & kEvAop) qcom_qmp_step(&gQmp);
     if (bits & (kEvSmp2p | kEvGlink)) serviceSmp2p();
     if (bits & (kEvGlink | kEvSend)) {applyClients(); serviceGlink();}
+    static uint32_t lastAdspUnknown = 0u, adspUnknownLogs = 0u;
+    if (gGlink.unknown_opens != lastAdspUnknown) {
+        lastAdspUnknown = gGlink.unknown_opens;
+        if (adspUnknownLogs < 4u) {
+            ++adspUnknownLogs;
+            voiceLog("K80 ADSP glink unknown=%u names=%s\n", gGlink.unknown_opens, gGlink.unknown_names);
+        }
+    }
+    static uint32_t lastMpssUnknown = 0u, mpssUnknownLogs = 0u;
+    if (ModemRouter::link && ModemRouter::link->glink.unknown_opens != lastMpssUnknown) {
+        lastMpssUnknown = ModemRouter::link->glink.unknown_opens;
+        if (mpssUnknownLogs < 4u) {
+            ++mpssUnknownLogs;
+            voiceLog("K80 QRTR mpss glink unknown=%u names=%s\n",
+                     ModemRouter::link->glink.unknown_opens, ModemRouter::link->glink.unknown_names);
+        }
+    }
 }
 // Runs events until done() holds or ms pass; returns done().
 template <typename F> bool waitUntil(uint32_t ms, F done) {
@@ -1401,8 +1499,13 @@ extern "C" void houji_adsp_read_crash(void) {
 extern "C" void zorn_mpss_log_line(const char *line) {
     if (!line || !line[0]) return;
     const size_t n = strlen(line);
+    const bool prio = isPriorityVoiceLine(line);
     if (n <= 130) {
-        mpssLog("%s\n", line);
+        if (prio) voiceLog("%s\n", line);
+        else mpssLog("%s\n", line);
+    } else if (prio) {
+        voiceLog("%.130s\n", line);
+        voiceLog("  %s\n", line + 130);
     } else {
         mpssLog("%.130s\n", line);
         mpssLog("  %s\n", line + 130);

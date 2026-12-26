@@ -59,6 +59,10 @@ clang -std=gnu11 -I"$AUDIO" "$TESTS/zorn-mpss-glink.c" "$TMP/QcomGlink.o" "$TMP/
 "$TMP/zorn-mpss-glink"
 echo "PASS zorn-mpss-glink.c"
 
+clang -std=gnu11 -Wall -Wextra -Werror -I"$AUDIO" "$AUDIO/ShengGpr.c" "$AUDIO/ShengAudioReach.c" "$TESTS/zorn-audioreach-voice.c" -o "$TMP/zorn-audioreach-voice"
+"$TMP/zorn-audioreach-voice"
+echo "PASS zorn-audioreach-voice.c"
+
 IPA_INC="$UNIXNU/drivers/QcomBaseband/ipa"
 if [ -d "$IPA_INC" ]; then
   run_cxx zorn-mpss-packets.cpp -I"$IPA_INC"

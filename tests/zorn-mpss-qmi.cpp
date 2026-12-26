@@ -14,6 +14,10 @@ static constexpr unsigned kMillisecondScale = 1;
 static uint64_t mach_absolute_time() { return now; }
 static void clock_interval_to_deadline(unsigned ms, unsigned, uint64_t *until) { *until = now + ms; }
 static unsigned cardsSeen, slotsSeen;
+static void zorn_adsp_notify_modem_up() {}
+static void zorn_adsp_qrtr_replay_to_mpss() {}
+static int zorn_adsp_qrtr_bridge_server(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t) { return 0; }
+static int zorn_adsp_qrtr_bridge_pkt(const uint8_t *, uint32_t) { return 0; }
 static void mpssLog(const char *format, ...) {
     if (strstr(format,"UIM present=")) ++cardsSeen;
     if (strstr(format,"slots present=")) ++slotsSeen;
@@ -1285,4 +1289,12 @@ int main() {
     value = 0;
     reply(l,modeQuery,&value,1);
     assert(mode.online && !mode.canEnable);
+    {
+        Packet bridged = {};
+        bridged.bytes = QCOM_QRTR_HEADER + 8u;
+        const uint32_t hdr[8] = {1u, QCOM_QRTR_DATA, 5u, 0x4001u, 0u, 8u, 0u, 0x4002u};
+        memcpy(bridged.data, hdr, sizeof hdr);
+        assert(!stalePacket(bridged, nullptr));
+        assert(!queuedQuery(l, bridged));
+    }
 }

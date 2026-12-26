@@ -12,15 +12,26 @@ extern "C" {
 #endif
 
 #define AR_APM_IID 1u
+#define AR_VCPM_IID 4u
 #define AR_OP_GRAPH_OPEN 0x01001000u
 #define AR_OP_GRAPH_PREPARE 0x01001001u
 #define AR_OP_GRAPH_START 0x01001002u
 #define AR_OP_GRAPH_STOP 0x01001003u
 #define AR_OP_GRAPH_CLOSE 0x01001004u
 #define AR_OP_SET_CFG 0x01001006u
+#define AR_OP_GET_CFG 0x01001007u
 #define AR_OP_MEM_MAP 0x0100100Cu
 #define AR_OP_MEM_UNMAP 0x0100100Du
+#define AR_OP_REGISTER_MODULE_EVENTS 0x0100100Eu
+#define AR_OP_RSP_GET_CFG 0x02001000u
 #define AR_OP_MEM_MAP_DONE 0x02001001u          /* payload {handle} */
+#define AR_OP_MODULE_EVENT 0x03001000u
+#define AR_EVENT_VOCODER_OPERATING_MODE 0x08001197u
+#define AR_PARAM_REAL_MODULE_ID 0x0800100Bu
+#define AR_PARAM_MFC_OUTPUT_MEDIA_FMT 0x08001024u
+#define AR_PARAM_MODULE_ENABLE 0x08001026u
+#define AR_PARAM_SMART_SYNC_VOICE_PROC_INFO 0x08001027u
+#define AR_PARAM_TTY_MODE 0x08001127u
 #define AR_OP_WRITE 0x0400100Au                 /* DATA_CMD_WR_SH_MEM_EP_DATA_BUFFER_V2 */
 #define AR_OP_WRITE_DONE 0x05001004u
 #define AR_OP_READ 0x0400100Bu                  /* DATA_CMD_RD_SH_MEM_EP_DATA_BUFFER_V2 */
@@ -30,25 +41,62 @@ extern "C" {
 /* Module ids and the instance ids the board topology gives them. */
 #define AR_MOD_WR_SHMEM 0x07001000u
 #define AR_MOD_RD_SHMEM 0x07001001u
+#define AR_MOD_GAIN 0x07001002u
 #define AR_MOD_PCM_CNV 0x07001003u
 #define AR_MOD_PCM_ENC 0x07001004u
 #define AR_MOD_PCM_DEC 0x07001005u
+#define AR_MOD_VOC_ENC 0x07001008u
+#define AR_MOD_VOC_DEC 0x07001009u
 #define AR_MOD_I2S_SINK 0x0700100Au
 #define AR_MOD_TDM_SINK 0x0700100Eu
+#define AR_MOD_SPLITTER 0x07001011u
+#define AR_MOD_MFC 0x07001015u
 #define AR_MOD_CODEC_DMA_SOURCE 0x07001024u
+#define AR_MOD_SAMPLE_SLIP 0x07001035u
+#define AR_MOD_SMART_SYNC 0x0700103Cu
+#define AR_MOD_VOICE_TX_MBOX 0x07001056u
+#define AR_MOD_VOICE_RX_MBOX 0x07001057u
+#define AR_MOD_TRM 0x07001087u
 
 #define AR_SG_PLAY 0x4001u
 #define AR_SG_SPEAKER 0x4005u
 #define AR_SG_CAPTURE 0x4003u
 #define AR_SG_MIC 0x4007u
+#define AR_SG_VOICE_RX_STRM 0x4011u
+#define AR_SG_VOICE_TX_STRM 0x4012u
+#define AR_SG_VOICE_RX_PP 0x4013u
+#define AR_SG_VOICE_TX_PP 0x4014u
+#define AR_SG_VOICE_RX_DEV 0x4015u
+#define AR_SG_VOICE_TAP 0x4016u
+#define AR_SG_VOICE_TX_DEV 0x4017u
 #define AR_IID_PLAY_SHMEM 0x6001u
 #define AR_IID_PLAY_DEC 0x6002u
 #define AR_IID_PLAY_CNV 0x6003u
 #define AR_IID_SPEAKER_I2S 0x6051u
+#define AR_IID_VOICE_TRM 0x6054u
+#define AR_IID_VOICE_TDM 0x6055u
+#define AR_IID_VOICE_RX_MBOX 0x6101u
+#define AR_IID_VOICE_DEC 0x6102u
+#define AR_IID_VOICE_MFC 0x6103u
+#define AR_IID_VOICE_GAIN 0x6104u
+#define AR_IID_VOICE_SPLITTER 0x6105u
+#define AR_IID_VOICE_SS 0x6106u
+#define AR_IID_VOICE_TX_SHMEM 0x6110u
+#define AR_IID_VOICE_TX_DEC 0x6111u
+#define AR_IID_VOICE_TX_CNV 0x6112u
+#define AR_IID_VOICE_ENC 0x6113u
+#define AR_IID_VOICE_TX_MBOX 0x6114u
+#define AR_IID_VOICE_TX_MFC 0x6115u
+#define AR_IID_VOICE_SMART_SYNC 0x6116u
 #define AR_IID_MIC_DMA 0x6070u
 #define AR_IID_CAP_CNV 0x6022u
 #define AR_IID_CAP_ENC 0x6023u
 #define AR_IID_CAP_SHMEM 0x6024u
+
+#define AR_VSID_SIM1 0x11C05000u
+#define AR_VSID_SIM2 0x11DC5000u
+/* Hard earpiece/voice ceiling in Q13 linear format: 2458 / 8192 = 30.00% (-10.46 dB). */
+#define AR_GAIN_Q13_30PCT 0x099Au
 
 typedef struct {
     uint32_t rate;           /* Hz */
@@ -73,9 +121,31 @@ uint32_t ar_open_capture_stream(uint8_t *out, uint32_t capacity, uint32_t port, 
 uint32_t ar_config_capture_stream(uint8_t *out, uint32_t capacity, uint32_t port, uint32_t token, const ArFormat *f);
 /* opcode: AR_OP_GRAPH_PREPARE, _START, _STOP or _CLOSE for the one subgraph sg. */
 uint32_t ar_graph_command(uint8_t *out, uint32_t capacity, uint32_t port, uint32_t token, uint32_t opcode, uint32_t sg);
+uint32_t ar_graph_command_list(uint8_t *out, uint32_t capacity, uint32_t port, uint32_t token, uint32_t opcode, const uint32_t *sgs, uint32_t count);
+/* Voice RX VCPM downlink graph (modem RX mailbox -> vocoder decoder -> MFC -> Gain -> TDM sink). */
+uint32_t ar_open_voice_rx_dev(uint8_t *out, uint32_t capacity, uint32_t port, uint32_t token);
+uint32_t ar_config_voice_rx_dev(uint8_t *out, uint32_t capacity, uint32_t port, uint32_t token, const ArFormat *f, uint16_t lane_mask, uint16_t sync_mode, uint16_t data_delay);
+uint32_t ar_build_voice_rx_stream_payload(uint8_t *payload, uint32_t capacity, uint32_t vsid);
+uint32_t ar_open_oob(uint8_t *out, uint32_t capacity, uint32_t port, uint32_t token, uint64_t dsp_address, uint32_t mem_handle, uint32_t payload_bytes);
+uint32_t ar_config_voice_rx_stream(uint8_t *out, uint32_t capacity, uint32_t port, uint32_t token, const ArFormat *f, uint16_t gain_q13);
+/* VCPM session params & silent Voice TX stream (WR_SHMEM -> PCM_DEC -> PCM_CNV -> VOC_ENC -> TX_MAILBOX). */
+uint32_t ar_config_voice_vcpm(uint8_t *out, uint32_t capacity, uint32_t port, uint32_t token, uint32_t vsid);
+uint32_t ar_get_vcpm_active_cal_keys(uint8_t *out, uint32_t capacity, uint32_t port, uint32_t token, uint32_t sg_id, uint32_t max_pairs);
+uint32_t ar_get_path_delay(uint8_t *out, uint32_t capacity, uint32_t port, uint32_t token, uint32_t src_iid, uint32_t dst_iid);
+uint32_t ar_set_u32_param(uint8_t *out, uint32_t capacity, uint32_t port, uint32_t token, uint32_t iid, uint32_t pid, uint32_t val);
+uint32_t ar_get_u32_param(uint8_t *out, uint32_t capacity, uint32_t port, uint32_t token, uint32_t iid, uint32_t pid, uint32_t body_words);
+uint32_t ar_register_module_event(uint8_t *out, uint32_t capacity, uint32_t port, uint32_t token, uint32_t module_iid, uint32_t event_id, uint32_t is_register);
+uint32_t ar_open_voice_tx_dev(uint8_t *out, uint32_t capacity, uint32_t port, uint32_t token);
+uint32_t ar_build_voice_tx_stream_payload(uint8_t *payload, uint32_t capacity, uint32_t vsid);
+uint32_t ar_config_voice_tx_stream(uint8_t *out, uint32_t capacity, uint32_t port, uint32_t token, const ArFormat *f);
+uint32_t ar_config_voice_tx_shmem(uint8_t *out, uint32_t capacity, uint32_t port, uint32_t token, const ArFormat *f);
+/* Optional Voice RX tap subgraph (splitter out2 -> PCM_CNV -> PCM_ENC -> RD_SHMEM). */
+uint32_t ar_open_voice_tap(uint8_t *out, uint32_t capacity, uint32_t port, uint32_t token);
 /* Maps one physically contiguous region (rounded up to 4 KiB) for the DSP; the answer is AR_OP_MEM_MAP_DONE with the handle. */
 uint32_t ar_map(uint8_t *out, uint32_t capacity, uint32_t port, uint32_t token, uint64_t address, uint32_t bytes);
 uint32_t ar_unmap(uint8_t *out, uint32_t capacity, uint32_t port, uint32_t token, uint32_t handle);
+/* One buffer for a shared memory endpoint (e.g. playback or voice TX); the answer is AR_OP_WRITE_DONE with the same token. */
+uint32_t ar_write_to(uint8_t *out, uint32_t capacity, uint32_t port, uint32_t token, uint32_t dst_iid, uint64_t address, uint32_t handle, uint32_t bytes);
 /* One buffer for the playback shared memory endpoint; the answer is AR_OP_WRITE_DONE with the same token. */
 uint32_t ar_write(uint8_t *out, uint32_t capacity, uint32_t port, uint32_t token, uint64_t address, uint32_t handle, uint32_t bytes);
 /* One empty buffer for the capture shared memory endpoint; the answer is AR_OP_READ_DONE. */
@@ -103,8 +173,9 @@ typedef struct {
     uint32_t handle;                 /* AR_OP_MEM_MAP_DONE */
     uint64_t address;                /* write/read done: the buffer */
     uint32_t data_bytes, offset;     /* read done: bytes filled, starting offset bytes into the buffer */
+    uint32_t param_err, cfg_count, cfg_keys[4], cfg_vals[4]; /* AR_OP_RSP_GET_CFG */
 } ArAnswer;
-enum {ArUnknown = 0, ArBasicResult = 1, ArMapped = 2, ArWriteDone = 3, ArReadDone = 4, ArFrameworkState = 5, ArPrmDone = 6, ArBad = -1};
+enum {ArUnknown = 0, ArBasicResult = 1, ArMapped = 2, ArWriteDone = 3, ArReadDone = 4, ArFrameworkState = 5, ArPrmDone = 6, ArGetCfgRsp = 7, ArBad = -1};
 int ar_parse(const uint8_t *in, uint32_t length, ArAnswer *a);
 
 #ifdef __cplusplus

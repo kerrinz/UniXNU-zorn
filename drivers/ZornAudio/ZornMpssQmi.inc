@@ -250,6 +250,28 @@ void locator(void *ctx, QcomQrtr *router, uint32_t port, uint32_t node, uint32_t
     uint8_t response[512 - QCOM_QRTR_HEADER];
     const auto length = qcom_servloc_answer(domains, sizeof(domains)/sizeof(domains[0]),
                                             data, size, response, sizeof(response));
+    static unsigned servlocLogs;
+    if (servlocLogs < 16u) {
+        char safeName[49];
+        unsigned sLen = 0;
+        QcomQmiMessage req = {};
+        if (!qcom_qmi_parse(data, size, &req)) {
+            uint32_t nbytes = 0;
+            const auto *nptr = qcom_qmi_tlv(&req, 1, &nbytes);
+            while (nbytes && nptr && !nptr[nbytes - 1]) --nbytes;
+            if (nbytes > 48u) nbytes = 48u;
+            for (unsigned i = 0; nptr && i < nbytes; ++i) {
+                const uint8_t c = nptr[i];
+                safeName[sLen++] = (c >= 0x20u && c < 0x7fu) ? char(c) : '?';
+            }
+        }
+        if (!sLen) safeName[sLen++] = '?';
+        safeName[sLen] = 0;
+        const unsigned total = (length >= 19 && response[14] == 0x10)
+            ? (unsigned(response[17]) | (unsigned(response[18]) << 8)) : 0u;
+        ++servlocLogs;
+        mpssLog("K80 QRTR mpss servloc q=%s total=%u len=%u\n", safeName, total, length);
+    }
     if (!length || qcom_qrtr_send_data(router, port, node, from, response, length)) return;
     auto &l = *static_cast<Link *>(ctx);
     constexpr const char *names[] = {"tms/servreg","gps/gps_service","oempd/srv1",
@@ -529,6 +551,7 @@ void state(void *ctx, QcomGlinkChannel *, int up) {
         imsDcmReset();
     }
     mpssLog("K80 MPSS IPCRTR up=%d\n", up);
+    if (up && zorn_adsp_notify_modem_up) zorn_adsp_notify_modem_up();
 }
 
 bool requestShutdown(Link &l) {
@@ -858,6 +881,7 @@ void issueQueries(Link &l) {
 Query *queuedQuery(Link &l, const Packet &msg) {
     const auto *p = msg.data;
     if (msg.bytes < 39) return nullptr;
+    if (word(p+8) != 1u) return nullptr;
     if (word(p+12) == ssctlClient) {
         auto &q = l.shutdown.request;
         return q.queued && q.node == word(p+24) && q.port == word(p+28) &&
@@ -874,6 +898,7 @@ Query *queuedQuery(Link &l, const Packet &msg) {
 // Unmatched client requests can be obsolete after DEL_SERVER. Server
 // responses have no client Query and remain queued until BYE or link loss.
 bool stalePacket(const Packet &msg, const Query *q) {
+    if (msg.bytes >= QCOM_QRTR_HEADER && word(msg.data+8) != 1u) return false;
     if (msg.bytes >= 39 && word(msg.data+4) == QCOM_QRTR_DATA &&
         (word(msg.data+12) == requests[rootQuery].client ||
          word(msg.data+12) == requests[oemQuery].client) && msg.data[35] == 0x23) return false;
@@ -1457,9 +1482,23 @@ void receive(void *ctx, QcomGlinkChannel *, const uint8_t *p, uint32_t n) {
         return;
     }
     const uint32_t type = word(p+4);
-    if (type == QCOM_QRTR_DATA && word(p+24) != l.router.local_node) return;
+    if ((type == QCOM_QRTR_DATA || type == QCOM_QRTR_RESUME_TX) && word(p+24) != l.router.local_node) {
+        int rc = -1;
+        if (zorn_adsp_qrtr_bridge_pkt) rc = zorn_adsp_qrtr_bridge_pkt(p, n);
+        static unsigned crossFailLogs;
+        if (rc != 0 && crossFailLogs++ < 16)
+            mpssLog("K80 QRTR mpss->other type=%u src=%u:%u dst=%u:%u len=%u rc=%d\n",
+                    type, word(p+8), word(p+12), word(p+24), word(p+28), word(p+20), rc);
+        return;
+    }
     if (type == QCOM_QRTR_NEW_SERVER || type == QCOM_QRTR_DEL_SERVER) {
         if (word(p+20) < 20 || word(p+32) != type) return;
+        const uint32_t service = word(p+36);
+        const uint32_t srvNode = word(p+44), srvPort = word(p+48);
+        if ((service || word(p+40) || srvNode || srvPort) && srvNode != l.router.local_node &&
+            zorn_adsp_qrtr_bridge_server) {
+            (void)zorn_adsp_qrtr_bridge_server(type, service, word(p+40), srvNode, srvPort);
+        }
 #ifdef ZORN_QCOM_BASEBAND
         // DPM configures the shared IPA hardware; keep it local. WDA is forwarded so
         // CommCenter can open WDA clients while cbd_board_request_allowed guards WDA_SET_DATA_FORMAT.
@@ -1473,7 +1512,6 @@ void receive(void *ctx, QcomGlinkChannel *, const uint8_t *p, uint32_t n) {
         }
 #endif
         // Filter before the shared 32-entry table fills with unrelated services.
-        const uint32_t service = word(p+36);
         if (type == QCOM_QRTR_NEW_SERVER) {
             ++l.announcements;
             if (service < 128) l.announced[service/32] |= 1u << (service%32);
@@ -1590,6 +1628,8 @@ void receive(void *ctx, QcomGlinkChannel *, const uint8_t *p, uint32_t n) {
         l.storage->node = l.router.remote_node;
         mpssLog("K80 MPSS RMTFS bound node=%u\n",l.storage->node);
     }
+    if (type == QCOM_QRTR_HELLO && zorn_adsp_qrtr_replay_to_mpss)
+        zorn_adsp_qrtr_replay_to_mpss();
     if (type == QCOM_QRTR_BYE) {
         resetStorage(l);
         imsDcmReset();

@@ -991,7 +991,13 @@ static void bb_voice_status_reply(const cbq_result &r, uint32_t dst_port, uint32
     unsigned count = 0u;
     for (unsigned i = 0; i < calls[0]; ++i) {
       const uint8_t *call = calls + 1u + 7u * i;
-      if (call[2] != 2u || (call[4] != 4u && call[4] != 8u)) continue;
+      if (call[1] == 2u || call[1] == 3u || call[1] == 5u) {
+        static unsigned raw_reports;
+        if (__atomic_fetch_add(&raw_reports, 1, __ATOMIC_RELAXED) < 32u)
+          printf("ZORN VOICE raw: sub=%u call=%u state=%u type=%u dir=%u mode=%u\n",
+                 b->sub, call[0], call[1], call[2], call[3], call[4]);
+      }
+      if (call[2] != 0u && call[2] != 2u) continue;
       bb_voice_sub_calls[sub][count * 3u]      = call[0] | (sub << 8);
       bb_voice_sub_calls[sub][count * 3u + 1u] = call[1];
       bb_voice_sub_calls[sub][count * 3u + 2u] = call[3];
