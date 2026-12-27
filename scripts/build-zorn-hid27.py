@@ -187,6 +187,8 @@ hid_probe_src = DEVICE / 'native/display/ZornHidProbe27.cpp'
 hid_obj = OUT / 'ZornHidInput27.o'
 compile_cpp(hid_input_src, hid_obj, ('-I', str(include), '-idirafter', str(sdk_kernel)))
 compile_cpp(hid_probe_src, OUT / 'ZornHidProbe27.o')
+compile_cpp(DEVICE / 'native/display/ZornInputWorker27.cpp', OUT / 'ZornInputWorker27.o',
+            ('-Wno-implicit-int-conversion', '-Wno-sign-conversion', '-I', str(DEVICE / 'native/input'), '-I', str(DEVICE / 'native/ios26/board/include')))
 
 # Audit vtable slots and bind original IOHIDDevice methods.
 slide = int(hid_abi['collection_slide'], 16)
@@ -249,5 +251,5 @@ run([llvm / 'llvm-objcopy', '--remove-section=__DATA,__mod_init_func',
 
 archive = OUT / 'libZornHid27.a'
 archive.unlink(missing_ok=True)
-run(['xcrun', 'ar', 'rcs', archive, hid_late, OUT / 'hid-bindings.o', OUT / 'hid-addresses.o', OUT / 'ZornHidProbe27.o'])
+run(['xcrun', 'ar', 'rcs', archive, hid_late, OUT / 'hid-bindings.o', OUT / 'hid-addresses.o', OUT / 'ZornHidProbe27.o', OUT / 'ZornInputWorker27.o'])
 print(f'ZornHid27 ({OS_PROFILE or "ipados-27.0.1-24A446"}): audited {len(hid_slots)}-slot vtable ({len(hid_bindings)} bindings) -> {archive}')

@@ -10,6 +10,7 @@
 #include <kern/clock.h>
 #include <kern/thread.h>
 #include <kern/sched_prim.h>
+#include <kern/processor.h>
 #include <mach/thread_act.h>
 #include <mach/mach_time.h>
 #include <arm/caches_internal.h>
@@ -25,6 +26,16 @@ extern char *debug_buf_ptr;
 extern unsigned int debug_buf_size;
 extern const char *debugger_message;
 extern int disableConsoleOutput;
+extern volatile uint32_t native_legacy_vsync_calls __attribute__((weak_import));
+extern volatile uint32_t armcpu_smp_running __attribute__((weak_import));
+extern volatile uint32_t armcpu_smp_step[16] __attribute__((weak_import));
+extern volatile uint32_t armcpu_smp_fail[16] __attribute__((weak_import));
+extern uint64_t cpu_ttep;
+extern volatile uint64_t armcpu_ipi_interrupts __attribute__((weak_import));
+extern volatile uint64_t armcpu_ipi_sent __attribute__((weak_import));
+extern uint32_t cs_text_fixup_parsed __attribute__((weak_import));
+extern uint32_t cs_text_fixup_applied __attribute__((weak_import));
+extern void zorn_proc_probe27(void) __attribute__((weak_import));
 extern boolean_t PE_parse_boot_argn(const char *arg_string, void *arg_ptr, int max_arg);
 
 static uint64_t
@@ -833,6 +844,8 @@ zorn_cdc_early_init(void)
 	if (__atomic_exchange_n(&zorn_early_done, 1u, __ATOMIC_ACQ_REL)) {
 		return;
 	}
+	/* Publish cpu_ttep to PoC so PSCI secondary CPUs (MMU off) never read 0. */
+	__asm__ volatile("dc civac, %0\n\tdsb sy\n\tisb" :: "r"(&cpu_ttep) : "memory");
 	mmio.regs = ml_io_map(0x0a600000ul, 0x10000ul);
 	vm_offset_t qs_base = ml_io_map(0x0a6f8000ul, 0x4000ul);
 	mmio.qs = qs_base ? (qs_base + 0x800u) : 0;
@@ -985,10 +998,11 @@ zorn_cdc_thread(void *arg, wait_result_t res)
 {
 	(void)arg;
 	(void)res;
+	thread_bind(master_processor);
 	unsigned wdt_hold_sec = 0;
 	PE_parse_boot_argn("zorn_wdt_hold", &wdt_hold_sec, sizeof(wdt_hold_sec));
-	if (wdt_hold_sec > 300u) {
-		wdt_hold_sec = 300u;
+	if (wdt_hold_sec > 600u) {
+		wdt_hold_sec = 600u;
 	}
 	if (wdt_hold_sec > 0u && !__atomic_load_n(&zorn_in_panic, __ATOMIC_ACQUIRE)) {
 		(void)zorn_wdt_pet_smc();
@@ -997,6 +1011,7 @@ zorn_cdc_thread(void *arg, wait_result_t res)
 	uint64_t next_hb = cnt_now() + hb_interval;
 	uint32_t hb_count = 0;
 	while (!__atomic_load_n(&zorn_in_panic, __ATOMIC_ACQUIRE)) {
+		bool do_proc_probe = false;
 		if (disableConsoleOutput) {
 			disableConsoleOutput = 0;
 		}
@@ -1005,11 +1020,43 @@ zorn_cdc_thread(void *arg, wait_result_t res)
 				uint64_t now = cnt_now();
 				if ((int64_t)(now - next_hb) >= 0) {
 					hb_count++;
+					if ((hb_count % 4u) == 0u) do_proc_probe = true;
 					next_hb = now + hb_interval;
 					log_str("[ZORN27] hb=");
 					log_dec((int64_t)hb_count);
 					log_str(" ev=");
 					log_dec((int64_t)u.events);
+					if (&native_legacy_vsync_calls) {
+						log_str(" vs=");
+						log_dec((int64_t)native_legacy_vsync_calls);
+					}
+					if (&cs_text_fixup_parsed && &cs_text_fixup_applied) {
+						log_str(" fx=");
+						log_dec((int64_t)cs_text_fixup_parsed);
+						zorn_cdc_log_putc('/');
+						log_dec((int64_t)cs_text_fixup_applied);
+					}
+					if (&armcpu_smp_running) {
+						log_str(" smp=");
+						log_dec((int64_t)armcpu_smp_running);
+					}
+					if (hb_count == 1u && &armcpu_smp_step && &armcpu_smp_fail) {
+						log_str(" st=");
+						for (unsigned ci = 1; ci < 8; ++ci) {
+							if (ci > 1) zorn_cdc_log_putc(',');
+							log_dec((int64_t)armcpu_smp_step[ci]);
+							if (armcpu_smp_fail[ci]) {
+								zorn_cdc_log_putc('f');
+								log_dec((int64_t)armcpu_smp_fail[ci]);
+							}
+						}
+					}
+					if (&armcpu_ipi_interrupts && &armcpu_ipi_sent) {
+						log_str(" ipi=");
+						log_dec((int64_t)armcpu_ipi_interrupts);
+						zorn_cdc_log_putc('/');
+						log_dec((int64_t)armcpu_ipi_sent);
+					}
 					if (wdt_hold_sec > 0u) {
 						if (hb_count * 5u <= wdt_hold_sec) {
 							uint64_t wrc = zorn_wdt_pet_smc();
@@ -1024,6 +1071,9 @@ zorn_cdc_thread(void *arg, wait_result_t res)
 				zorn_cdc_service_once();
 			}
 			owner_leave();
+		}
+		if (do_proc_probe && &zorn_proc_probe27 && !__atomic_load_n(&zorn_in_panic, __ATOMIC_ACQUIRE)) {
+			zorn_proc_probe27();
 		}
 		uint64_t tick;
 		clock_interval_to_deadline(1u, NSEC_PER_MSEC, &tick);

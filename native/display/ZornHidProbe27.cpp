@@ -14,6 +14,7 @@ extern kmod_info_t g_kernel_kmod_info;
 kern_return_t OSKextLoadKextWithIdentifier(const char *identifier);
 void zorn_hid_input27_static_init(void) __asm__("__GLOBAL__sub_I_ZornHidInput27.cpp");
 IOService *zorn_hid_input27_allocate(void);
+void zorn_input_worker27_start(void);
 
 volatile uint32_t zorn_hid27_stage;
 volatile int zorn_hid27_family_status = -1;
@@ -75,6 +76,7 @@ void zorn_hid_probe27(void) {
                         device->registerService();
                         zorn_hid27_device = reinterpret_cast<uintptr_t>(device);
                         zorn_hid27_started = 1u;
+                        zorn_input_worker27_start();
                     } else {
                         if (attached) {
                             device->detach(resource);

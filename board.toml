@@ -206,7 +206,6 @@ remove = [
   "payload.adt.packed_data_ramdisk",
   "payload.adt.persistent_data",
   "payload.adt.ipad_identity",
-  "adt.product.string.artwork-display-gamut",
 ]
 
 [os_overrides."ios-27.0.1-24A446-v57ap".arch]
@@ -258,6 +257,9 @@ psci_method = "smc"
 
 [os_overrides."ios-27.0.1-24A446-v57ap".adt.chosen.u32]
 kernel-ctrr-to-be-enabled = 0
+
+[os_overrides."ios-27.0.1-24A446-v57ap".adt.product.string]
+artwork-display-gamut = "P3"
 
 [os_overrides."ios-26.6.2-23G90"]
 # The archived iPadOS prelink, payload and storage policy do not describe

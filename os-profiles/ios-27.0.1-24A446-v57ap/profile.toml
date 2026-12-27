@@ -58,11 +58,23 @@ security-domain = 1
 amfi-only-platform-code = 1
 "board-id" = 8
 
+[adt.defaults.u32]
+"sleep-disabled" = 1
+"vmm-present" = 1
+"kern.maxvnodes" = 66560
+
 [adt.product.string]
 "unique-model" = "V57AP"
 "product-name" = "iPhone 17"
 "product-description" = "iPhone 17"
 "artwork-device-idiom" = "phone"
+"artwork-display-gamut" = "P3"
+
+[adt.buttons.strings]
+"button-names" = ["hold", "voldown", "volup"]
+
+[adt.buttons.u32]
+"home-button-type" = 2
 
 [adt.product.u32]
 "artwork-device-subtype" = 2622
