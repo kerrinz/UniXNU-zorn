@@ -8,7 +8,7 @@
     // remains in the existing board driver, not inferred from this node.
     ufshc { compatible = "qcom,ufshc"; unixnu,adt-name = "ufshc"; };
     // Nominal SKU map, not qualification of all12GiB. Owned XNU window is8GiB.
-    memory@80000000 { device_type = "memory"; reg = <0 0x80000000 3 0>; };
+    memory@80000000 { device_type = "memory"; reg = <0 0x80000000 0x10 0>; };
     reserved-memory {
         #address-cells = <2>;
         #size-cells = <2>;

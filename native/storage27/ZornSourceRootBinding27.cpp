@@ -128,9 +128,34 @@ extern "C" int native_verified_block_volume_device(const char *uuid, dev_t *devi
                  matching->setObject("IOPropertyMatch", properties);
     OSSafeReleaseNULL(wanted);
     OSSafeReleaseNULL(properties);
-    OSIterator *iterator = ready ? IOService::getMatchingServices(matching) : nullptr;
+    if (!ready) {
+        OSSafeReleaseNULL(matching);
+        return 0;
+    }
+    unsigned waited = 0;
+    for (unsigned attempt = 0; attempt < 200; ++attempt) {
+        OSIterator *probe = IOService::getMatchingServices(matching);
+        bool hasBsd = false;
+        if (probe) {
+            while (OSObject *obj = probe->getNextObject()) {
+                IOService *m = OSDynamicCast(IOService, obj);
+                if (m && m->getProperty(kIOBSDNameKey)) {
+                    hasBsd = true;
+                    break;
+                }
+            }
+            probe->release();
+        }
+        if (hasBsd) {
+            break;
+        }
+        waited = attempt + 1;
+        IOSleep(100);
+    }
+    OSIterator *iterator = IOService::getMatchingServices(matching);
     OSSafeReleaseNULL(matching);
     if (!iterator) {
+        printf("[ZORN27] bind: no iterator for %s (waited=%u)\n", uuid, waited);
         return 0;
     }
     unsigned matches = 0;
@@ -163,6 +188,8 @@ extern "C" int native_verified_block_volume_device(const char *uuid, dev_t *devi
         authenticated = true;
     }
     iterator->release();
+    printf("[ZORN27] bind: uuid=%s waited=%u matches=%u auth=%d path=%s\n",
+           uuid, waited, matches, authenticated ? 1 : 0, candidatePath);
     if (!authenticated || matches != 1) {
         return 0;
     }

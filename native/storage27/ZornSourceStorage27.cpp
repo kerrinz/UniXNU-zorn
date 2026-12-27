@@ -27,6 +27,45 @@ extern "C" const OSMetaClass *native_source_storage_parent(void)
     return gStorageParent;
 }
 
+static void zorn_pmgr27_publish(IOService *provider)
+{
+    unsigned mode = 0;
+    if (!PE_parse_boot_argn("pmgr", &mode, sizeof(mode)) || mode != 2) {
+        return;
+    }
+    OSReturn status = OSKextLoadKextWithIdentifier("com.apple.driver.ApplePMGR");
+    if (status != kOSReturnSuccess) {
+        printf("[ZORN27] pmgr: ApplePMGR load failed 0x%x\n", status);
+        return;
+    }
+    const OSSymbol *sym = OSSymbol::withCString("ApplePMGRNub");
+    const OSMetaClass *meta = sym ? OSMetaClass::getMetaClassWithName(sym) : nullptr;
+    OSSafeReleaseNULL(sym);
+    if (!meta) {
+        printf("[ZORN27] pmgr: ApplePMGRNub metaclass missing\n");
+        return;
+    }
+    IOService *nub = OSDynamicCast(IOService, meta->alloc());
+    if (!nub || !nub->init()) {
+        printf("[ZORN27] pmgr: ApplePMGRNub alloc/init failed\n");
+        OSSafeReleaseNULL(nub);
+        return;
+    }
+    if (!nub->attach(provider)) {
+        printf("[ZORN27] pmgr: ApplePMGRNub attach failed\n");
+        OSSafeReleaseNULL(nub);
+        return;
+    }
+    const bool started = nub->start(provider);
+    nub->registerService(kIOServiceSynchronous);
+    OSDictionary *m = IOService::serviceMatching("ApplePMGRNub");
+    IOService *matched = m ? IOService::waitForMatchingService(m, 1000000ULL) : nullptr;
+    OSSafeReleaseNULL(m);
+    printf("[ZORN27] pmgr: ApplePMGRNub=%p started=%d matched=%d\n",
+           nub, started ? 1 : 0, matched == nub ? 1 : 0);
+    OSSafeReleaseNULL(matched);
+}
+
 static void start_data_disk(IOService *provider)
 {
     IORegistryEntry *map = IORegistryEntry::fromPath("/chosen/memory-map", gIODTPlane);
@@ -104,6 +143,7 @@ extern "C" void native_source_storage_start(void)
         panic("ZornSourceStorage27: IOPlatformExpertDevice unavailable");
     }
 
+    zorn_pmgr27_publish(provider);
     printf("[ZORN27] storage: starting ZornUfs27\n");
     if (!zorn_ufs27_start(provider)) {
         panic("ZornSourceStorage27: ZornUfs27 start failed");

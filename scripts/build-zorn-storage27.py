@@ -119,6 +119,7 @@ OSDefineOperatorMethods(IOBlockStorageDevice)
     obj_root = ROOT / "build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837"
     cpp_rec = json.loads((obj_root / "iokit/DEVELOPMENT/IOPlatformExpert.cpo.json").read_text().strip().rstrip(","))
     c_rec = json.loads((obj_root / "osfmk/DEVELOPMENT/startup.o.json").read_text().strip().rstrip(","))
+    bsd_rec = json.loads((obj_root / "bsd/DEVELOPMENT/kern_exec.o.json").read_text().strip().rstrip(","))
 
     unixnu_root = (DEVICE / "../UniXNU").resolve()
     vr_dir = ROOT / "kits/VerifiedRoot" if (ROOT / "kits/VerifiedRoot/include").is_dir() else unixnu_root / "kits/VerifiedRoot"
@@ -146,6 +147,7 @@ OSDefineOperatorMethods(IOBlockStorageDevice)
         DEVICE / "native/storage27/ZornSourceStorage27.cpp",
         DEVICE / "native/storage27/ZornSourceRootPolicies27.cpp",
         DEVICE / "native/storage27/ZornSourceRootBinding27.cpp",
+        DEVICE / "native/storage27/ZornLaunchdPolicy27.c",
         vr_dir / "src/verified_root.c",
         vr_dir / "adapters/xnu_crypto.c",
         anchor,
@@ -154,7 +156,7 @@ OSDefineOperatorMethods(IOBlockStorageDevice)
     objcopy = tool("llvm-objcopy")
     objects = []
     for src in sources:
-        rec = c_rec if src.suffix == ".c" else cpp_rec
+        rec = (bsd_rec if src.name == "ZornLaunchdPolicy27.c" else c_rec) if src.suffix == ".c" else cpp_rec
         dst_obj = OUT / (src.stem + ".o")
         cmd = build_helper.compile_command(rec, src, dst_obj, includes, flags)
         if src == base_cpp:

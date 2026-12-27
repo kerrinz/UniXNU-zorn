@@ -1,0 +1,89 @@
+diff --git a/bsd/kern/lockdown_mode.c b/bsd/kern/lockdown_mode.c
+index 1c104b3..324460f 100644
+--- a/bsd/kern/lockdown_mode.c
++++ b/bsd/kern/lockdown_mode.c
+@@ -83,6 +83,22 @@ STARTUP(EARLY_BOOT, STARTUP_RANK_LAST, lockdown_mode_init_async);
+ STARTUP(EARLY_BOOT, STARTUP_RANK_LAST, lockdown_mode_init);
+ #endif
+ 
++int get_lockdown_mode_state(void);
++
++/*
++ * Darwin 26 libsystem reads Lockdown Mode through this name (os_lockdown_mode_enabled aborts when the
++ * lookup fails). It reports the same state once lockdown_mode_init has run.
++ */
++static int
++sysctl_lockdown_mode_state_public SYSCTL_HANDLER_ARGS
++{
++#pragma unused(oidp, arg1, arg2)
++	int state = get_lockdown_mode_state();
++	return SYSCTL_OUT(req, &state, sizeof(state));
++}
++SYSCTL_PROC(_security_mac, OID_AUTO, lockdown_mode_state_public, CTLTYPE_INT | CTLFLAG_RD | CTLFLAG_LOCKED,
++    0, 0, sysctl_lockdown_mode_state_public, "I", "Lockdown Mode state");
++
+ int
+ get_lockdown_mode_state(void)
+ {
+diff --git a/bsd/kern/kern_newsysctl.c b/bsd/kern/kern_newsysctl.c
+index 20d071c..7b0e929 100644
+--- a/bsd/kern/kern_newsysctl.c
++++ b/bsd/kern/kern_newsysctl.c
+@@ -1920,7 +1920,8 @@ found:
+ 	lck_rw_done(&sysctl_geometry_lock);
+ 
+ #if CONFIG_MACF
+-	if (!from_kernel) {
++	const bool page_size_read = namelen == 2 && name[0] == CTL_HW && name[1] == HW_PAGESIZE && req->newptr == USER_ADDR_NULL;
++	if (!from_kernel && !page_size_read) {
+ 		error = mac_system_check_sysctlbyname(kauth_cred_get(),
+ 		    namestring,
+ 		    name,
+diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
+index a4f494d..52c1448 100644
+--- a/bsd/kern/kern_exec.c
++++ b/bsd/kern/kern_exec.c
+@@ -9239,6 +9239,12 @@ load_init_program(proc_t p)
+ 	int policy_error=sheng_boot_watchdog_policy(p, (uint64_t)scratch_addr);
+ 	if (policy_error) panic("sheng watchdog launch policy failed: %d", policy_error);
+ 	boot_progress_stage("temporary watchdog launch policy ready");
++#else
++	extern int zorn_boot_launchd_policy(void *, uint64_t) __attribute__((weak_import));
++	if (&zorn_boot_launchd_policy) {
++		int policy_error = zorn_boot_launchd_policy(p, (uint64_t)scratch_addr);
++		if (policy_error) printf("[ZORN27] launchd policy rc=%d (continuing)\n", policy_error);
++	}
+ #endif
+ #endif
+ #if CONFIG_MEMORYSTATUS
+
+diff --git a/bsd/kern/kern_exit.c b/bsd/kern/kern_exit.c
+--- a/bsd/kern/kern_exit.c
++++ b/bsd/kern/kern_exit.c
+@@ -2164,6 +2164,26 @@
+ 	}
+ 
+ skipcheck:
++	if (create_corpse == TRUE ||
++	    strcmp(p->p_comm, "backboardd") == 0 ||
++	    strcmp(p->p_comm, "SpringBoard") == 0) {
++		char *zdesc = (p->p_exit_reason != OS_REASON_NULL) ?
++		    exit_reason_get_string_desc(p->p_exit_reason) : NULL;
++		arm_thread_state64_t zts;
++		arm_exception_state64_t zes;
++		mach_msg_type_number_t ztc = ARM_THREAD_STATE64_COUNT;
++		mach_msg_type_number_t zec = ARM_EXCEPTION_STATE64_COUNT;
++		bzero(&zts, sizeof(zts));
++		bzero(&zes, sizeof(zes));
++		(void)thread_getstatus_to_user(self, ARM_THREAD_STATE64, (thread_state_t)&zts, &ztc, TSSF_FLAGS_NONE);
++		(void)thread_getstatus_to_user(self, ARM_EXCEPTION_STATE64, (thread_state_t)&zes, &zec, TSSF_FLAGS_NONE);
++		printf("[ZORN27] exit %s[%d] sig=%d exc=%d/%lld/0x%llx pc=0x%llx lr=0x%llx far=0x%llx esr=0x%x desc=%s\n",
++		    p->p_comm, proc_getpid(p), WTERMSIG(rv),
++		    ut->uu_exception, (long long)ut->uu_code, (unsigned long long)ut->uu_subcode,
++		    (unsigned long long)zts.pc,
++		    (unsigned long long)zts.lr,
++		    (unsigned long long)zes.far, zes.esr, zdesc ? zdesc : "none");
++	}
+ 	if (task_is_driver(task) && PROC_HAS_EXITREASON(p)) {
+ 		IOUserServerRecordExitReason(task, p->p_exit_reason);
+ 	}

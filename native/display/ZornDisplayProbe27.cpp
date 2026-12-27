@@ -297,12 +297,16 @@ void native_legacy_frame_colors_observed(const uint32_t *colors, const uint64_t 
 void native_legacy_swap_validation_observed(bool accepted, unsigned reason, const void *request, const void *surface) {
     (void)request;
     (void)surface;
+    uint32_t n;
     if (accepted) {
-        __atomic_add_fetch(&native_legacy_swap_accepted, 1u, __ATOMIC_RELAXED);
+        n = __atomic_add_fetch(&native_legacy_swap_accepted, 1u, __ATOMIC_RELAXED);
     } else {
-        __atomic_add_fetch(&native_legacy_swap_rejected, 1u, __ATOMIC_RELAXED);
+        n = __atomic_add_fetch(&native_legacy_swap_rejected, 1u, __ATOMIC_RELAXED);
     }
     native_legacy_swap_last_reason = reason;
+    if (n <= 8u || (n % 60u) == 0u) {
+        printf("[ZORN27] display swap %s=%u reason=%u\n", accepted ? "acc" : "rej", n, reason);
+    }
 }
 
 void native_legacy_surface_rejected(uint64_t width, uint64_t height, uint32_t format, uint32_t planes,
@@ -320,9 +324,13 @@ bool native_legacy_prepare_scanout(void) {
 
 void native_legacy_transfer_observed(IOReturn status, const void *request, uint64_t bytes) {
     (void)request;
-    __atomic_add_fetch(&native_legacy_transfer_calls, 1u, __ATOMIC_RELAXED);
+    const uint32_t n = __atomic_add_fetch(&native_legacy_transfer_calls, 1u, __ATOMIC_RELAXED);
     native_legacy_transfer_status = status;
     native_legacy_transfer_bytes = bytes;
+    if (n <= 8u || (n % 60u) == 0u) {
+        printf("[ZORN27] display xfer=%u status=0x%x bytes=%llu\n",
+               n, static_cast<unsigned>(status), static_cast<unsigned long long>(bytes));
+    }
 }
 
 void native_legacy_copy_timing_observed(uint64_t ticks, uint64_t bytes) {

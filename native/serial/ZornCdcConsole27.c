@@ -25,6 +25,21 @@ extern char *debug_buf_ptr;
 extern unsigned int debug_buf_size;
 extern const char *debugger_message;
 extern int disableConsoleOutput;
+extern boolean_t PE_parse_boot_argn(const char *arg_string, void *arg_ptr, int max_arg);
+
+static uint64_t
+zorn_wdt_pet_smc(void)
+{
+	register uint64_t x0 __asm__("x0") = 0x86000007ull;
+	register uint64_t x1 __asm__("x1") = 0;
+	register uint64_t x2 __asm__("x2") = 0;
+	register uint64_t x3 __asm__("x3") = 0;
+	__asm__ volatile("smc #0"
+	                 : "+r"(x0), "+r"(x1), "+r"(x2), "+r"(x3)
+	                 :: "x4", "x5", "x6", "x7", "x8", "x9", "x10", "x11",
+	                    "x12", "x13", "x14", "x15", "x16", "x17", "cc", "memory");
+	return x0;
+}
 
 static inline uint64_t
 cnt_now(void)
@@ -970,6 +985,14 @@ zorn_cdc_thread(void *arg, wait_result_t res)
 {
 	(void)arg;
 	(void)res;
+	unsigned wdt_hold_sec = 0;
+	PE_parse_boot_argn("zorn_wdt_hold", &wdt_hold_sec, sizeof(wdt_hold_sec));
+	if (wdt_hold_sec > 300u) {
+		wdt_hold_sec = 300u;
+	}
+	if (wdt_hold_sec > 0u && !__atomic_load_n(&zorn_in_panic, __ATOMIC_ACQUIRE)) {
+		(void)zorn_wdt_pet_smc();
+	}
 	uint64_t hb_interval = cnt_freq() * 5ull;
 	uint64_t next_hb = cnt_now() + hb_interval;
 	uint32_t hb_count = 0;
@@ -987,6 +1010,15 @@ zorn_cdc_thread(void *arg, wait_result_t res)
 					log_dec((int64_t)hb_count);
 					log_str(" ev=");
 					log_dec((int64_t)u.events);
+					if (wdt_hold_sec > 0u) {
+						if (hb_count * 5u <= wdt_hold_sec) {
+							uint64_t wrc = zorn_wdt_pet_smc();
+							log_str(" wdt=");
+							log_dec((int64_t)wrc);
+						} else if (hb_count * 5u == wdt_hold_sec + 5u) {
+							log_str(" wdt=stop");
+						}
+					}
 					zorn_cdc_log_putc('\n');
 				}
 				zorn_cdc_service_once();
