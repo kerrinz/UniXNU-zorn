@@ -80,15 +80,18 @@ def verify_macho_arm64e(path: Path) -> None:
         raise ValueError(f'Unexpected Mach-O arm64e header in {path}: {hdr}')
 
 
-def auto_find_boot_efi(explicit: Path | None, unixnu: Path) -> Path:
+def auto_find_boot_efi(explicit: Path | None, unixnu: Path, uefi_dir: Path | None = None) -> Path:
     if explicit is not None:
         if not explicit.is_file():
             raise FileNotFoundError(f'--boot-efi not found: {explicit}')
         return explicit.resolve()
-    cands: list[Path] = [
+    cands: list[Path] = []
+    if uefi_dir is not None:
+        cands.append(uefi_dir / 'UniXNU.efi')
+    cands.extend([
+        WORKSPACE / 'out/zorn-ios26-from-scratch/uefi/UniXNU.efi',
         WORKSPACE / 'out/zorn/ios26-feasibility-20261107/build/ios-26.6.2-23G90/manager26-reference/Build/UniXNU/DEBUG_CLANGPDB/AARCH64/UniXNU.efi',
-    ]
-    # Prefer manager26-reference (honors connect_all=false & on_return=reset) over newer ccd2dc1 builds.
+    ])
     for base in (WORKSPACE / 'out/zorn-official-27', WORKSPACE / 'out/zorn-official-ios27'):
         if base.is_dir():
             cands.extend(sorted(base.glob('zorn/*/*/package/Build/Out/AARCH64-DEBUG/UniXNU.efi')))
@@ -97,37 +100,47 @@ def auto_find_boot_efi(explicit: Path | None, unixnu: Path) -> Path:
         if c.is_file():
             return c.resolve()
     raise FileNotFoundError(
-        'Could not locate UniXNU.efi (BOOTAA64.EFI). Build it from official UniXNU '
+        'Could not locate UniXNU.efi (BOOTAA64.EFI). Build it with '
+        'python3 UniXNU-zorn/scripts/build-zorn-ios26-uefi.py --targets all '
         'or pass --boot-efi <path/to/UniXNU.efi>.'
     )
 
 
-def auto_find_darwinboot_efi(explicit: Path | None, unixnu: Path) -> Path:
+def auto_find_darwinboot_efi(explicit: Path | None, unixnu: Path, uefi_dir: Path | None = None) -> Path:
     if explicit is not None:
         if not explicit.is_file():
             raise FileNotFoundError(f'--darwinboot-efi not found: {explicit}')
         return explicit.resolve()
-    cands = [
+    cands: list[Path] = []
+    if uefi_dir is not None:
+        cands.append(uefi_dir / 'DarwinBoot26.efi')
+    cands.extend([
+        WORKSPACE / 'out/zorn-ios26-from-scratch/uefi/DarwinBoot26.efi',
         WORKSPACE / 'out/zorn/ram12-darwinboot26/DarwinBoot26-ram12.efi',
         unixnu / 'build/DarwinBoot/DEBUG_CLANGPDB/AARCH64/DarwinBoot.efi',
-    ]
+    ])
     for c in cands:
         if c.is_file():
             return c.resolve()
     raise FileNotFoundError(
-        'Could not locate DarwinBoot26.efi. Build it with UniXNU/scripts/build-darwinboot.sh '
-        '(or uefi-zorn/scripts/stage-zorn-ram.py) or pass --darwinboot-efi <path>.'
+        'Could not locate DarwinBoot26.efi. Build it with '
+        'python3 UniXNU-zorn/scripts/build-zorn-ios26-uefi.py --targets all '
+        'or pass --darwinboot-efi <path>.'
     )
 
 
-def auto_find_uefi_fd(explicit: Path | None) -> Path:
+def auto_find_uefi_fd(explicit: Path | None, uefi_dir: Path | None = None) -> Path:
     if explicit is not None:
         if not explicit.is_file():
             raise FileNotFoundError(f'--uefi-fd not found: {explicit}')
         return explicit.resolve()
-    cands: list[Path] = [
+    cands: list[Path] = []
+    if uefi_dir is not None:
+        cands.append(uefi_dir / 'SILICIUM_UEFI.fd')
+    cands.extend([
+        WORKSPACE / 'out/zorn-ios26-from-scratch/uefi/SILICIUM_UEFI.fd',
         WORKSPACE / 'out/zorn/mpss-fd415/Build/zorn26Platform/DEBUG_CLANGPDB/FV/SILICIUM_UEFI.fd',
-    ]
+    ])
     zorn_out = WORKSPACE / 'out/zorn'
     if zorn_out.is_dir():
         cands.extend(sorted(zorn_out.glob('SILICIUM_UEFI*.fd'), reverse=True))
@@ -136,7 +149,8 @@ def auto_find_uefi_fd(explicit: Path | None) -> Path:
             return c.resolve()
     raise FileNotFoundError(
         'Could not locate 3 MiB SILICIUM_UEFI.fd. Build it with '
-        'uefi-zorn/scripts/build-zorn-firmware.py or pass --uefi-fd <path>.'
+        'python3 UniXNU-zorn/scripts/build-zorn-ios26-uefi.py --targets all '
+        'or pass --uefi-fd <path>.'
     )
 
 
@@ -276,9 +290,10 @@ def main() -> int:
         raise FileNotFoundError(f'Missing iPhone18,1_26.6.2_23G90_Restore.ipsw: {ipsw}')
 
     verify_macho_arm64e(kernel)
-    boot_efi = auto_find_boot_efi(args.boot_efi, unixnu)
-    darwinboot_efi = auto_find_darwinboot_efi(args.darwinboot_efi, unixnu)
-    uefi_fd = auto_find_uefi_fd(args.uefi_fd)
+    uefi_dir = out_root / 'uefi'
+    boot_efi = auto_find_boot_efi(args.boot_efi, unixnu, uefi_dir)
+    darwinboot_efi = auto_find_darwinboot_efi(args.darwinboot_efi, unixnu, uefi_dir)
+    uefi_fd = auto_find_uefi_fd(args.uefi_fd, uefi_dir)
     verify_pe_aarch64(boot_efi, 'BOOTAA64.EFI')
     verify_pe_aarch64(darwinboot_efi, 'DarwinBoot26.efi')
     if uefi_fd.stat().st_size != UEFI_FD_BYTES:

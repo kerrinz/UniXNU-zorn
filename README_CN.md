@@ -51,6 +51,8 @@ dtc -I dts -O dtb -i UniXNU-zorn/soc/sm8650/dts -o "$PWD/out/zorn.dtb" UniXNU-zo
 
 ### 3. `iOS 26.6.2 (23G90)` 合规从零构建与打包流程
 
+完整端到端步骤请见 **[Redmi K80 iOS 26.6.2 (23G90) 从零构建与上机指南](docs/ios26-from-scratch-guide.md)**（涵盖 `scripts/extract-k80-firmware.py` 机内固件只读提取、`scripts/prepare-zorn-ios26-install.py` IPSW → HFSX 根镜像 / PID 1 / `SHNGDATA` 数据头、`scripts/inspect-k80-device-geometry.py` 按机 GPT 几何绑定、`scripts/build-zorn-ios26-uefi.py` UEFI 三件套源码构建、内核 + NativeMetal 从零编译打包与纯 RAM 上机）。
+
 全新的从零构建链（`scripts/build-zorn-ios26-kernel.py`、`scripts/build-zorn-ios26-adt.py`、`scripts/package-zorn-ios26-boot.py`）会自动按 `profiles/os/ios-26.6.2-23G90/from-scratch-upstreams.json` 锁定拉取公开开源上游，**仅在构建时**从用户本地输入注入闭源固件并动态生成 `ZornAudioBundle26.h`，**零依赖** `UniXNU-houji`、`v371`、`r473` 或任何预构建 `.o` 缓存。
 
 用户需自备的外部输入：
@@ -115,7 +117,7 @@ UniXNU-zorn/scripts/package.sh --os ios-26.6.2-23G90 --no-deps --check --out "$P
 5. 仅执行 **`fastboot boot boot.img`**（临时 RAM 引导，**严禁 `fastboot flash`**）。
 6. 到达 `zorn26_trial_seconds` / 看门狗自动回 Recovery 后，校验 `misc` 8192 字节 SHA-256 与备份一致（如有差异则按前 864 字节恢复）。
 
-硬件安全约束：扬声器与听筒（`Receiver`）输出上限均为 `≤ 30%`，切换 `kPinSpkSw` 前先静音双路 PA。
+硬件安全约束：扬声器与听筒（`Receiver`）输出上限均为 `≤ 30%`，切换 `kPinSpkSw` 前先静音双路 PA。 如需更改或解除 300 秒看门狗定时重启（`zorn26_trial_seconds` / `ZornGpuEarly252.h` / `zmstop` 联动）或三层 `≤ 30%` 扬声器/听筒增益上限，请参阅 [可选自定义：看门狗与音频限幅说明](docs/ios26-from-scratch-guide.md#optional-customization-watchdog-timed-reboot--speakerearpiece-gain-limit)（含硬件烧毁与无自动回 Recovery 风险提示）。
 
 ## 目录结构
 

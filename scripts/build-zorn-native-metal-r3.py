@@ -35,11 +35,21 @@ NATIVE_METAL_DRV = Path(
     or (WORKSPACE / 'NativeMetal')
 )
 TOOL_ROOT = WORKSPACE / 'out/zorn/ios26-feasibility-20261107/toolchains'
-RUST_BIN = Path(os.environ['ZORN_RUST_BIN']) if os.environ.get('ZORN_RUST_BIN') else (
-    TOOL_ROOT / 'rust-nightly-20261103/bin'
-    if (TOOL_ROOT / 'rust-nightly-20261103/bin/rustc').is_file()
-    else Path(shutil.which('rustc') or 'rustc').resolve().parent
-)
+def _detect_rust_bin() -> Path:
+    if os.environ.get('ZORN_RUST_BIN'):
+        return Path(os.environ['ZORN_RUST_BIN']).resolve()
+    local_tc = TOOL_ROOT / 'rust-nightly-20261103/bin'
+    if (local_tc / 'rustc').is_file():
+        return local_tc
+    rustup = shutil.which('rustup')
+    if rustup:
+        res = subprocess.run([rustup, 'which', '--toolchain', 'nightly', 'rustc'], capture_output=True, text=True)
+        if res.returncode == 0 and res.stdout.strip():
+            return Path(res.stdout.strip()).resolve().parent
+    return Path(shutil.which('rustc') or 'rustc').resolve().parent
+
+
+RUST_BIN = _detect_rust_bin()
 TARGET_JSON = Path(os.environ['ZORN_METAL_TARGET_JSON']) if os.environ.get('ZORN_METAL_TARGET_JSON') else (
     REPO / 'profiles/os/ios-26.6.2-23G90/arm64e-apple-ios-pauth.json'
 )
@@ -83,12 +93,29 @@ def find_llvm_tool(name: str) -> str:
     raise FileNotFoundError(f'Missing required LLVM tool: {name}')
 
 
+def _ensure_native_metal_repo() -> Path:
+    if (NATIVE_METAL_DRV / '.git').exists():
+        return NATIVE_METAL_DRV
+    cache = OUT / 'native-metal-upstream'
+    if not (cache / '.git').exists():
+        cache.mkdir(parents=True, exist_ok=True)
+        subprocess.run(['git', 'init', '-q', str(cache)], check=True)
+        subprocess.run(
+            ['git', '-C', str(cache), 'fetch', '--depth=1',
+             'https://github.com/UniXNU/NativeMetal.git', NATIVE_METAL_COMMIT],
+            check=True,
+        )
+        subprocess.run(['git', '-C', str(cache), 'checkout', '--detach', 'FETCH_HEAD'], check=True)
+    return cache
+
+
 def stage_and_patch_source() -> Path:
     src = OUT / 'src'
     OUT.mkdir(parents=True, exist_ok=True)
+    nm_repo = _ensure_native_metal_repo()
     with tempfile.TemporaryFile() as archive:
         subprocess.run(
-            ['git', '-C', str(NATIVE_METAL_DRV), 'archive', '--format=tar', NATIVE_METAL_COMMIT],
+            ['git', '-C', str(nm_repo), 'archive', '--format=tar', NATIVE_METAL_COMMIT],
             stdout=archive, check=True,
         )
         archive.seek(0)
@@ -1594,9 +1621,10 @@ def main() -> None:
         print(f'PASS: staged NativeMetal {NATIVE_METAL_COMMIT[:7]} at {stage_and_patch_source()}')
         return
 
+    legacy_turnip = WORKSPACE / 'out/zorn/turnip-upstream'
     if os.environ.get('ZORN_MESA_ROOT'):
         build_bundle(Path(os.environ['ZORN_MESA_ROOT']).resolve())
-    elif MAINLINE_IR3:
+    elif MAINLINE_IR3 or not (legacy_turnip / 'build' / MESA_COMPILER_LIBS[0]).is_file():
         OUT.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(dir=OUT, prefix='mesa-') as scratch:
             mesa_root = Path(scratch) / 'compiler'
@@ -1607,7 +1635,7 @@ def main() -> None:
             )
             build_bundle(mesa_root)
     else:
-        build_bundle(WORKSPACE / 'out/zorn/turnip-upstream')
+        build_bundle(legacy_turnip)
 
 
 def build_bundle(mesa_root: Path) -> None:
@@ -1632,13 +1660,21 @@ def build_bundle(mesa_root: Path) -> None:
 
     print('[2/5] Building Rust native-metal-v2-ffi (arm64e-apple-ios-pauth, native PAC)...', flush=True)
     rust_target_dir = OUT / 'rust-target'
-    cargo_home = WORKSPACE / 'out/zorn/adreno-metal-upstream/rust-build/cargo-home'
+    local_cargo_cache = WORKSPACE / 'out/zorn/adreno-metal-upstream/rust-build/cargo-home'
+    if os.environ.get('CARGO_HOME'):
+        cargo_home = Path(os.environ['CARGO_HOME']).resolve()
+        use_offline = os.environ.get('CARGO_NET_OFFLINE') == 'true'
+    elif (local_cargo_cache / 'registry').is_dir():
+        cargo_home = local_cargo_cache
+        use_offline = True
+    else:
+        cargo_home = OUT / 'cargo-home'
+        use_offline = False
     cargo_home.mkdir(parents=True, exist_ok=True)
     rust_env = dict(
         os.environ,
         RUSTC=str(RUST_BIN / 'rustc'),
         CARGO_HOME=str(cargo_home),
-        CARGO_NET_OFFLINE='true',
         CARGO_BUILD_JOBS='4',
         CARGO_INCREMENTAL='0',
         IPHONEOS_DEPLOYMENT_TARGET='26.0',
@@ -1649,6 +1685,10 @@ def build_bundle(mesa_root: Path) -> None:
         CFLAGS_arm64e_apple_ios_pauth=f'-target arm64e-apple-ios26.0 -isysroot {sdk}',
         RUSTFLAGS='-Zpointer-authentication=+calls,+return-addresses,+auth-traps,+intrinsics',
     )
+    if use_offline:
+        rust_env['CARGO_NET_OFFLINE'] = 'true'
+    else:
+        rust_env.pop('CARGO_NET_OFFLINE', None)
     subprocess.run(
         [
             str(RUST_BIN / 'cargo'),

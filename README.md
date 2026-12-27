@@ -51,6 +51,8 @@ dtc -I dts -O dtb -i UniXNU-zorn/soc/sm8650/dts -o "$PWD/out/zorn.dtb" UniXNU-zo
 
 ### 3. From-scratch `iOS 26.6.2 (23G90)` kernel & boot image build (DMCA-compliant)
 
+See the **[complete end-to-end from-scratch guide](docs/ios26-from-scratch-guide.md)** (covers firmware extraction via `scripts/extract-k80-firmware.py`, IPSW → HFSX root / PID 1 / `SHNGDATA` via `scripts/prepare-zorn-ios26-install.py`, per-device GPT geometry via `scripts/inspect-k80-device-geometry.py`, UEFI 3-piece build via `scripts/build-zorn-ios26-uefi.py`, kernel + NativeMetal build, and RAM-only boot).
+
 The clean from-scratch pipeline (`scripts/build-zorn-ios26-kernel.py`, `scripts/build-zorn-ios26-adt.py`, `scripts/package-zorn-ios26-boot.py`) fetches pinned open-source upstreams from `profiles/os/ios-26.6.2-23G90/from-scratch-upstreams.json`, injects proprietary firmware **only at build time** from your local inputs, and generates `ZornAudioBundle26.h` at build time — with **zero dependency** on `UniXNU-houji`, `v371`, `r473`, or prebuilt `.o` caches.
 
 User-supplied external inputs:
@@ -115,7 +117,7 @@ Target is **`zorn` / slot `_a`** using the dedicated **64 GiB `unixnu`** partiti
 5. Run **`fastboot boot boot.img`** (temporary RAM boot only — **never `fastboot flash`**).
 6. After the device returns to Recovery (watchdog / `zorn26_trial_seconds`), verify the 8192 B `misc` SHA-256 matches your backup (restore the first 864 B if needed).
 
-Hardware safety limits: both speaker and earpiece (`Receiver`) outputs are clamped at `<= 30%`, and both PAs are muted before toggling `kPinSpkSw`.
+Hardware safety limits: both speaker and earpiece (`Receiver`) outputs are clamped at `<= 30%`, and both PAs are muted before toggling `kPinSpkSw`. For instructions and risks of adjusting or disabling the 300 s watchdog timed reboot (`zorn26_trial_seconds` / `ZornGpuEarly252.h` / `zmstop`) or the 3-layer `<= 30%` speaker/earpiece gain ceiling, see [Optional Customization](docs/ios26-from-scratch-guide.md#optional-customization-watchdog-timed-reboot--speakerearpiece-gain-limit).
 
 ## Repository layout
 

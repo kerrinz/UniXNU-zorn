@@ -349,7 +349,225 @@ def generate_gpu_fw_headers(gpu_fw_dir: Path | None, out_dir: Path) -> Path:
     return gen_dir
 
 
-def generate_root_overlay_pages(out_dir: Path, overlay_receipt: Path | None) -> Path:
+
+def _fmt_u8_array(data: bytes) -> str:
+    return ','.join(f'0x{b:x}' for b in data)
+
+
+def _hfs_volume_uuid_from_image(root_image: Path) -> uuid.UUID:
+    with root_image.open('rb') as f:
+        page = f.read(4096)
+    if len(page) < 1136 or page[1024:1026] != b'HX' or struct.unpack_from('>H', page, 1026)[0] != 5:
+        raise ValueError(f'{root_image}: expected HFSX version 5 volume header')
+    vol_id = page[1128:1136]
+    ns = uuid.UUID('B3E20F39-F292-11D6-97A4-00306543ECAC')
+    digest = bytearray(hashlib.md5(ns.bytes + vol_id).digest())
+    digest[6] = (digest[6] & 0x0f) | 0x30
+    digest[8] = (digest[8] & 0x3f) | 0x80
+    return uuid.UUID(bytes=bytes(digest))
+
+
+def generate_device_geometry_headers(out_dir: Path, geom_path: Path | None) -> tuple[Path | None, dict | None]:
+    """Generate per-device partition & root-window headers when --device-geometry is supplied."""
+    if geom_path is None:
+        return None, None
+    geom = json.loads(geom_path.read_text())
+    gen_dir = out_dir / 'gen-device-headers'
+    gen_dir.mkdir(parents=True, exist_ok=True)
+
+    first_lba = int(geom['unixnu_first_lba'])
+    last_lba = int(geom['unixnu_last_lba'])
+    part_bytes = int(geom.get('unixnu_partition_bytes', (last_lba - first_lba + 1) * 4096))
+    bkp_hdr_lba = int(geom['backup_header_lba'])
+    bkp_ent_lba = int(geom['backup_entries_lba'])
+    entry_count = int(geom.get('gpt_entry_count', 64))
+    log_rel_lba = int(geom.get('log_relative_lba', 2291712))
+    type_bytes = uuid.UUID(geom['unixnu_type_guid']).bytes_le
+    uniq_bytes = uuid.UUID(geom['unixnu_unique_guid']).bytes_le
+
+    mdev_index = int(geom.get('root_mdev_index', 0))
+    root_rel = int(geom['root_relative_byte_start'])
+    root_abs = int(geom['root_absolute_byte_start'])
+    root_bytes = int(geom['root_bytes'])
+    root_blocks = int(geom.get('root_blocks', root_bytes // 4096))
+    data_start = int(geom.get('legacy_data_relative_start', 17179869184))
+    data_end = int(geom.get('legacy_data_relative_end', 25770070016))
+    log_start = log_rel_lba * 4096
+    root_sha_bytes = bytes.fromhex(geom['root_image_sha256'])
+    if len(root_sha_bytes) != 32:
+        raise ValueError('device-geometry.json root_image_sha256 must be 64 hex chars')
+    vol_id_bytes = bytes.fromhex(geom['root_hfs_volume_id_hex'])
+    if len(vol_id_bytes) != 8:
+        raise ValueError('device-geometry.json root_hfs_volume_id_hex must be 16 hex chars')
+    window_bytes = struct.pack('<QQI', root_abs, root_bytes, mdev_index)
+
+    (gen_dir / 'ZornUnixnu64.h').write_text(
+        '// SPDX-License-Identifier: BSD-2-Clause-Patent\n'
+        '// Auto-generated from --device-geometry. Do not commit.\n'
+        '#pragma once\n'
+        '#include <stdint.h>\n'
+        f'static constexpr uint64_t kZornUnixnuFirst = {first_lba}ULL;\n'
+        f'static constexpr uint64_t kZornUnixnuLast = {last_lba}ULL;\n'
+        'static inline uint64_t zornUnixnuLe64(const uint8_t *p)\n'
+        '{\n'
+        '    uint64_t value = 0;\n'
+        '    for (unsigned i = 0; i < 8; ++i) value |= uint64_t(p[i]) << (i * 8);\n'
+        '    return value;\n'
+        '}\n'
+        'static inline const uint8_t *zornUnixnu64Entry(const uint8_t *entries,\n'
+        '    uint32_t count, uint32_t size)\n'
+        '{\n'
+        '    if (!entries || !count || count > 256 || size != 128) return nullptr;\n'
+        f'    const uint8_t type[16] = {{{_fmt_u8_array(type_bytes)}}};\n'
+        f'    const uint8_t guid[16] = {{{_fmt_u8_array(uniq_bytes)}}};\n'
+        '    const char name[] = "unixnu";\n'
+        '    const uint8_t *found = nullptr;\n'
+        '    for (uint32_t index = 0; index < count; ++index) {\n'
+        '        const uint8_t *entry = entries + index * size;\n'
+        '        bool match = true;\n'
+        '        for (unsigned i = 0; i < sizeof(name); ++i)\n'
+        '            if (entry[56 + 2*i] != uint8_t(name[i]) || entry[57 + 2*i]) match = false;\n'
+        '        if (!match) continue;\n'
+        '        if (found) return nullptr;\n'
+        '        for (unsigned i = 0; i < 16; ++i)\n'
+        '            if (entry[i] != type[i] || entry[16+i] != guid[i]) return nullptr;\n'
+        '        if (zornUnixnuLe64(entry + 32) != kZornUnixnuFirst ||\n'
+        '            zornUnixnuLe64(entry + 40) != kZornUnixnuLast ||\n'
+        '            zornUnixnuLe64(entry + 48) != 0) return nullptr;\n'
+        '        found = entry;\n'
+        '    }\n'
+        '    return found;\n'
+        '}\n'
+    )
+
+    (gen_dir / 'ZornPlatformGptPins26.h').write_text(
+        '// SPDX-License-Identifier: BSD-2-Clause-Patent\n'
+        '// Auto-generated from --device-geometry. Do not commit.\n'
+        '#pragma once\n'
+        '#include <libkern/crc.h>\n'
+        '#include <stdint.h>\n'
+        '#include <string.h>\n'
+        '#include "ZornUnixnu64.h"\n\n'
+        'namespace ZornPlatformGpt26 {\n'
+        f'static constexpr uint32_t LogLba = uint32_t(kZornUnixnuFirst + {log_rel_lba}ULL);\n'
+        f'static constexpr uint32_t BackupHeaderLba = {bkp_hdr_lba}U;\n'
+        f'static constexpr uint32_t BackupEntriesLba = {bkp_ent_lba}U;\n'
+        'static_assert(LogLba > kZornUnixnuFirst && LogLba < kZornUnixnuFirst + 4194304 &&\n'
+        '              LogLba <= kZornUnixnuLast, "Original log block must remain outside Data");\n\n'
+        'static inline uint32_t little32(const uint8_t *value)\n'
+        '{\n'
+        '    return uint32_t(value[0]) | uint32_t(value[1]) << 8 |\n'
+        '           uint32_t(value[2]) << 16 | uint32_t(value[3]) << 24;\n'
+        '}\n\n'
+        'static inline bool validLogPartition(const uint8_t *header, const uint8_t *entries,\n'
+        '                                     uint64_t selfLba, uint64_t peerLba, uint64_t entriesLba)\n'
+        '{\n'
+        f'    constexpr unsigned Count = {entry_count}, EntryBytes = 128, HeaderBytes = 92;\n'
+        '    if (!header || !entries || memcmp(header, "EFI PART", 8) ||\n'
+        '        little32(header + 8) != 0x10000 || little32(header + 12) != HeaderBytes ||\n'
+        '        little32(header + 20) || zornUnixnuLe64(header + 24) != selfLba ||\n'
+        '        zornUnixnuLe64(header + 32) != peerLba || zornUnixnuLe64(header + 72) != entriesLba ||\n'
+        '        little32(header + 80) != Count || little32(header + 84) != EntryBytes)\n'
+        '        return false;\n'
+        '    const uint64_t first = zornUnixnuLe64(header + 40), last = zornUnixnuLe64(header + 48);\n'
+        '    if (first < 6 || first > kZornUnixnuFirst || last < kZornUnixnuLast || last >= BackupEntriesLba)\n'
+        '        return false;\n'
+        '    const uint32_t zero = 0;\n'
+        '    uint32_t checksum = crc32(0, header, 16);\n'
+        '    checksum = crc32(checksum, &zero, sizeof(zero));\n'
+        '    checksum = crc32(checksum, header + 20, HeaderBytes - 20);\n'
+        '    if (checksum != little32(header + 16) ||\n'
+        '        crc32(0, entries, Count * EntryBytes) != little32(header + 88))\n'
+        '        return false;\n'
+        '    const uint8_t *unixnu = zornUnixnu64Entry(entries, Count, EntryBytes);\n'
+        '    if (!unixnu) return false;\n'
+        '    constexpr uint8_t EmptyType[16] = {};\n'
+        '    for (unsigned i = 0; i != Count; ++i) {\n'
+        '        const uint8_t *entry = entries + i * EntryBytes;\n'
+        '        if (entry == unixnu || !memcmp(entry, EmptyType, sizeof(EmptyType))) continue;\n'
+        '        const uint64_t begin = zornUnixnuLe64(entry + 32), end = zornUnixnuLe64(entry + 40);\n'
+        '        if (begin < first || end > last || begin > end ||\n'
+        '            (begin <= kZornUnixnuLast && end >= kZornUnixnuFirst) ||\n'
+        '            !memcmp(entry + 16, unixnu + 16, 16))\n'
+        '            return false;\n'
+        '    }\n'
+        '    return true;\n'
+        '}\n\n'
+        'static inline bool primary(const uint8_t *header, const uint8_t *entries)\n'
+        '{\n'
+        '    return validLogPartition(header, entries, 1, BackupHeaderLba, 2);\n'
+        '}\n\n'
+        'static inline bool backup(const uint8_t *header, const uint8_t *entries)\n'
+        '{\n'
+        '    return validLogPartition(header, entries, BackupHeaderLba, 1, BackupEntriesLba);\n'
+        '}\n'
+        '}\n'
+    )
+
+    (gen_dir / 'ZornRootWindow26.h').write_text(
+        '// SPDX-License-Identifier: BSD-2-Clause-Patent\n'
+        '// Auto-generated from --device-geometry. Do not commit.\n'
+        '#pragma once\n'
+        '#include <stdint.h>\n'
+        'namespace ZornRootWindow26 {\n'
+        f'static constexpr int MdevIndex={mdev_index};\n'
+        f'static constexpr uint64_t AbsoluteByteStart={root_abs}ULL;\n'
+        f'static constexpr uint64_t Bytes={root_bytes}ULL;\n'
+        f'static constexpr uint64_t RelativeByteStart={root_rel}ULL;\n'
+        f'static constexpr uint64_t PartitionBytes={part_bytes}ULL;\n'
+        f'static constexpr uint64_t DataStart={data_start}ULL;\n'
+        f'static constexpr uint64_t DataEnd={data_end}ULL;\n'
+        f'static constexpr uint64_t LogStart={log_start}ULL;\n'
+        'static_assert(RelativeByteStart>=DataEnd && RelativeByteStart>=LogStart+4096);\n'
+        'static_assert(RelativeByteStart<=PartitionBytes && Bytes<=PartitionBytes-RelativeByteStart);\n'
+        'static_assert(!(AbsoluteByteStart&4095) && !(Bytes&4095));\n'
+        'static_assert((AbsoluteByteStart>>12)+((Bytes>>12)-1)<=0xffffffffULL);\n'
+        f'static constexpr uint8_t ImageSha256[] = {{{_fmt_u8_array(root_sha_bytes)}}};\n'
+        f'static constexpr uint8_t WindowBytes[] = {{{_fmt_u8_array(window_bytes)}}};\n'
+        'static constexpr uint8_t NativeCompatible[] = {0x56,0x35,0x33,0x41,0x50,0x0,0x69,0x50,0x68,0x6f,0x6e,0x65,0x31,0x38,0x2c,0x31,0x0,0x41,0x70,0x70,0x6c,0x65,0x41,0x52,0x4d,0x0,0x78,0x69,0x61,0x6f,0x6d,0x69,0x2c,0x7a,0x6f,0x72,0x6e,0x0,0x71,0x63,0x6f,0x6d,0x2c,0x73,0x6d,0x38,0x36,0x35,0x30,0x0};\n'
+        '}\n'
+    )
+
+    (gen_dir / 'ZornHfsImage26.h').write_text(
+        '// SPDX-License-Identifier: BSD-2-Clause-Patent\n'
+        '// Auto-generated from --device-geometry. Do not commit.\n'
+        '#pragma once\n'
+        '#include <stddef.h>\n'
+        '#include <stdint.h>\n'
+        'namespace ZornHfsImage26 {\n'
+        f'static constexpr uint64_t Bytes = {root_bytes}ULL;\n'
+        f'static constexpr uint32_t Blocks = {root_blocks}U;\n'
+        'static constexpr size_t HeaderExtent = 1136;\n'
+        'static inline bool window(int index, uint64_t start, uint64_t bytes) {\n'
+        '    constexpr int SourceMdevSlots = 16;\n'
+        '    const uint64_t first = start >> 12, blocks = bytes >> 12;\n'
+        '    return !(index < 0 || index >= SourceMdevSlots || (start & 4095) ||\n'
+        '        bytes != Bytes || first > 0xffffffffULL ||\n'
+        '        !blocks || blocks - 1 > 0xffffffffULL - first);\n'
+        '}\n'
+        'static inline uint32_t be32(const uint8_t *p) {\n'
+        '    return uint32_t(p[0]) << 24 | uint32_t(p[1]) << 16 | uint32_t(p[2]) << 8 | p[3];\n'
+        '}\n'
+        'static inline bool header(const uint8_t *page, size_t size) {\n'
+        '    if (!page || size < HeaderExtent) return false;\n'
+        f'    const uint8_t volume[] = {{{_fmt_u8_array(vol_id_bytes)}}};\n'
+        "    if (page[1024] != 'H' || page[1025] != 'X' || page[1026] || page[1027] != 5 ||\n"
+        '        be32(page + 1064) != 4096 || be32(page + 1068) != Blocks) return false;\n'
+        '    for (unsigned i = 0; i < sizeof(volume); ++i)\n'
+        '        if (page[1128 + i] != volume[i]) return false;\n'
+        '    return true;\n'
+        '}\n'
+        '}\n'
+    )
+    print(
+        f'[geom] generated {gen_dir} (unixnu={first_lba}..{last_lba}, '
+        f'bkp={bkp_hdr_lba}/{bkp_ent_lba}, uuid={geom["root_volume_uuid"]})',
+        flush=True,
+    )
+    return gen_dir, geom
+
+
+def generate_root_overlay_pages(out_dir: Path, overlay_receipt: Path | None, gen_dev_dir: Path | None = None) -> Path:
     gen_dir = out_dir / 'gen-fw-headers'
     gen_dir.mkdir(parents=True, exist_ok=True)
     target = gen_dir / 'ZornRootReadPages447.inc'
@@ -360,7 +578,7 @@ def generate_root_overlay_pages(out_dir: Path, overlay_receipt: Path | None) -> 
         gen_mod['generate'](
             overlay_receipt,
             receipt_sha,
-            REPO / 'native/ios26/board/include/ZornRootWindow26.h',
+            (gen_dev_dir / 'ZornRootWindow26.h') if gen_dev_dir is not None else (REPO / 'native/ios26/board/include/ZornRootWindow26.h'),
             target,
         )
         print(f'[overlay] generated {target} from {overlay_receipt}', flush=True)
@@ -463,11 +681,14 @@ def make_common_env(up: dict[str, Path], out_dir: Path) -> dict[str, str]:
 
 
 def make_xnu_args(up: dict[str, Path], out_dir: Path, sdk: Path, bison: Path, jobs: int,
-                  target: str = 'all') -> list[str]:
+                  target: str = 'all', gen_dev_dir: Path | None = None) -> list[str]:
     xnu_src = out_dir / 'xnu-src'
     ks_dir = out_dir / 'kernel-support'
     compat_hdr = up['hakios'] / 'base/xnu-deps/hostinc/xnu_clang_compat.h'
-    extra_incs = [
+    extra_incs = []
+    if gen_dev_dir is not None:
+        extra_incs.append(gen_dev_dir)
+    extra_incs.extend([
         ks_dir / 'include',
         out_dir / 'gen-fw-headers',
         out_dir / 'audio-hal',
@@ -479,7 +700,7 @@ def make_xnu_args(up: dict[str, Path], out_dir: Path, sdk: Path, bison: Path, jo
         REPO / 'native/audio',
         REPO / 'native/input',
         REPO / 'native/ios26',
-    ]
+    ])
     cflags_extra = [
         '-include', str(compat_hdr),
         '-DZORN_RAM_PANIC_LOG238=1',
@@ -666,7 +887,7 @@ def stage_support(up: dict[str, Path], out_dir: Path, sdk: Path, bison: Path, jo
 
 
 def stage_xnu(up: dict[str, Path], out_dir: Path, sdk: Path, bison: Path, jobs: int,
-              gpu_fw_dir: Path | None = None) -> None:
+              gpu_fw_dir: Path | None = None, gen_dev_dir: Path | None = None) -> None:
     generate_gpu_fw_headers(gpu_fw_dir, out_dir)
     generate_audio_hal_header(out_dir)
     logs = out_dir / 'logs'
@@ -674,7 +895,7 @@ def stage_xnu(up: dict[str, Path], out_dir: Path, sdk: Path, bison: Path, jobs: 
     env = make_common_env(up, out_dir)
     print(f'[xnu] building DEVELOPMENT_ARM64_ZORN (-j{jobs})', flush=True)
     log = logs / 'xnu-build.log'
-    res = run(make_xnu_args(up, out_dir, sdk, bison, jobs, target='all'),
+    res = run(make_xnu_args(up, out_dir, sdk, bison, jobs, target='all', gen_dev_dir=gen_dev_dir),
               env=env, log=log, check=False)
     obj_root = out_dir / 'obj26/DEVELOPMENT_ARM64_ZORN'
     sub_counts = {}
@@ -711,7 +932,8 @@ def expand_token(s: str, *, repo: Path, unixnu: Path, xnu_src: Path, objroot: Pa
 
 
 def stage_board(up: dict[str, Path], out_dir: Path, unixnu: Path, sdk: Path, jobs: int,
-                gpu_fw_dir: Path | None = None, root_overlay_receipt: Path | None = None) -> None:
+                gpu_fw_dir: Path | None = None, root_overlay_receipt: Path | None = None,
+                gen_dev_dir: Path | None = None) -> None:
     manifest = json.loads(BOARD_MANIFEST.read_text())
     units = manifest['units']
     xnu_src = out_dir / 'xnu-src'
@@ -722,7 +944,7 @@ def stage_board(up: dict[str, Path], out_dir: Path, unixnu: Path, sdk: Path, job
     logs = out_dir / 'logs/board'
     logs.mkdir(parents=True, exist_ok=True)
     gen_fw_dir = generate_gpu_fw_headers(gpu_fw_dir, out_dir)
-    generate_root_overlay_pages(out_dir, root_overlay_receipt)
+    generate_root_overlay_pages(out_dir, root_overlay_receipt, gen_dev_dir=gen_dev_dir)
     vr_dir = out_dir / 'verified-root-policy'
 
     compat_hdr = up['hakios'] / 'base/xnu-deps/hostinc/xnu_clang_compat.h'
@@ -775,7 +997,9 @@ def stage_board(up: dict[str, Path], out_dir: Path, unixnu: Path, sdk: Path, job
         for fl in unit.get('flags', []):
             if fl not in cmd:
                 cmd.append(fl)
-        # Prefer generated build-time GPU firmware headers and verified-root policy headers.
+        # Prefer per-device geometry headers, build-time GPU firmware headers, and verified-root headers.
+        if gen_dev_dir is not None:
+            cmd.extend(['-I', str(gen_dev_dir)])
         cmd.extend(['-I', str(gen_fw_dir)])
         if vr_dir.is_dir() and (vr_dir / 'ZornVerifiedRootTable26.h').is_file():
             cmd.extend(['-I', str(vr_dir)])
@@ -824,7 +1048,8 @@ def stage_board(up: dict[str, Path], out_dir: Path, unixnu: Path, sdk: Path, job
     print(f'[board] PASS: {len(units)}/{len(units)} units compiled into {board_out}', flush=True)
 
 
-def stage_storage(up: dict[str, Path], out_dir: Path, sdk: Path, jobs: int) -> None:
+def stage_storage(up: dict[str, Path], out_dir: Path, sdk: Path, jobs: int,
+                  gen_dev_dir: Path | None = None) -> None:
     st_src = up['iostorage']
     st_out = out_dir / 'storage-objs'
     hdr_dir = st_out / 'headers/include/IOKit/storage'
@@ -879,6 +1104,7 @@ def stage_storage(up: dict[str, Path], out_dir: Path, sdk: Path, jobs: int) -> N
         '-DDRIVER_PRIVATE', '-DIOKIT_KERNEL_PRIVATE', '-DDRIVERKIT_PRIVATE=1',
         '-DASSERT=1', '-D__IIG_KEXT__=1',
         '-Xclang', '-target-feature', '-Xclang', '+pan',
+        *(['-I', str(gen_dev_dir)] if gen_dev_dir is not None else []),
         '-I', str(st_out / 'headers/include'),
         '-I', str(gen_dir),
         '-I', str(st_src),
@@ -920,7 +1146,7 @@ def stage_storage(up: dict[str, Path], out_dir: Path, sdk: Path, jobs: int) -> N
     print(f'[storage] PASS: {len(tasks)}/{len(tasks)} objects compiled into {st_out}', flush=True)
 
 
-def _generate_dev_root_policy(vr_dir: Path, root_image: Path | None) -> tuple[Path, Path, uuid.UUID, int, str]:
+def _generate_dev_root_policy(vr_dir: Path, root_image: Path | None, volume_uuid: str | None = None) -> tuple[Path, Path, uuid.UUID, int, str]:
     """Generate a VerifiedRoot table + ephemeral RSA-3072 signed manifest (for fresh/dev builds)."""
     table_path = vr_dir / 'verified-root-read-table.bin'
     table_digest = hashlib.sha256()
@@ -941,7 +1167,12 @@ def _generate_dev_root_policy(vr_dir: Path, root_image: Path | None) -> tuple[Pa
         table_path.write_bytes(d)
     table_sha = table_digest.hexdigest()
     table_bytes = table_path.stat().st_size
-    vol_uuid = uuid.UUID('076e22f1-2ac1-3cc9-8bcd-c7c03b76f32b')
+    if volume_uuid is not None:
+        vol_uuid = uuid.UUID(volume_uuid)
+    elif root_image is not None:
+        vol_uuid = _hfs_volume_uuid_from_image(root_image)
+    else:
+        vol_uuid = uuid.UUID('076e22f1-2ac1-3cc9-8bcd-c7c03b76f32b')
     generation = 1
 
     # Generate ephemeral RSA-3072 keypair via openssl (matches VerifiedRoot 395 B public key format?
@@ -972,7 +1203,8 @@ def _generate_dev_root_policy(vr_dir: Path, root_image: Path | None) -> tuple[Pa
 
 
 def stage_verified_root(up: dict[str, Path], sources_dir: Path, out_dir: Path, sdk: Path,
-                        *, receipt_path: Path | None, root_image: Path | None, dev_policy: bool) -> None:
+                        *, receipt_path: Path | None, root_image: Path | None, dev_policy: bool,
+                        volume_uuid: str | None = None) -> None:
     vr_dir = out_dir / 'verified-root-policy'
     logs = out_dir / 'logs/verified-root'
     vr_dir.mkdir(parents=True, exist_ok=True)
@@ -1020,7 +1252,7 @@ def stage_verified_root(up: dict[str, Path], sources_dir: Path, out_dir: Path, s
         # (matching build-root-read-table.py)
         _ = table_digest_bytes
     elif root_image is not None or dev_policy:
-        manifest, key, vol_uuid, generation, table_sha = _generate_dev_root_policy(vr_dir, root_image)
+        manifest, key, vol_uuid, generation, table_sha = _generate_dev_root_policy(vr_dir, root_image, volume_uuid=volume_uuid)
         table_path = vr_dir / 'verified-root-read-table.bin'
         table_bytes = table_path.stat().st_size
     else:
@@ -1287,7 +1519,7 @@ def stage_audio(out_dir: Path, unixnu: Path, sdk: Path, c_rec: Path, cxx_rec: Pa
     print(f'[audio] PASS: {len(objs)} objects built into {audio_out}', flush=True)
 
 
-def stage_bundles(out_dir: Path, mesa_root: Path | None, rust_bin: Path | None) -> None:
+def stage_bundles(up: dict[str, Path], unixnu: Path, out_dir: Path, mesa_root: Path | None, rust_bin: Path | None) -> None:
     logs = out_dir / 'logs/bundles'
     logs.mkdir(parents=True, exist_ok=True)
     poster_out = out_dir / 'poster-init'
@@ -1301,6 +1533,8 @@ def stage_bundles(out_dir: Path, mesa_root: Path | None, rust_bin: Path | None) 
     env = os.environ.copy()
     env.update({
         'UNIXNU_WORKSPACE': str(REPO.parent),
+        'UNIXNU_UPSTREAM': str(unixnu),
+        'UNIXNU_NATIVE_METAL_DRV': str(up['native_metal']),
         'ZORN_METAL_SCOPED_V1': '1',
         'ZORN_METAL_GMEM5_FB': '1',
         'ZORN_METAL_TILE64K': '1',
@@ -1529,6 +1763,7 @@ def main() -> int:
     parser.add_argument('--ipsw', type=Path, default=None, help='path to iPhone18,1_26.6.2_23G90_Restore.ipsw')
     parser.add_argument('--root-policy-receipt', type=Path, default=None, help='signed-root-policy-input.json')
     parser.add_argument('--root-image', type=Path, default=None, help='HFSX root image for dev VerifiedRoot table')
+    parser.add_argument('--device-geometry', type=Path, default=None, help='per-device device-geometry.json from inspect-k80-device-geometry.py')
     parser.add_argument('--dev-root-policy', action='store_true', help='generate synthetic VerifiedRoot policy for link smoke test')
     parser.add_argument('--mesa-root', type=Path, default=None, help='prebuilt arm64e iOS26 Mesa compiler dir')
     parser.add_argument('--rust-bin', type=Path, default=None, help='rust nightly bin dir for NativeMetal')
@@ -1572,6 +1807,9 @@ def main() -> int:
 
     print(f'[init] out={out_dir} sdk={sdk} bison={bison} jobs={args.jobs}', flush=True)
     up = resolve_upstreams(sources_dir, unixnu)
+    gen_dev_dir, dev_geom = generate_device_geometry_headers(
+        out_dir, args.device_geometry.resolve() if args.device_geometry else None
+    )
 
     if args.stage in ('prepare', 'all'):
         stage_prepare(up, out_dir)
@@ -1579,22 +1817,25 @@ def main() -> int:
         stage_support(up, out_dir, sdk, bison, args.jobs)
     if args.stage in ('xnu', 'all'):
         stage_xnu(up, out_dir, sdk, bison, args.jobs,
-                  gpu_fw_dir=args.gpu_fw.resolve() if args.gpu_fw else None)
+                  gpu_fw_dir=args.gpu_fw.resolve() if args.gpu_fw else None,
+                  gen_dev_dir=gen_dev_dir)
     if args.stage in ('verified-root', 'all'):
         stage_verified_root(
             up, sources_dir, out_dir, sdk,
             receipt_path=args.root_policy_receipt.resolve() if args.root_policy_receipt else None,
             root_image=args.root_image.resolve() if args.root_image else None,
             dev_policy=args.dev_root_policy,
+            volume_uuid=dev_geom['root_volume_uuid'] if dev_geom else None,
         )
     if args.stage in ('board', 'all'):
         stage_board(
             up, out_dir, unixnu, sdk, args.jobs,
             gpu_fw_dir=args.gpu_fw.resolve() if args.gpu_fw else None,
             root_overlay_receipt=args.root_overlay_receipt.resolve() if args.root_overlay_receipt else None,
+            gen_dev_dir=gen_dev_dir,
         )
     if args.stage in ('storage', 'all'):
-        stage_storage(up, out_dir, sdk, args.jobs)
+        stage_storage(up, out_dir, sdk, args.jobs, gen_dev_dir=gen_dev_dir)
     if args.stage in ('wifi', 'all'):
         stage_wifi(out_dir, sdk, [p.resolve() for p in args.wifi_fw], args.jobs)
     if args.stage in ('iris', 'all'):
@@ -1605,6 +1846,8 @@ def main() -> int:
         stage_audio(out_dir, unixnu, sdk, c_rec, cxx_rec, args.ipsw.resolve() if args.ipsw else None)
     if args.stage in ('bundles', 'all'):
         stage_bundles(
+            up,
+            unixnu,
             out_dir,
             args.mesa_root.resolve() if args.mesa_root else None,
             args.rust_bin.resolve() if args.rust_bin else None,

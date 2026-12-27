@@ -2,9 +2,9 @@
 // Uses the mechanically extracted native read core and its actual shared
 // producer state; no replacement provider, mapped address or success stub.
 #include "ZornHfsRoot26.h"
-#include "ZornHfsImage26.h"
+#include <ZornHfsImage26.h>
 #include "ZornRootReadOverlay447.h"
-#include "ZornRootWindow26.h"
+#include <ZornRootWindow26.h>
 #include "ZornRootReadPages447.inc"
 #include "ZornVerifiedRootRead26.inc"
 #include "ZornPlatformRecordIo26.h"
