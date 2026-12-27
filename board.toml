@@ -213,7 +213,7 @@ remove = [
 page_size = 16384
 
 [os_overrides."ios-27.0.1-24A446-v57ap".components]
-include = ["ArmDTPlatform", "ArmCpu", "GopFramebuffer", "AppleKeyStoreState", "XnuPrelink", "DarwinBoot"]
+include = ["ArmDTPlatform", "ArmCpu", "RamBlock", "VerifiedRoot", "GopFramebuffer", "AppleKeyStoreState", "XnuPrelink", "DarwinBoot"]
 
 [os_overrides."ios-27.0.1-24A446-v57ap".kernel]
 defconfig = "zorn_ios27_defconfig"
@@ -227,11 +227,15 @@ archives = [
   "build-libpthread-kernel.py",
   "build-zorn-link-stubs.py",
   "build-zorn-cdc27.py",
+  "build-zorn-storage27.py",
   "component:AppleKeyStoreState",
   "build-zorn-display27.py",
   "build-zorn-hid27.py",
   "build-fileset-release-reference.py --tree . --lto",
 ]
+
+[os_overrides."ios-27.0.1-24A446-v57ap".kernel.embedded_components]
+RamBlock = "build-zorn-storage27.py"
 
 [os_overrides."ios-27.0.1-24A446-v57ap".kernel.prelink]
 regression_policy = "scripts/policies/ios-27.0.1-24A446-v57ap/zorn-prelink-regression.json"
