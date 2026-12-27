@@ -13,11 +13,16 @@ OUT = WORKSPACE / 'out/zorn/zorn-poster-init'
 
 
 def main():
-    OUT.mkdir(parents=True, exist_ok=True)
+    import argparse
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--out', type=Path, default=OUT, help='output directory')
+    args = parser.parse_args()
+    out_dir = args.out.resolve()
+    out_dir.mkdir(parents=True, exist_ok=True)
     sdk = subprocess.check_output(['xcrun', '--sdk', 'iphoneos', '--show-sdk-path'], text=True).strip()
     clang_bin = subprocess.check_output(['xcrun', '--sdk', 'iphoneos', '--find', 'clang'], text=True).strip()
 
-    dylib = OUT / 'libzornposter26.dylib'
+    dylib = out_dir / 'libzornposter26.dylib'
     subprocess.run(
         [
             clang_bin,
@@ -54,7 +59,7 @@ def main():
     if 'Page size=4096' not in cs_info:
         raise ValueError(f'Dylib signature must use 4 KiB pages:\n{cs_info}')
 
-    asm = OUT / 'ZornPosterInitData.S'
+    asm = out_dir / 'ZornPosterInitData.S'
     asm.write_text(
         '.section __DATA,__const\n'
         '.p2align 4\n'
@@ -64,13 +69,13 @@ def main():
         f'    .incbin "{dylib}"\n'
         '_zorn_poster_dylib_end:\n'
     )
-    obj = OUT / 'ZornPosterInitData.o'
+    obj = out_dir / 'ZornPosterInitData.o'
     subprocess.run(
         [clang_bin, '-target', 'arm64e-apple-ios26.0', '-c', '-x', 'assembler-with-cpp', str(asm), '-o', str(obj)],
         check=True,
     )
 
-    trust = OUT / 'trust.json'
+    trust = out_dir / 'trust.json'
     trust.write_text(json.dumps({
         'dylib': str(dylib),
         'object': str(obj),

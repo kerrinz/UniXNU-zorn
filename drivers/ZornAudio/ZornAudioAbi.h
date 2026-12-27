@@ -16,8 +16,8 @@
 /* Hard safety ceiling: <= 30% full scale (9830 / 32767 = 30.00%, -10.46 dB). */
 #define ZORN_AUDIO_MAX_SAMPLE_S16 9830
 
-/* Hard earpiece safety ceiling: <= 15% full scale (4915 / 32767 = 15.00%, -16.48 dB). */
-#define ZORN_AUDIO_MAX_RECEIVER_S16 4915
+/* Hard earpiece safety ceiling: <= 30% full scale (9830 / 32767 = 30.00%, -10.46 dB). */
+#define ZORN_AUDIO_MAX_RECEIVER_S16 9830
 
 enum {
     ZornAudioMemoryControl = 0,

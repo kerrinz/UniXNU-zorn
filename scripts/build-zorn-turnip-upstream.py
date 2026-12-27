@@ -318,7 +318,58 @@ def adapt_bo_cache_trim(tu_knl_path):
     tu_knl_path.write_text(body)
 
 
-def main(out, *, mainline_ir3):
+def _find_tool_bin(name: str, extra_dirs: list[Path]) -> Path | None:
+    for d in extra_dirs:
+        cand = d / name
+        if cand.is_file() and os.access(cand, os.X_OK):
+            return cand
+    found = shutil.which(name)
+    return Path(found) if found else None
+
+
+def _prepare_upstream_mesa(src: Path) -> Path:
+    """Fetch pinned upstream Mesa 85fda3b36405 and apply UniXNU/patches/mesa/* cleanly."""
+    pins_path = UPSTREAM / 'scripts/data/adreno-compiler-inputs.json'
+    if not pins_path.is_file():
+        raise FileNotFoundError(f'Missing UniXNU Mesa pin file: {pins_path}')
+    pins = json.loads(pins_path.read_text())
+    commit = pins['mesa']['commit']
+    cached = UPSTREAM / '.cache/mesa-work'
+    if (cached / '.git').exists():
+        head = subprocess.check_output(['git', '-C', str(cached), 'rev-parse', 'HEAD'], text=True).strip()
+        if head == commit:
+            print(f'Reusing cached upstream Mesa checkout from {cached}...')
+            shutil.copytree(cached, src, symlinks=True)
+            subprocess.run(['chmod', '-R', 'u+w', str(src)], check=True)
+            # If cached checkout is clean, apply patches; if already patched, keep as-is.
+            status = subprocess.check_output(['git', '-C', str(src), 'status', '--porcelain'], text=True).strip()
+            if not status:
+                for rel in pins['patches']:
+                    subprocess.run(['git', '-C', str(src), 'apply', str(UPSTREAM / rel)], check=True)
+            return UPSTREAM / 'drivers/Adreno740'
+    src.mkdir(parents=True, exist_ok=True)
+    subprocess.run(['git', 'init', '-q', str(src)], check=True)
+    urls = [u for u in (pins['mesa'].get('mirror'), pins['mesa'].get('repository')) if u]
+    last_err = None
+    for url in urls:
+        try:
+            print(f'Fetching upstream Mesa {commit[:12]} from {url}...')
+            subprocess.run(['git', '-C', str(src), 'fetch', '--depth=1', url, commit], check=True)
+            last_err = None
+            break
+        except subprocess.CalledProcessError as err:
+            last_err = err
+    if last_err is not None:
+        raise last_err
+    subprocess.run(['git', '-C', str(src), 'checkout', '--detach', 'FETCH_HEAD'], check=True)
+    for rel in pins['patches']:
+        patch_file = UPSTREAM / rel
+        if patch_file.is_file():
+            subprocess.run(['git', '-C', str(src), 'apply', str(patch_file)], check=True)
+    return UPSTREAM / 'drivers/Adreno740'
+
+
+def main(out, *, mainline_ir3, mesa_src=None):
     if mainline_ir3:
         out.mkdir(parents=True, exist_ok=False)
     elif out.exists():
@@ -334,51 +385,64 @@ def main(out, *, mainline_ir3):
     src = out / 'src'
     build = out / 'build'
 
-    print(f'Copying Turnip base source from {SOURCE_BASE}...')
-    shutil.copytree(SOURCE_BASE, src, symlinks=True)
-    subprocess.run(['chmod', '-R', 'u+w', str(src)], check=True)
+    use_upstream_clean = bool(mainline_ir3 and (mesa_src is not None or not SOURCE_BASE.is_dir()))
+    abi_dir = '../../../k80-abi280'
+    if mesa_src is not None:
+        print(f'Copying Mesa source from {mesa_src}...')
+        shutil.copytree(mesa_src, src, symlinks=True)
+        subprocess.run(['chmod', '-R', 'u+w', str(src)], check=True)
+        abi_dir = str((UPSTREAM / 'drivers/Adreno740').resolve())
+    elif use_upstream_clean:
+        abi_dir = str(_prepare_upstream_mesa(src).resolve())
+    else:
+        print(f'Copying Turnip base source from {SOURCE_BASE}...')
+        shutil.copytree(SOURCE_BASE, src, symlinks=True)
+        subprocess.run(['chmod', '-R', 'u+w', str(src)], check=True)
 
-    for patch_name in (
-        'mesa-darwin-os-misc-sysctl.patch',
-        'turnip-opt-b1-dynamic-feedback-rp-reset.patch',
-        'turnip-opt-c-explicit-linear-exact-height.patch',
-    ):
-        patch_path = UPSTREAM / 'patches/mesa' / patch_name
-        print(f'Applying {patch_name}...')
-        subprocess.run(
-            ['patch', '-d', str(src), '-p1', '--batch', '--forward'],
-            input=patch_path.read_bytes(),
-            check=True,
-        )
-
-    if mainline_ir3:
-        for name in IR3_PATCHES:
-            patch = subprocess.check_output(
-                ['git', '-C', UPSTREAM, 'show', f'{IR3_PATCH_COMMIT}:patches/mesa/{name}'],
-            )
+        for patch_name in (
+            'mesa-darwin-os-misc-sysctl.patch',
+            'turnip-opt-b1-dynamic-feedback-rp-reset.patch',
+            'turnip-opt-c-explicit-linear-exact-height.patch',
+        ):
+            patch_path = UPSTREAM / 'patches/mesa' / patch_name
+            print(f'Applying {patch_name}...')
             subprocess.run(
-                ['git', 'apply', '--whitespace=error', '-'],
-                input=patch, cwd=src, check=True,
+                ['patch', '-d', str(src), '-p1', '--batch', '--forward'],
+                input=patch_path.read_bytes(),
+                check=True,
             )
 
-    tu_cmd_path = src / 'src/freedreno/vulkan/tu_cmd_buffer.cc'
-    tu_cmd_path.write_text(
-        checked_replace(
-            tu_cmd_path.read_text(),
-            '      cmd->state.rp.gmem_disable_reason = "no_linear_height4_pad attachment";\n'
-            '      return select(3, true);',
-            '      cmd->state.rp.gmem_disable_reason = "no_linear_height4_pad attachment";\n'
-            '      return true;',
+        if mainline_ir3:
+            for name in IR3_PATCHES:
+                patch_file = UPSTREAM / 'patches/mesa' / name
+                patch_bytes = (
+                    patch_file.read_bytes()
+                    if patch_file.is_file()
+                    else subprocess.check_output(['git', '-C', UPSTREAM, 'show', f'{IR3_PATCH_COMMIT}:patches/mesa/{name}'])
+                )
+                subprocess.run(
+                    ['git', 'apply', '--whitespace=error', '-'],
+                    input=patch_bytes, cwd=src, check=True,
+                )
+
+        tu_cmd_path = src / 'src/freedreno/vulkan/tu_cmd_buffer.cc'
+        tu_cmd_path.write_text(
+            checked_replace(
+                tu_cmd_path.read_text(),
+                '      cmd->state.rp.gmem_disable_reason = "no_linear_height4_pad attachment";\n'
+                '      return select(3, true);',
+                '      cmd->state.rp.gmem_disable_reason = "no_linear_height4_pad attachment";\n'
+                '      return true;',
+            )
         )
-    )
 
-    print('Applying K80 ABI-v1 adaptation of turnip-darwin-bo-cache-trim.patch...')
-    adapt_bo_cache_trim(src / 'src/freedreno/vulkan/tu_knl_darwin.cc')
+        print('Applying K80 ABI-v1 adaptation of turnip-darwin-bo-cache-trim.patch...')
+        adapt_bo_cache_trim(src / 'src/freedreno/vulkan/tu_knl_darwin.cc')
 
-    assert 'HW_MEMSIZE' in (src / 'src/freedreno/vulkan/tu_knl_darwin.cc').read_text(), \
-        'HW_MEMSIZE missing from tu_knl_darwin.cc after patch'
-    assert 'MESA_VK_DYNAMIC_ATTACHMENT_FEEDBACK_LOOP_ENABLE' in (src / 'src/freedreno/vulkan/tu_cmd_buffer.cc').read_text(), \
-        'dynamic feedback loop patch missing from tu_cmd_buffer.cc after patch'
+        assert 'HW_MEMSIZE' in (src / 'src/freedreno/vulkan/tu_knl_darwin.cc').read_text(), \
+            'HW_MEMSIZE missing from tu_knl_darwin.cc after patch'
+        assert 'MESA_VK_DYNAMIC_ATTACHMENT_FEEDBACK_LOOP_ENABLE' in (src / 'src/freedreno/vulkan/tu_cmd_buffer.cc').read_text(), \
+            'dynamic feedback loop patch missing from tu_cmd_buffer.cc after patch'
 
     target = 'arm64e-apple-ios26.0'
     xc = lambda *a: subprocess.check_output(['xcrun', '--sdk', 'iphoneos', *a], text=True).strip()
@@ -423,7 +487,7 @@ def main(out, *, mainline_ir3):
         '-Dgallium-drivers=',
         '-Dvulkan-drivers=freedreno',
         '-Dfreedreno-kmds=darwin',
-        '-Dtu-darwin-abi-dir=../../../k80-abi280',
+        f'-Dtu-darwin-abi-dir={abi_dir}',
         '-Dplatforms=macos',
         '-Dglx=disabled',
         '-Degl=disabled',
@@ -446,10 +510,13 @@ def main(out, *, mainline_ir3):
         '-Dzstd=disabled',
         '-Dbuildtype=release',
         '-Db_ndebug=true',
-        f'-Dtu-build-id={build_id[:40]}',
-        f'-Dtu-builtin-source-id={build_id}',
-        '-Dtu-builtin-pack-header=',
     ]
+    if not use_upstream_clean:
+        options.extend([
+            f'-Dtu-build-id={build_id[:40]}',
+            f'-Dtu-builtin-source-id={build_id}',
+            '-Dtu-builtin-pack-header=',
+        ])
 
     env = dict(
         os.environ,
@@ -465,14 +532,26 @@ def main(out, *, mainline_ir3):
         PYTHONDONTWRITEBYTECODE='1',
         IPHONEOS_DEPLOYMENT_TARGET='26.0',
     )
-    env['PATH'] = (
-        f"{TOOL_ROOT / 'mesa-host-tools/bin'}:{TOOL_ROOT / 'gnu-bison-3.8.2/bin'}:"
-        f"{TOOL_ROOT / 'glslang-15.3.0/bin'}:{env['PATH']}"
-    )
+    extra_tool_dirs = [
+        UPSTREAM / '.cache/mesa-venv/bin',
+        UPSTREAM / '.cache/mesa-tools/bin',
+        Path('/opt/homebrew/opt/bison/bin'),
+        Path('/usr/local/opt/bison/bin'),
+        Path('/opt/homebrew/bin'),
+        Path('/usr/local/bin'),
+        TOOL_ROOT / 'mesa-host-tools/bin',
+        TOOL_ROOT / 'gnu-bison-3.8.2/bin',
+        TOOL_ROOT / 'glslang-15.3.0/bin',
+    ]
+    existing_dirs = [str(d) for d in extra_tool_dirs if d.is_dir()]
+    env['PATH'] = ':'.join([*existing_dirs, env.get('PATH', '')])
     for k in ('DYLD_LIBRARY_PATH', 'SDKROOT', 'MACOSX_DEPLOYMENT_TARGET', 'IR3_SHADER_DEBUG', 'TU_DEBUG'):
         env.pop(k, None)
 
-    meson_bin = str(TOOL_ROOT / 'mesa-host-tools/bin/meson')
+    meson_path = _find_tool_bin('meson', extra_tool_dirs)
+    if meson_path is None:
+        raise FileNotFoundError('meson is required to build Mesa IR3 compiler libs (brew install meson ninja mako pyyaml)')
+    meson_bin = str(meson_path)
     subprocess.run(
         [
             meson_bin,
@@ -561,5 +640,10 @@ def main(out, *, mainline_ir3):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--mainline-ir3-out', type=Path, help='new output for compiler archives with the mainline ir3 patches')
+    parser.add_argument('--mesa-src', type=Path, default=None, help='optional pre-fetched upstream Mesa checkout dir')
     args = parser.parse_args()
-    main(args.mainline_ir3_out.resolve() if args.mainline_ir3_out else OUT, mainline_ir3=args.mainline_ir3_out is not None)
+    main(
+        args.mainline_ir3_out.resolve() if args.mainline_ir3_out else OUT,
+        mainline_ir3=args.mainline_ir3_out is not None,
+        mesa_src=args.mesa_src.resolve() if args.mesa_src else None,
+    )

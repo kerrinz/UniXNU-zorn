@@ -1,0 +1,9 @@
+/* SPDX-License-Identifier: GPL-2.0-only */
+// Qualified actual direct-CX source branch and cached K80 tree; not current hardware authority.
+namespace ZornGen7CxGdscSource26 {
+constexpr uint32_t control_word=0x2442u;
+constexpr uint32_t hw_control_mask=2u,sw_override_mask=4u,sw_collapse_mask=1u,retain_ff_mask=0x800u;
+constexpr uint32_t clk_wait_mask=0xf000u,clk_wait_value=0x8000u;
+constexpr uint8_t digest[]={0x8c,0x37,0x12,0xd8,0x85,0x0a,0x3e,0xba,0x0c,0x53,0xd2,0x66,0xea,0x96,0x26,0x8f,0x3b,0x90,0x89,0x75,0xca,0xbe,0x9e,0x86,0x6b,0xcf,0x99,0x1d,0xbc,0xc8,0x38,0x2a};
+inline bool admits(const uint8_t (&actual)[32]) {for(size_t i=0;i<32;++i)if(actual[i]!=digest[i])return false;return true;}
+}

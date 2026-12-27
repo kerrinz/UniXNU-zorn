@@ -4,12 +4,12 @@
 
 UniXNU device repository for the **Redmi K80 (`zorn`, SM8650-AB, 12 GB / 16 GB + 256 GB+)**. **iOS 26.6.2 (`23G90`, `iPhone18,1` / `V53AP`)** is the active port. The historical iPadOS 17.7.11 (`21H461`) port is retired. [iOS 26 mainline](docs/ios26-mainline.md) · [Historical OS ports](docs/archived-os.md)
 
-## Verified status (through `r523`)
+## Verified status (through `r539`)
 
 - **Display, GPU & touch**: Route 3 [NativeMetal](scripts/build-zorn-native-metal-r3.py) (from official `UniXNU/NativeMetal` mainline), 3-buffer zero-copy DPU SMMU direct scanout (`zc=80000003`), Liquid Glass, dynamic Lock Screen wallpaper (`ZornPosterInit26`), FT3683 hardware SPI+IRQ touch (`~135 Hz`), Tap-to-Wake, and all 48 stock system apps on persistent HFSX Data.
 - **Wi-Fi**: WCN7850 via the `drivers/Ath12kWifi` submodule (`ath12k` + `wpa_supplicant`).
-- **Cellular & telephony (`r513–r523`)**: SM8650 MPSS/IPA/GSI 5G/4G data (`en1`), 4G and 5G signal bars, VoLTE/VoNR IMS registration (`IMSDCM 0x302`, `IMSA registration=2 technology=1 sms=2 voice=2`), and unblocked `callservicesd` / `MobilePhone` / `InCallService` incoming call UI and answer (`ZORN VOICE req/rsp/call`). Modem voice audio path (Phase 2) is in progress.
-- **Audio**: SM8650 ADSP/Glink/AudioReach + dual SIA9187 PA speakers (`<= 30%` hardware/HAL cap) and `"Receiver"` earpiece CoreAudio HAL (`<= 15%` cap).
+- **Cellular & telephony (`r513–r539`)**: SM8650 MPSS/IPA/GSI 5G/4G data (`en1`), 4G and 5G signal bars, VoLTE/VoNR IMS registration (`IMSDCM 0x302`, `IMSA registration=2 technology=1 sms=2 voice=2`), and **two-way VoLTE/VoNR voice calls verified on hardware (`r539`)** — WCD9395 SoundWire microphone uplink (`AMIC3 -> ADC2 -> TX_MACRO DEC0 -> CODEC_DMA`) and AudioReach VCPM receiver downlink (`TDM-LPAIF-RX-SECONDARY`, `<= 30%` cap). (Known remaining items: speakerphone toggle during calls and dialer keypad tone before dragging the ringer slider.)
+- **Audio**: SM8650 ADSP/Glink/AudioReach + dual SIA9187 PA speakers and `"Receiver"` earpiece CoreAudio HAL, both hardware/HAL capped at **`<= 30%`**.
 
 ## Prerequisites
 
@@ -49,7 +49,46 @@ python3 UniXNU/scripts/porting-record.py check --device UniXNU-zorn
 dtc -I dts -O dtb -i UniXNU-zorn/soc/sm8650/dts -o "$PWD/out/zorn.dtb" UniXNU-zorn/dts/zorn.dts
 ```
 
-### 3. Official packaging entrypoint & board components
+### 3. From-scratch `iOS 26.6.2 (23G90)` kernel & boot image build (DMCA-compliant)
+
+See the **[complete end-to-end from-scratch guide](docs/ios26-from-scratch-guide.md)** (covers firmware extraction via `scripts/extract-k80-firmware.py`, IPSW → HFSX root / PID 1 / `SHNGDATA` via `scripts/prepare-zorn-ios26-install.py`, per-device GPT geometry via `scripts/inspect-k80-device-geometry.py`, UEFI 3-piece build via `scripts/build-zorn-ios26-uefi.py`, kernel + NativeMetal build, and RAM-only boot).
+
+The clean from-scratch pipeline (`scripts/build-zorn-ios26-kernel.py`, `scripts/build-zorn-ios26-adt.py`, `scripts/package-zorn-ios26-boot.py`) fetches pinned open-source upstreams from `profiles/os/ios-26.6.2-23G90/from-scratch-upstreams.json`, injects proprietary firmware **only at build time** from your local inputs, and generates `ZornAudioBundle26.h` at build time — with **zero dependency** on `UniXNU-houji`, `v371`, `r473`, or prebuilt `.o` caches.
+
+User-supplied external inputs:
+- Official **`iPhone18,1_26.6.2_23G90_Restore.ipsw`** (or pre-generated OS/Data volumes) for Mav25 baseband extraction and stock static trustcache (`--ipsw`).
+- K80 device vendor firmware extracted from your own phone: GPU (`gmu_gen70900.bin`, `gen70900_sqe.fw`, `gen70900_aqe.fw`, `gen70900_zap.mbn` via `--gpu-fw`), Wi-Fi (`amss.bin`, `m3.bin`, `board-2.bin`, `regdb.bin` via `--wifi-fw`), and Iris video (`vpu33_4v.mbn` via `--iris-fw`).
+- Optional local OS root overlay receipt (`--root-overlay-receipt`) to bind `ZornRootReadPages447.inc` at build time (defaults to an empty `Pages<0>` overlay).
+- Official `UniXNU` / `uefi-zorn` boot artifacts: `UniXNU.efi` (`--boot-efi`), `DarwinBoot26.efi` (`--darwinboot-efi`), and 3 MiB `SILICIUM_UEFI.fd` (`--uefi-fd`).
+- Host tools: Xcode (iPhoneOS SDK), GNU `bison >= 3.x`, Python 3.11+, `openssl`, `mtools`.
+
+```sh
+# Build the full ~101 MB from-scratch kernel.macho (1,595 objects, 0 undefined symbols)
+# Use --dev-root-policy for link smoke tests, OR --root-image / --root-policy-receipt for a real root volume.
+python3 -B UniXNU-zorn/scripts/build-zorn-ios26-kernel.py \
+  --out "$PWD/out/zorn-ios26-from-scratch" \
+  --unixnu "$PWD/UniXNU" \
+  --ipsw "$PWD/iPhone18,1_26.6.2_23G90_Restore.ipsw" \
+  --gpu-fw /path/to/k80-gpu-fw \
+  --wifi-fw /path/to/k80-wifi-fw \
+  --iris-fw /path/to/vpu33_4v.mbn \
+  --root-policy-receipt /path/to/signed-root-policy-input.json \
+  --stage all --jobs 4
+
+# Assemble extended-trustcache.bundle, kernel.macho.adt, unixnu.toml, 192 MiB payload.img, and boot.img
+python3 -B UniXNU-zorn/scripts/build-zorn-ios26-kernel.py \
+  --out "$PWD/out/zorn-ios26-from-scratch" \
+  --unixnu "$PWD/UniXNU" \
+  --ipsw "$PWD/iPhone18,1_26.6.2_23G90_Restore.ipsw" \
+  --boot-efi /path/to/UniXNU.efi \
+  --darwinboot-efi /path/to/DarwinBoot26.efi \
+  --uefi-fd /path/to/SILICIUM_UEFI.fd \
+  --stage package
+```
+
+(Pass `--boot-manifest-hash <96-hex>` if targeting an existing Preboot volume, and pass `--package` with `--stage all` to run both in one invocation.)
+
+### 4. Official packaging entrypoint & board components
 
 `scripts/package.sh` is an unmodified copy of official `UniXNU/templates/package.sh`:
 
@@ -62,11 +101,10 @@ Individual board component builders (all self-contained with official `UniXNU`):
 - **CoreAudio HAL (`ZornAudio.driver`)**: `UniXNU-zorn/native/audio/build-zorn-audio-hal.py`
 - **K80 Audio & MPSS GLINK/IPA objects**: `UniXNU-zorn/scripts/build-zorn-audio.py --with-mpss` (uses bundled `drivers/ZornAudio/QcomGlink.c`)
 - **QcomBaseband K80 transform**: `UniXNU-zorn/scripts/prepare-zorn-baseband.py`
+- **K80 iOS 26 ADT generator**: `UniXNU-zorn/scripts/build-zorn-ios26-adt.py`
 - **UEFI FD & boot image packing**: see [uefi-zorn README](https://github.com/kerrinz/uefi-zorn#readme) (`make-zorn-payload.py`, `package-zorn-boot.py`).
 
-> **Packaging status by OS profile**:
-> - **`ipados-17.7.11-21H461` (historical profile)**: works with unmodified official `UniXNU` (`39364ec9148c9d761b64ca0d9921b1d45ea25c18`) via `scripts/package.sh` with zero upstream patches.
-> - **`ios-26.6.2-23G90` (active mainline)**: format-2 preflight (`scripts/package.sh --os ios-26.6.2-23G90 --no-deps --check`), host tests (`scripts/check-zorn-host.sh`), and all in-tree board component builders (`NativeMetal`, `ZornAudio.driver`, `ZornAudio`/MPSS, `QcomBaseband` transform) run directly against official `UniXNU` (`39364ec9148c9d761b64ca0d9921b1d45ea25c18`). The legacy full 23G90 native kernel replay (`scripts/prepare-ios26-release.sh --unixnu <isolated-checkout>` + `scripts/build-ios26-release.py`) is aligned to `UniXNU` `39364ec9148c9d761b64ca0d9921b1d45ea25c18` via `patches/unixnu-release/board-release-backend.patch` on an isolated checkout (see [build-and-debug.md](docs/build-and-debug.md)). Historical non-UniXNU objects (`hakios`/`redwood`), proprietary firmware arrays, and 58 MiB OS root overlay pages are intentionally kept out of Git for DMCA and pure-UniXNU compliance; full clean-checkout 23G90 kernel packaging awaits migration to standard official `UniXNU` packaging without those historical dependencies.
+> **Note on `scripts/package.sh` profiles**: `ipados-17.7.11-21H461` (historical profile) builds via `scripts/package.sh` directly. For `ios-26.6.2-23G90`, use the clean from-scratch pipeline above (`scripts/build-zorn-ios26-kernel.py`), which keeps proprietary firmware, compiled binary arrays (`ZornAudioBundle26.h`), and prebuilt objects strictly outside Git.
 
 ## How to boot on device
 
@@ -79,7 +117,7 @@ Target is **`zorn` / slot `_a`** using the dedicated **64 GiB `unixnu`** partiti
 5. Run **`fastboot boot boot.img`** (temporary RAM boot only — **never `fastboot flash`**).
 6. After the device returns to Recovery (watchdog / `zorn26_trial_seconds`), verify the 8192 B `misc` SHA-256 matches your backup (restore the first 864 B if needed).
 
-Hardware safety limits: speaker output is clamped at `<= 30%`, earpiece (`Receiver`) output at `<= 15%`, and both PAs are muted before toggling `kPinSpkSw`.
+Hardware safety limits: both speaker and earpiece (`Receiver`) outputs are clamped at `<= 30%`, and both PAs are muted before toggling `kPinSpkSw`. For instructions and risks of adjusting or disabling the 300 s watchdog timed reboot (`zorn26_trial_seconds` / `ZornGpuEarly252.h` / `zmstop`) or the 3-layer `<= 30%` speaker/earpiece gain ceiling, see [Optional Customization](docs/ios26-from-scratch-guide.md#optional-customization-watchdog-timed-reboot--speakerearpiece-gain-limit).
 
 ## Repository layout
 

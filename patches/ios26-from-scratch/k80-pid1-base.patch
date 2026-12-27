@@ -1,0 +1,139 @@
+--- a/init.c
++++ b/init.c
+@@ -926,10 +926,32 @@
+ 	return (ssize_t)got;
+ }
+ 
+-static void
++// Mandatory first-boot input:require actual EOF within the fixed buffer.
++// A late I/O error or truncated oversized template must not look complete.
++static int
++read_required_var_template(char *buffer, size_t capacity)
++{
++    int fd = open(in_image("/etc/var.skel"), O_RDONLY, 0);
++    size_t used = 0;
++    if (fd < 0 || capacity < 2) {if (fd >= 0) close(fd);return 0;}
++    while (used < capacity - 1) {
++        ssize_t got = read(fd, buffer + used, capacity - 1 - used);
++        if (got < 0) {close(fd);return 0;}
++        if (!got) {close(fd);buffer[used] = 0;return used != 0;}
++        used += (size_t)got;
++    }
++    char extra;
++    ssize_t got = read(fd, &extra, 1);
++    close(fd);
++    if (got != 0) return 0;
++    buffer[used] = 0;
++    return 1;
++}
++
++static int
+ mount_writable(void)
+ {
+-	static char skeleton[16384];
++	static char skeleton[1024 * 1024];
+ 	static const char *const markers[] = { "/private/var/db/diagnostics/.migrated",
+ 		                               "/private/var/db/diagnostics/timesync/.migrated", "/private/var/db/uuidtext/.migrated" };
+ 	int ok, fd, made = 0, files = 0;
+@@ -942,9 +964,13 @@
+ 		printf("  mount: %s\n", strerror(errno));
+ 	}
+ 	check(ok, "mount a memory filesystem on /private/var");
++    if (!ok) return 0; // No template writes or launchd on a failed mount.
+ 
+ 	/* the directories of the data volume, as listed in the template that ships with iOS (ios165/mkvarskel.py) */
+-	read_whole(in_image("/etc/var.skel"), skeleton, sizeof(skeleton));
++    if (!read_required_var_template(skeleton, sizeof(skeleton))) {
++        check(0, "read the actual Data template");
++        return 0;
++    }
+ 	for (char *line = skeleton; ok && *line;) {
+ 		char *end = strchr(line, '\n'), *f[6];
+ 		int count;
+@@ -965,12 +991,13 @@
+ 			}
+ 			made++;
+ 		} else if (count == 3 && f[0][0] == 'l') {
+-			symlink(f[1], f[2]);
++			ok = symlink(f[1], f[2]) == 0;
+ 		} else if (count == 6 && f[0][0] == 'f') {
+ 			/* a file of ours to start with (build.sh: the var/ directory): mode, owner, group, path, source in the image */
+ 			if (!copy_file(in_image(f[5]), f[4], (int)parse_number(f[1], 8), (int)parse_number(f[2], 10),
+ 			    (int)parse_number(f[3], 10))) {
+ 				printf("  %s: %s\n", f[4], strerror(errno));
++                ok = 0;
+ 			}
+ 			files++;
+ 		}
+@@ -990,6 +1017,7 @@
+ 	}
+ 	printf("  %d directories, %d files\n", made, files);
+ 	check(ok && made > 50, "create the directories of the data volume");
++    if (!ok || made <= 50) return 0;
+ 	if (ok) {
+ 		var_pack();
+ 	}
+@@ -1144,6 +1172,7 @@
+ 		    users ? ", users resolvable" : "");
+ 		check(grafted, "graft the package manager's prefix onto the data volume");
+ 	}
++    return ok && made > 50;
+ }
+ 
+ /*
+@@ -1588,6 +1617,15 @@
+ 	}
+ }
+ 
++// A failed mandatory first-boot step retains the process and all native
++// resources. Only an independently armed watchdog/exact host scope may return
++// to Recovery;no local shutdown,reset,unmount,release or retry is introduced.
++static __attribute__((noreturn)) void
++preserve_failed_boot(void)
++{
++    for (;;) usleep(1000000);
++}
++
+ int
+ main(int argc, char **argv, char **envp)
+ {
+@@ -1613,25 +1651,14 @@
+ 	}
+ 
+ 	printf("\n=== init: process %d, started as %s ===\n", getpid(), argc > 0 ? argv[0] : "?");
+-	{
+-		const char *dev = boot_arg("root_apfs");
+ 
+-		if (dev != NULL) {
+-			flash_root(dev);
+-		}
+-	}
++    if (!mount_writable()) {
++        printf("K80: mandatory RAMFS Data preparation failed; launchd not started\n");
++        preserve_failed_boot();
++    }
++    // Fresh volatile Data only for this candidate. Do not restore another
++    // board/store or write the retained iPadOS17 Data via reference helpers.
+ 
+-	show_system();
+-	mount_writable();
+-	restore_var();
+-	test_files();
+-	test_writable();
+-	test_memory();
+-	test_processes();
+-	test_dynamic();
+-	test_devices();
+-	test_time();
+-
+ 	printf("\n=== %d checks, %d failed ===\n", checks, failures);
+ 	/* daemons that do not run as root get the console as their standard error too */
+ 	chmod("/dev/console", 0666);
+@@ -1639,6 +1666,5 @@
+ 	configure_vnodes();
+ 	run_rc(in_image("/etc/rc"));
+ 	printf("\n=== init: done ===\n");
+-	reboot(RB_HALT);
+-	return failures != 0;
++    preserve_failed_boot();
+ }
