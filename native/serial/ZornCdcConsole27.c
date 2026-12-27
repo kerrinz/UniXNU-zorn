@@ -36,6 +36,8 @@ extern volatile uint64_t armcpu_ipi_sent __attribute__((weak_import));
 extern uint32_t cs_text_fixup_parsed __attribute__((weak_import));
 extern uint32_t cs_text_fixup_applied __attribute__((weak_import));
 extern void zorn_proc_probe27(void) __attribute__((weak_import));
+extern uint32_t native_adreno_publish_stats(uint32_t *closed) __attribute__((weak_import));
+extern bool native_adreno_fences(uint32_t *submitted, uint32_t *retired) __attribute__((weak_import));
 extern boolean_t PE_parse_boot_argn(const char *arg_string, void *arg_ptr, int max_arg);
 
 static uint64_t
@@ -1056,6 +1058,23 @@ zorn_cdc_thread(void *arg, wait_result_t res)
 						log_dec((int64_t)armcpu_ipi_interrupts);
 						zorn_cdc_log_putc('/');
 						log_dec((int64_t)armcpu_ipi_sent);
+					}
+					if (&native_adreno_publish_stats) {
+						uint32_t gpu_closed = 0;
+						uint32_t gpu_opened = native_adreno_publish_stats(&gpu_closed);
+						log_str(" gpu=");
+						log_dec((int64_t)gpu_opened);
+						zorn_cdc_log_putc('/');
+						log_dec((int64_t)gpu_closed);
+					}
+					if (&native_adreno_fences) {
+						uint32_t f_sub = 0, f_ret = 0;
+						if (native_adreno_fences(&f_sub, &f_ret)) {
+							log_str(" f=");
+							log_dec((int64_t)f_sub);
+							zorn_cdc_log_putc('/');
+							log_dec((int64_t)f_ret);
+						}
 					}
 					if (wdt_hold_sec > 0u) {
 						if (hb_count * 5u <= wdt_hold_sec) {

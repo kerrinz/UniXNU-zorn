@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: BSD-2-Clause-Patent
 """Build K80 SM8650 source storage archive (libZornStorage27.a) for arm64e iOS 27 (24A446).
 
 Compiles public IOBlockStorageDevice (late-registered as UniXNUBlockStorageDevice),

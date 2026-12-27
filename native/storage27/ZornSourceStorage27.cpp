@@ -15,6 +15,7 @@ extern "C" void zorn_storage27_ufs_init(void) __asm__("__GLOBAL__sub_I_ZornUfs27
 extern "C" void zorn_storage27_ram_init(void) __asm__("__GLOBAL__sub_I_NativeRamBlock.cpp");
 extern "C" bool zorn_source_root_policies_load(void);
 extern "C" bool zorn_ufs27_start(IOService *provider);
+extern "C" void zorn_gpu27_start(void) __attribute__((weak));
 
 static const OSMetaClass *gStorageParent;
 static bool gAttempted;
@@ -151,6 +152,9 @@ extern "C" void native_source_storage_start(void)
     printf("[ZORN27] storage: ZornUfs27 ready\n");
 
     start_data_disk(provider);
+    if (zorn_gpu27_start) {
+        zorn_gpu27_start();
+    }
 }
 
 // Safe weak defaults for optional NativeRamBlock persistence / loader-free hooks

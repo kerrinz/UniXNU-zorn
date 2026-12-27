@@ -378,7 +378,7 @@ uint32_t native_ufs_dpu_map(unsigned slot, const uint64_t *pages, unsigned count
     return 0;
 }
 
-bool native_adreno_both_rings_fences(uint32_t *r0_sub, uint32_t *r0_hw,
+__attribute__((weak, visibility("hidden"))) bool native_adreno_both_rings_fences(uint32_t *r0_sub, uint32_t *r0_hw,
                                      uint32_t *r1_sub, uint32_t *r1_hw) {
     (void)r0_sub;
     (void)r0_hw;
@@ -387,20 +387,20 @@ bool native_adreno_both_rings_fences(uint32_t *r0_sub, uint32_t *r0_hw,
     return false;
 }
 
-bool native_adreno_fences(uint32_t *submitted, uint32_t *retired) {
+__attribute__((weak, visibility("hidden"))) bool native_adreno_fences(uint32_t *submitted, uint32_t *retired) {
     (void)submitted;
     (void)retired;
     return false;
 }
 
-bool native_adreno_fences_detail(uint32_t *a, uint32_t *b, uint32_t *c) {
+__attribute__((weak, visibility("hidden"))) bool native_adreno_fences_detail(uint32_t *a, uint32_t *b, uint32_t *c) {
     (void)a;
     (void)b;
     (void)c;
     return false;
 }
 
-bool native_adreno_surface_fence(uint64_t first_pa, uint64_t mid_pa,
+__attribute__((weak, visibility("hidden"))) bool native_adreno_surface_fence(uint64_t first_pa, uint64_t mid_pa,
                                  uint64_t last_pa, void *info) {
     (void)first_pa;
     (void)mid_pa;
@@ -409,12 +409,12 @@ bool native_adreno_surface_fence(uint64_t first_pa, uint64_t mid_pa,
     return false;
 }
 
-void native_adreno_register_display_wake(void (*cb)(void *ctx), void *ctx) {
+__attribute__((weak, visibility("hidden"))) void native_adreno_register_display_wake(void (*cb)(void *ctx), void *ctx) {
     (void)cb;
     (void)ctx;
 }
 
-void native_adreno_arm_display_watch(uint32_t r0Target, uint32_t r1Target,
+__attribute__((weak, visibility("hidden"))) void native_adreno_arm_display_watch(uint32_t r0Target, uint32_t r1Target,
                                      uint32_t globalTarget, bool useSurface) {
     (void)r0Target;
     (void)r1Target;
@@ -422,21 +422,21 @@ void native_adreno_arm_display_watch(uint32_t r0Target, uint32_t r1Target,
     (void)useSurface;
 }
 
-void native_adreno_disarm_display_watch(void) {}
+__attribute__((weak, visibility("hidden"))) void native_adreno_disarm_display_watch(void) {}
 
-bool native_adreno_ring_done_lockfree(uint32_t ring_done[2], uint32_t *recovery_epoch) {
+__attribute__((weak, visibility("hidden"))) bool native_adreno_ring_done_lockfree(uint32_t ring_done[2], uint32_t *recovery_epoch) {
     (void)ring_done;
     (void)recovery_epoch;
     return false;
 }
 
-void native_adreno_scanout_released(void) {}
+__attribute__((weak, visibility("hidden"))) void native_adreno_scanout_released(void) {}
 
-int native_gpu_trace_enabled(void) {
+__attribute__((weak, visibility("hidden"))) int native_gpu_trace_enabled(void) {
     return 0;
 }
 
-void native_gpu_trace_record(uint32_t event, uint32_t pid,
+__attribute__((weak, visibility("hidden"))) void native_gpu_trace_record(uint32_t event, uint32_t pid,
                              const uint64_t *values, uint32_t count) {
     (void)event;
     (void)pid;

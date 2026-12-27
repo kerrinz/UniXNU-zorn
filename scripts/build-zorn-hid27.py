@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: BSD-2-Clause-Patent
 """Build K80 IOHIDDevice (ZornHidInput27) for iOS/iPadOS 27 (24A446).
 
 Self-contained builder with zero dependencies on other device repositories.
