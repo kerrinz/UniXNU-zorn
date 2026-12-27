@@ -1,0 +1,93 @@
+// SPDX-License-Identifier: GPL-2.0-only
+#pragma once
+#include "sparse/ArmSmmu4K.h"
+#include "ZornGen7SmmuRuntimePm26.h"
+#include "ZornGen7RegisterConfig.h"
+class ZornGen7GmuIrq26;
+class ZornGen7DirectHfi26;
+class ZornGen7HwschedHfi26;
+#include <IOKit/IOMemoryDescriptor.h>
+class ZornGen7DarwinBoardOwner;struct FhgStorage;
+class HoujiFullHostNativeMemory;class NativeAdrenoMemory;
+struct ZornGen7GpuMmuAuthority26;
+class ZornGen7RegisterMaps26;
+struct ZornGen7AtomicSmmuGuard26;
+struct ZornGen7SmmuFaultIrqAuthority26;
+struct ZornGen7SmmuStreamAuthority26;
+struct ZornGen7GmuLoadAuthority26;
+struct ZornGen7SmmuColdAuthority26;
+// The actual handoff/lease implementation must establish bank, ASID, stream,
+// fault IRQ and security ownership. A fresh CPU bitmap or ID1 is not a lease.
+struct ZornGen7SmmuBankAuthority26 {
+    void *cookie=nullptr;
+    int (*acquireActualBank)(void *,IOService &actualController,IOService &actualConsumer,
+        uint16_t bank,uint16_t asid,const uint32_t *actualPackedIds,size_t actualCount)=nullptr;
+};
+class ZornGen7SmmuDomain26 final : public OSObject {
+    OSDeclareDefaultStructors(ZornGen7SmmuDomain26);
+public:
+    void free() override;
+private:
+    friend class ZornGen7DarwinBoardOwner;
+    friend class ZornGen7HostGpuCode26;
+    friend class ZornGen7HostRing26;
+    friend class ZornGen7HostGpuRegisters26;
+    friend class ZornGen7DirectHfi26;
+    friend class ZornGen7HwschedHfi26;
+    struct Reservation {
+        uint16_t bank=0,asid=0;size_t context_offset=0,context_bytes=0;
+        IOService *consumer=nullptr;bool acquired=false;
+    };
+    static IOReturn createAndProbe(IOService &,ZornGen7SmmuRuntimePm26 &,const ArmSmmu4KIo &,
+        IORecursiveLock &,OSObject &actualControllerOwner,OSObject &actualAuthorityOwner,
+        const ZornGen7SmmuBankAuthority26 &,ZornGen7SmmuDomain26 *&actualPartialOutput);
+    // Actual source fwspec producer supplies immutable packed IDs and its
+    // lifetime. No bank, ASID, provider success or device result is supplied.
+    ZornGen7ColdBoot::OperationResult reserveActual(IOService &,const uint32_t *,size_t,
+        OSObject &actualFwspecOwner,Reservation &actualEmptyOutput);
+    ZornGen7ColdBoot::OperationResult reserveNativeEndpoints(IOService &actualPlatform,
+        IORegistryEntry &actualRoot,IOService &actualGmu,OSObject &actualTreeOwner);
+    IOReturn bindContextViews(ZornGen7RegisterMaps26 &,IOMemoryDescriptor &,
+        OSObject &actualGuardOwner,const ZornGen7AtomicSmmuGuard26 &);
+    IOReturn prepareRootPages();
+    IOReturn prepareSparseArenas();
+    IOReturn prepareGmuContextImage();
+    IOReturn attachHostDirectRuntime(class ZornGen7HostRing26 &,class ZornGen7DirectVm26 &,
+        class ZornGen7DirectSubmit26 &,class NativeAdrenoRing &,OSObject &,
+        const struct ZornGen7DirectRuntimeAuthority26 &,size_t explicitSpanBudget);
+    static ZornSmmuSparse4KStatus observeDirectRuntime(void *,bool full);
+    static ZornSmmuSparse4KStatus faultDirectRuntime(void *);
+    IOReturn restoreHostPostCpContext(class ZornGen7HostRing26 &);
+    IOReturn verifyHostRuntimeContexts();
+    IOReturn buildHostFirstContext(class ZornGen7HostRing26 &,uint32_t (&actualWords)[25]);
+    IOReturn prepareHostGpuTables(FhgStorage &,HoujiFullHostNativeMemory &,OSObject &actualAllocatingParent);
+    IOReturn startHostGpuMmu(NativeAdrenoMemory &,OSObject &actualAllocatingParent,OSObject &actualMmuAuthorityOwner,OSObject &actualIrqStreamAuthorityOwner,
+        const ZornGen7GpuMmuAuthority26 &,const ZornGen7SmmuFaultIrqAuthority26 &,
+        const ZornGen7SmmuStreamAuthority26 &,unsigned explicitPollBudget);
+    IOReturn holdGmuFirmware(HoujiFullHostNativeMemory &,OSObject &);
+    IOReturn prepareGlobalFaultReporting(OSObject &,const ZornGen7SmmuFaultIrqAuthority26 &,unsigned explicitPollBudget);
+    IOReturn prepareControllerAndGlobalFaults(OSObject &,const ZornGen7SmmuColdAuthority26 &,
+        const ZornGen7SmmuFaultIrqAuthority26 &,unsigned explicitPollBudget);
+    IOReturn installGmuFaultIrq(OSObject &,const ZornGen7SmmuFaultIrqAuthority26 &);
+    IOReturn prepareGmuStreamSlot(OSObject &,const ZornGen7SmmuStreamAuthority26 &);
+    IOReturn programGmuContext(unsigned explicitPollBudget);
+    IOReturn activateGmuStream();
+    IOReturn loadGmuTcmAndShadow(OSObject &,const ZornGen7GmuLoadAuthority26 &);
+    IOReturn configureGmuRegisters(ZornGen7GmuIrq26 &,uint32_t actualCoreRevision,
+        ZornGen7RegisterConfig::KnownState actualBcl);
+    IOReturn prepareDirectHfi(ZornGen7GmuIrq26 &,IOWorkLoop &,ZornGen7DirectHfi26 *&);
+    IOReturn readActualGmuVersions();
+    IOReturn readHwschedGmuVersions(ZornGen7GmuIrq26 &,uint32_t (&actualOutput)[5]);
+    IOReturn readHostGmuVersions(ZornGen7GmuIrq26 &,uint32_t (&actualOutput)[5]);
+    IOReturn prepareHostHfi(ZornGen7GmuIrq26 &,IOWorkLoop &,ZornGen7HwschedHfi26 *&);
+    IOReturn prepareHwschedHfi(ZornGen7GmuIrq26 &,IOWorkLoop &,ZornGen7HwschedHfi26 *&);
+    bool faulted() const;
+    static void stopForContextFault(void *);
+    friend IOReturn ZornGen7SeedFirmwareAssets26(ZornGen7SmmuDomain26 &,
+        const HoujiFullHostNativeMemory &,OSObject &);
+    IOReturn seedGmuFirmware(const HoujiFullHostNativeMemory &,OSObject &,
+        const uint8_t *actualImmutableFirmware,size_t actualBytes);
+    IOReturn seedGmuHwschedFirmware(const HoujiFullHostNativeMemory &,OSObject &,const uint8_t *,size_t);
+    IOReturn seedGmuFirmwareInternal(const HoujiFullHostNativeMemory &,OSObject &,const uint8_t *,size_t,bool actualHwschedCandidate);
+    struct Storage;Storage *storage_=nullptr;bool pinned_=false;
+};

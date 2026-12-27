@@ -35,8 +35,14 @@ NATIVE_METAL_DRV = Path(
     or (WORKSPACE / 'NativeMetal')
 )
 TOOL_ROOT = WORKSPACE / 'out/zorn/ios26-feasibility-20261107/toolchains'
-RUST_BIN = TOOL_ROOT / 'rust-nightly-20261103/bin'
-TARGET_JSON = WORKSPACE / 'out/zorn/ios26-feasibility-20261107/reference/houji/graphics/ios26/arm64e-apple-ios-pauth.json'
+RUST_BIN = Path(os.environ['ZORN_RUST_BIN']) if os.environ.get('ZORN_RUST_BIN') else (
+    TOOL_ROOT / 'rust-nightly-20261103/bin'
+    if (TOOL_ROOT / 'rust-nightly-20261103/bin/rustc').is_file()
+    else Path(shutil.which('rustc') or 'rustc').resolve().parent
+)
+TARGET_JSON = Path(os.environ['ZORN_METAL_TARGET_JSON']) if os.environ.get('ZORN_METAL_TARGET_JSON') else (
+    REPO / 'profiles/os/ios-26.6.2-23G90/arm64e-apple-ios-pauth.json'
+)
 SCOPED_V1 = os.environ.get('ZORN_METAL_SCOPED_V1') == '1'
 GMEM5_FB = os.environ.get('ZORN_METAL_GMEM5_FB') == '1'
 GMEM5_FB_MULTI = os.environ.get('ZORN_METAL_GMEM5_FB_MULTI') == '1'
@@ -1588,7 +1594,9 @@ def main() -> None:
         print(f'PASS: staged NativeMetal {NATIVE_METAL_COMMIT[:7]} at {stage_and_patch_source()}')
         return
 
-    if MAINLINE_IR3:
+    if os.environ.get('ZORN_MESA_ROOT'):
+        build_bundle(Path(os.environ['ZORN_MESA_ROOT']).resolve())
+    elif MAINLINE_IR3:
         OUT.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(dir=OUT, prefix='mesa-') as scratch:
             mesa_root = Path(scratch) / 'compiler'

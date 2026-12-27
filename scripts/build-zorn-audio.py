@@ -142,7 +142,7 @@ def main() -> None:
         obj = out / f'zorn_audio_{src.stem}.cpo'
         cmd = adapt_command(cxx_recipe['arguments'], src, obj, True, includes)
         if modem_source and src.name == 'ZornAdspTransport.cpp':
-            cmd.extend(['-DZORN_MPSS_PASSIVE_OPEN=1', '-DZORN_MPSS_IPA_TABLES=1', *ipa_flags])
+            cmd.extend(['-DZORN_MPSS_PASSIVE_OPEN=1', '-DZORN_MPSS_IPA_TABLES=1', '-DZORN_QCOM_BASEBAND=1', *ipa_flags])
         compile_unit(cmd, cxx_recipe['cwd'], out / f'zorn_audio_{src.stem}.log')
         objects.append(obj)
 

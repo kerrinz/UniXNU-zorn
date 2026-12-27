@@ -4,12 +4,12 @@
 
 红米 K80（`zorn`，SM8650-AB，12 GB / 16 GB + 256 GB+）的 UniXNU 设备仓库。**当前主线为 iOS 26.6.2（`23G90`，`iPhone18,1` / `V53AP`）**；历史 iPadOS 17.7.11（`21H461`）适配已退役。[iOS 26 主线](docs/ios26-mainline.md) · [历史 OS 适配记录](docs/archived-os.md)
 
-## 当前已验证能力（截至 `r523`）
+## 当前已验证能力（截至 `r539`）
 
 - **显示、GPU 与触控**：主线 Route 3 [NativeMetal](scripts/build-zorn-native-metal-r3.py)（基于官方 `UniXNU/NativeMetal`）、DPU SMMU 三缓冲直扫零拷贝（`zc=80000003`）、液态玻璃、锁屏动态壁纸（`ZornPosterInit26`）、FT3683 硬件 SPI+中断触控（`~135 Hz`）、点亮唤醒（Tap-to-Wake），持久化 HFSX Data 上 48 个原厂系统 App 正常保留。
 - **Wi-Fi**：WCN7850（`drivers/Ath12kWifi` 子模块，`ath12k` + `wpa_supplicant`）。
-- **蜂窝与电话（`r513–r523`）**：SM8650 MPSS/IPA/GSI 5G/4G 流量（`en1`）、4G/5G 信号格数显示、VoLTE/VoNR IMS 注册（`IMSDCM 0x302`，`IMSA registration=2 technology=1 sms=2 voice=2`），`callservicesd` / `MobilePhone` / `InCallService` 解阻塞并实测来电 UI 与应答（`ZORN VOICE req/rsp/call`）。调制解调器语音音频下行/麦克风上行（Phase 2）进行中。
-- **音频**：SM8650 ADSP/Glink/AudioReach + 双 SIA9187 PA 扬声器（`≤ 30%` 硬件/HAL 双重限幅）与 `"Receiver"` 听筒 CoreAudio HAL（`≤ 15%` 限幅）。
+- **蜂窝与电话（`r513–r539`）**：SM8650 MPSS/IPA/GSI 5G/4G 流量（`en1`）、4G/5G 信号格数显示、VoLTE/VoNR IMS 注册（`IMSDCM 0x302`，`IMSA registration=2 technology=1 sms=2 voice=2`），**`r539` 已真机验证双向 VoLTE/VoNR 通话**——WCD9395 SoundWire 麦克风上行（`AMIC3 -> ADC2 -> TX_MACRO DEC0 -> CODEC_DMA`）与 AudioReach VCPM 听筒下行（`TDM-LPAIF-RX-SECONDARY`，`≤ 30%` 限幅）。（待完善：通话中免提切换、开机未拖动铃声滑块前的拨号主页键盘音。）
+- **音频**：SM8650 ADSP/Glink/AudioReach + 双 SIA9187 PA 扬声器与 `"Receiver"` 听筒 CoreAudio HAL，双侧均执行硬件/HAL **`≤ 30%`** 硬限幅。
 
 ## 需要准备什么
 
@@ -49,7 +49,44 @@ python3 UniXNU/scripts/porting-record.py check --device UniXNU-zorn
 dtc -I dts -O dtb -i UniXNU-zorn/soc/sm8650/dts -o "$PWD/out/zorn.dtb" UniXNU-zorn/dts/zorn.dts
 ```
 
-### 3. 官方打包入口与板级组件构建
+### 3. `iOS 26.6.2 (23G90)` 合规从零构建与打包流程
+
+全新的从零构建链（`scripts/build-zorn-ios26-kernel.py`、`scripts/build-zorn-ios26-adt.py`、`scripts/package-zorn-ios26-boot.py`）会自动按 `profiles/os/ios-26.6.2-23G90/from-scratch-upstreams.json` 锁定拉取公开开源上游，**仅在构建时**从用户本地输入注入闭源固件并动态生成 `ZornAudioBundle26.h`，**零依赖** `UniXNU-houji`、`v371`、`r473` 或任何预构建 `.o` 缓存。
+
+用户需自备的外部输入：
+- 官方 **`iPhone18,1_26.6.2_23G90_Restore.ipsw`**（或对应的 OS/Data 数据卷）：用于提取 Mav25 基带固件与原厂静态 trustcache（`--ipsw`）。
+- 从本人 K80 真机提取的专有固件：GPU（`gmu_gen70900.bin`、`gen70900_sqe.fw`、`gen70900_aqe.fw`、`gen70900_zap.mbn`，通过 `--gpu-fw`）、Wi-Fi（`amss.bin`、`m3.bin`、`board-2.bin`、`regdb.bin`，通过 `--wifi-fw`）、Iris 视频（`vpu33_4v.mbn`，通过 `--iris-fw`）。
+- 可选的本地根镜像 overlay 清单（`--root-overlay-receipt`）：在构建时生成 `ZornRootReadPages447.inc`（未传时默认生成空 `Pages<0>` overlay）。
+- 基于官方 `UniXNU` / `uefi-zorn` 构建的启动组件：`UniXNU.efi`（`--boot-efi`）、`DarwinBoot26.efi`（`--darwinboot-efi`）与 3 MiB `SILICIUM_UEFI.fd`（`--uefi-fd`）。
+- 宿主机工具：Xcode（iPhoneOS SDK）、GNU `bison >= 3.x`、Python 3.11+、`openssl`、`mtools`。
+
+```sh
+# 1) 从零编译并链接 ~101 MB 的 kernel.macho（1,595 对象，0 未定义符号）
+#    仅做链接烟雾测试可传 --dev-root-policy；真实根卷请传 --root-image 或 --root-policy-receipt。
+python3 -B UniXNU-zorn/scripts/build-zorn-ios26-kernel.py \
+  --out "$PWD/out/zorn-ios26-from-scratch" \
+  --unixnu "$PWD/UniXNU" \
+  --ipsw "$PWD/iPhone18,1_26.6.2_23G90_Restore.ipsw" \
+  --gpu-fw /path/to/k80-gpu-fw \
+  --wifi-fw /path/to/k80-wifi-fw \
+  --iris-fw /path/to/vpu33_4v.mbn \
+  --root-policy-receipt /path/to/signed-root-policy-input.json \
+  --stage all --jobs 4
+
+# 2) 单入口组装 extended-trustcache.bundle、kernel.macho.adt、unixnu.toml、192 MiB payload.img 与 boot.img
+python3 -B UniXNU-zorn/scripts/build-zorn-ios26-kernel.py \
+  --out "$PWD/out/zorn-ios26-from-scratch" \
+  --unixnu "$PWD/UniXNU" \
+  --ipsw "$PWD/iPhone18,1_26.6.2_23G90_Restore.ipsw" \
+  --boot-efi /path/to/UniXNU.efi \
+  --darwinboot-efi /path/to/DarwinBoot26.efi \
+  --uefi-fd /path/to/SILICIUM_UEFI.fd \
+  --stage package
+```
+
+（若面向既有 Preboot 分区，可传入 `--boot-manifest-hash <96位十六进制>`；在 `--stage all` 时也可附加 `--package` 一次完成打包。）
+
+### 4. 官方打包入口与板级组件构建
 
 `scripts/package.sh` 原样同步自官方 `UniXNU/templates/package.sh`：
 
@@ -62,11 +99,10 @@ UniXNU-zorn/scripts/package.sh --os ios-26.6.2-23G90 --no-deps --check --out "$P
 - **CoreAudio HAL（`ZornAudio.driver`）**：`UniXNU-zorn/native/audio/build-zorn-audio-hal.py`
 - **K80 音频与 MPSS GLINK/IPA 对象**：`UniXNU-zorn/scripts/build-zorn-audio.py --with-mpss`（使用仓库内置 `drivers/ZornAudio/QcomGlink.c`）
 - **QcomBaseband K80 转换**：`UniXNU-zorn/scripts/prepare-zorn-baseband.py`
+- **K80 iOS 26 ADT 生成器**：`UniXNU-zorn/scripts/build-zorn-ios26-adt.py`
 - **UEFI FD 与启动镜像封装**：见 [uefi-zorn README](https://github.com/kerrinz/uefi-zorn/blob/main/README_CN.md)（`make-zorn-payload.py`、`package-zorn-boot.py`）。
 
-> **各 OS profile 打包现状说明**：
-> - **`ipados-17.7.11-21H461`（历史 profile）**：可直接使用未打补丁的官方 `UniXNU`（`39364ec9148c9d761b64ca0d9921b1d45ea25c18`）通过 `scripts/package.sh` 构建，零上游补丁。
-> - **`ios-26.6.2-23G90`（当前主线）**：格式 2 预检（`scripts/package.sh --os ios-26.6.2-23G90 --no-deps --check`）、主机测试（`scripts/check-zorn-host.sh`）以及全部入库板级组件构建器（`NativeMetal`、`ZornAudio.driver`、`ZornAudio`/MPSS、`QcomBaseband` 转换）均可直接基于官方 `UniXNU`（`39364ec9148c9d761b64ca0d9921b1d45ea25c18`）运行。旧版 23G90 原生内核回放入口（`scripts/prepare-ios26-release.sh --unixnu <隔离检出>` + `scripts/build-ios26-release.py`）已通过 `patches/unixnu-release/board-release-backend.patch` 对齐到官方 `UniXNU` `39364ec9148c9d761b64ca0d9921b1d45ea25c18`（仅作用于隔离检出，详见 [build-and-debug.md](docs/build-and-debug.md)）。出于 DMCA 合规与纯 UniXNU 原则，历史非 UniXNU 对象（`hakios`/`redwood`）、闭源固件数组以及 58 MiB OS 根镜像 overlay 页均刻意排除在 Git 之外；完整的从零 23G90 内核 `package.sh` 打包需待迁移至无历史依赖的官方标准打包流程。
+> **`scripts/package.sh` profile 说明**：历史 `ipados-17.7.11-21H461` profile 可直接通过 `scripts/package.sh` 构建；主线 `ios-26.6.2-23G90` 请使用上方合规从零构建链（`scripts/build-zorn-ios26-kernel.py`），所有闭源固件、编译期二进制数组（`ZornAudioBundle26.h`）与预构建对象均严格排除在 Git 之外。
 
 ## 如何上机
 
@@ -79,7 +115,7 @@ UniXNU-zorn/scripts/package.sh --os ios-26.6.2-23G90 --no-deps --check --out "$P
 5. 仅执行 **`fastboot boot boot.img`**（临时 RAM 引导，**严禁 `fastboot flash`**）。
 6. 到达 `zorn26_trial_seconds` / 看门狗自动回 Recovery 后，校验 `misc` 8192 字节 SHA-256 与备份一致（如有差异则按前 864 字节恢复）。
 
-硬件安全约束：扬声器输出上限 `≤ 30%`，听筒（`Receiver`）上限 `≤ 15%`，切换 `kPinSpkSw` 前先静音双路 PA。
+硬件安全约束：扬声器与听筒（`Receiver`）输出上限均为 `≤ 30%`，切换 `kPinSpkSw` 前先静音双路 PA。
 
 ## 目录结构
 

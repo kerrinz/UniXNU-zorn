@@ -23,13 +23,15 @@ struct Report {
 // The board owner has already verified CTL0/VIG0/VIG1, the live Apps SMMU
 // route, and the DSI0 controller. This observer never starts a transfer.
 template<class Port, class Source, class Note>
-Report observe(Port &port, const Source &source, uint64_t intervalUs, Note note)
+Report observe(Port &port, const Source &source, uint64_t intervalUs, Note note,
+               uint32_t expectedConfig = Auto::InheritedAutoConfig)
 {
     constexpr uint64_t pollLimit = 3500;
     Report out;
     uint32_t tearEn = 0, dsi = 0, config = 0, underruns = 0;
-    if (!intervalUs || intervalUs > 8000000 || !port.lease() ||
-        !port.readIntf(Cmd::AutoRefreshConfig, config) || config != Auto::InheritedAutoConfig ||
+    if (!intervalUs || intervalUs > 8000000 ||
+        (expectedConfig != Auto::InheritedAutoConfig && expectedConfig != 0x80000004) || !port.lease() ||
+        !port.readIntf(Cmd::AutoRefreshConfig, config) || config != expectedConfig ||
         !port.readIntf(Cmd::UnderrunCount, underruns) ||
         !port.readTear(Auto::TearEnable, tearEn) || (tearEn & Auto::TearDoneMask) ||
         !port.readDsi(Cmd::DsiInterrupt, dsi) || (dsi & (Cmd::DsiError | Cmd::DsiDoneEnabled))) return out;
@@ -44,7 +46,7 @@ Report observe(Port &port, const Source &source, uint64_t intervalUs, Note note)
         poll.before = epoch(source.poll());
         uint32_t latestEn = 0, latestUnderruns = 0;
         if (!port.lease() || !port.readTear(Auto::TearEnable, latestEn) || latestEn != tearEn ||
-            !port.readIntf(Cmd::AutoRefreshConfig, config) || config != Auto::InheritedAutoConfig ||
+            !port.readIntf(Cmd::AutoRefreshConfig, config) || config != expectedConfig ||
             !port.readIntf(Cmd::UnderrunCount, latestUnderruns) || latestUnderruns != underruns ||
             !port.readTear(Auto::TearStatus, foundTear) ||
             !port.readIntf(Auto::WriteLine, poll.writeLine) ||

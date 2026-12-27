@@ -14,7 +14,7 @@ static inline bool zorn_cdc_terminal_software230(const ZornCdcTerminalSoftware23
     return s && s->ready && !s->terminal && s->progress && s->regs && s->dma && s->pa &&
         s->configured && s->dtr && !s->failed && s->setup && !s->data_busy && !s->notify &&
         s->length>0 && s->length<=3072 && s->completed==s->length &&
-        s->frames>0 && s->frames<39 && s->total>=s->length && s->total<=119808;
+        s->frames>0 && s->frames<241 && s->total>=s->length && s->total<=737280;
 }
 static inline bool zorn_cdc_terminal_hardware230(const ZornCdcTerminalHardware230 *h,
                                                 uint32_t remaining,uint32_t control) {
@@ -23,6 +23,6 @@ static inline bool zorn_cdc_terminal_hardware230(const ZornCdcTerminalHardware23
         !(remaining&0xffffffu) && !(remaining>>28) && !(control&1u);
 }
 static inline bool zorn_cdc_terminal_budget230(unsigned frames,unsigned total,unsigned bytes) {
-    return frames>0 && frames<39 && bytes>0 && bytes<=63 &&
-        total<=119808 && bytes<=119808-total;
+    return frames>0 && frames<241 && bytes>0 && bytes<=63 &&
+        total<=737280 && bytes<=737280-total;
 }

@@ -23,6 +23,26 @@ def prepare_qmux_header(source: Path) -> str:
     return text
 
 
+def prepare_sahara_header(source: Path) -> str:
+    text = (source / 'coachz_bb_sahara.h').read_text()
+
+    def replace_once(anchor, replacement):
+        nonlocal text
+        if text.count(anchor) != 1:
+            raise ValueError('QcomBaseband sahara header anchor changed: ' + anchor)
+        text = text.replace(anchor, replacement)
+
+    replace_once(
+        '#define CBS_CHIP_ID 0x009540e1u',
+        '#define CBS_CHIP_ID 0x001F30E1u',
+    )
+    replace_once(
+        'static const uint8_t cbs_default_pk_hash[32] = { 0xcc, 0x31, 0x53, 0xa8, 0x02, 0x93, 0x93, 0x9b, 0x90, 0xd0, 0x2d, 0x3b, 0xf8, 0xb2, 0x3e, 0x02, 0x92, 0xe4, 0x52, 0xfe, 0xf6, 0x62, 0xc7, 0x49, 0x98, 0x42, 0x1a, 0xda, 0xd4, 0x2a, 0x38, 0x0f };',
+        'static const uint8_t cbs_default_pk_hash[48] = { 0 };',
+    )
+    return text
+
+
 def prepare(source: Path) -> str:
     text = (source / 'coachz_baseband.cpp').read_text()
 
