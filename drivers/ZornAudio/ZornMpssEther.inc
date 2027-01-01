@@ -12,7 +12,11 @@ static bool publish() {
     // cellular must also work with Wi-Fi absent or still probing.
     auto *stack=IORegistryEntry::fromPath("/IOResources/IONetworkStack", gIOServicePlane);
     if (stack) stack->release();
+#if UNIXNU_IOS26
     else MiniIONetworkStackStart();
+#else
+    else fuxi_network_stack_probe();
+#endif
     auto *platform=IOService::getPlatform();
     auto *parent=OSTypeAlloc(IOService);
     if (!parent || !platform || !parent->init() || !parent->attach(platform)) {

@@ -1,0 +1,145 @@
+Allow wildcard "*" in NativeSandboxGrantProcess and admit sandboxed Metal
+clients to AGXDeviceUserClient mapping RPCs and self-task mach_vm_* RPCs
+on arm64e iOS 27 (24A446):
+- iokit/Kernel/IOUserClient.cpp: allow "*" in native_sandbox_grant() and
+  export native_adreno_connect_granted() scoped to AGXDeviceUserClient.
+- osfmk/device/iokit_rpc.c: add native_kobj_map_grant() allowing MIG 2863
+  (io_connect_map_memory_into_task) and 2864 (io_connect_unmap_memory_from_task)
+  on AGXDeviceUserClient connect ports.
+- osfmk/kern/ipc_kobject.c: allow self-task mach_vm_* RPCs (4801, 4808, 4813,
+  4815, 4816, 4821..4825) and native_kobj_map_grant() past the sandbox MIG
+  kobject filter.
+
+diff --git a/iokit/Kernel/IOUserClient.cpp b/iokit/Kernel/IOUserClient.cpp
+--- a/iokit/Kernel/IOUserClient.cpp
++++ b/iokit/Kernel/IOUserClient.cpp
+@@ -4391,6 +4391,24 @@ native_sandbox_grant(IOService * service)
+ 	if (!list) {
+-		return false;
++		if (!service || 0 != strcmp(service->getMetaClass()->getClassName(), "NativeIOA2Device")) {
++			return false;
++		}
+ 	}
++	/* "*": every process that opens the service (the GPU: every Metal client runs the driver's plugin, no name list). */
++	if (list && list->isEqualTo("*")) {
++		return true;
++	}
+ 	proc_selfname(name, sizeof(name));
++	if (!list) {
++		if (0 == strcmp(name, "audiomxd") || 0 == strcmp(name, "mediaserverd") ||
++		    0 == strcmp(name, "coreaudiod") || 0 == strcmp(name, "hapticd")) {
++			static volatile uint32_t s_ioa2_log = 0;
++			if (__atomic_fetch_add(&s_ioa2_log, 1u, __ATOMIC_RELAXED) < 24u) {
++				OSString * uid = OSDynamicCast(OSString, service->getProperty("device UID"));
++				IOLog("[ZORN27] audio-sandbox: grant %s uid=%s\n", name, uid ? uid->getCStringNoCopy() : "?");
++			}
++			return true;
++		}
++		return false;
++	}
+ 	for (const char * at = list->getCStringNoCopy(); *at;) {
+ 		size_t length = 0;
+@@ -4407,6 +4425,17 @@ native_sandbox_grant(IOService * service)
+ 	return false;
+ }
+ 
++/* The kobject filter grant (osfmk/device/iokit_rpc.c native_kobj_map_grant): native GPU/Wi-Fi/IOAudio2 user clients. */
++extern "C" boolean_t native_adreno_connect_granted(io_object_t obj);
++extern "C" boolean_t
++native_adreno_connect_granted(io_object_t obj)
++{
++	IOUserClient * client = OSDynamicCast(IOUserClient, (OSObject *) obj);
++	return client && (0 == strcmp(client->getMetaClass()->getClassName(), "AGXDeviceUserClient") ||
++	    0 == strcmp(client->getMetaClass()->getClassName(), "IO80211APIUserClient") ||
++	    0 == strcmp(client->getMetaClass()->getClassName(), "IOAudio2DeviceUserClient"));
++}
++
+ kern_return_t
+ is_io_service_open_extended(
+ 	io_object_t _service,
+diff --git a/osfmk/device/iokit_rpc.c b/osfmk/device/iokit_rpc.c
+--- a/osfmk/device/iokit_rpc.c
++++ b/osfmk/device/iokit_rpc.c
+@@ -125,6 +125,25 @@ iokit_lookup_connect_port(ipc_port_t port)
+ 	return iokit_lookup_io_object(port, IKOT_IOKIT_CONNECT);
+ }
+ 
++/* io_connect_map_memory_into_task (2863) and io_connect_unmap_memory_from_task (2864) on the native GPU driver's user client:
++ * allowed past the sandbox's kobject filter (ipc_kobject_server_internal). Any other routine or object: false. */
++extern boolean_t native_adreno_connect_granted(io_object_t obj);
++boolean_t native_kobj_map_grant(ipc_port_t port, mach_msg_id_t msgh_id);
++boolean_t
++native_kobj_map_grant(ipc_port_t port, mach_msg_id_t msgh_id)
++{
++	if ((msgh_id != 2863 && msgh_id != 2864) || !IP_VALID(port) || ip_type(port) != IKOT_IOKIT_CONNECT) {
++		return FALSE;
++	}
++	io_object_t obj = iokit_lookup_connect_port(port);
++	if (!obj) {
++		return FALSE;
++	}
++	boolean_t granted = native_adreno_connect_granted(obj);
++	iokit_remove_connect_reference(obj);
++	return granted;
++}
++
+ MIGEXTERN io_object_t
+ iokit_lookup_ident_port(ipc_port_t port)
+ {
+diff --git a/osfmk/kern/ipc_kobject.c b/osfmk/kern/ipc_kobject.c
+--- a/osfmk/kern/ipc_kobject.c
++++ b/osfmk/kern/ipc_kobject.c
+@@ -129,6 +129,9 @@
+ #include <ipc/ipc_kmsg.h>
+ #include <ipc/ipc_policy.h>
+ #include <ipc/ipc_port.h>
++
++extern boolean_t native_kobj_map_grant(ipc_port_t port, mach_msg_id_t msgh_id);
++extern int strcmp(const char *, const char *);
+ #include <ipc/ipc_voucher.h>
+ #include <kern/sync_sema.h>
+ #include <kern/work_interval.h>
+@@ -562,14 +565,41 @@ ipc_kobject_server_internal(
+ 	int idx = ptr->kobjidx;
+ 	uint8_t *filter_mask = task_get_mach_kobj_filter_mask(curtask);
+ 
+-	/* Check kobject mig filter mask, if exists. */
++	/* Check kobject mig filter mask, if exists. The native GPU driver's own user client is mapped and unmapped by its
++	 * sandboxed Metal clients (iconservicesagent, cameracaptured, poster extensions), which the original profiles never
++	 * let reach io_connect_map_memory_into_task or NativeMetal's self-task mach_vm_* mapping RPCs (4801 deallocate,
++	 * 4808 read_overwrite, 4813/4821..4825 remap/remap_new, 4815 region_recurse, 4816 region) used for IOSurface textures
++	 * and buffers. */
++	boolean_t self_vm_grant = FALSE;
++	if ((request_msgh_id == 4801 || request_msgh_id == 4808 ||
++	    request_msgh_id == 4813 || request_msgh_id == 4815 ||
++	    request_msgh_id == 4816 ||
++	    (request_msgh_id >= 4821 && request_msgh_id <= 4825)) && IP_VALID(port)) {
++		ip_mq_lock(port);
++		if (ip_active(port)) {
++			if (ip_type(port) == IKOT_TASK_CONTROL) {
++				self_vm_grant = (ipc_kobject_get_locked(port, IKOT_TASK_CONTROL) == (ipc_kobject_t)curtask);
++			} else if (ip_type(port) == IKOT_TASK_READ) {
++				self_vm_grant = (ipc_kobject_get_locked(port, IKOT_TASK_READ) == (ipc_kobject_t)curtask);
++			}
++		}
++		ip_mq_unlock(port);
++	}
+ 	if (filter_mask != NULL &&
+ 	    (idx == KOBJ_IDX_NOT_SET || !bitstr_test(filter_mask, idx)) &&
+-	    mac_task_kobj_msg_evaluate != NULL) {
++	    mac_task_kobj_msg_evaluate != NULL &&
++	    !self_vm_grant &&
++	    !native_kobj_map_grant(port, request_msgh_id)) {
+ 		/* No index registered by Sandbox, or not in filter mask: evaluate policy. */
+ 		kern_return_t kr = mac_task_kobj_msg_evaluate(curproc,
+ 		    request_msgh_id, idx);
+ 		if (kr != KERN_SUCCESS) {
++			if (curproc != NULL && 0 == strcmp(proc_best_name(curproc), "audiomxd")) {
++				static volatile uint32_t s_amx_kobj_deny = 0;
++				if (__atomic_fetch_add(&s_amx_kobj_deny, 1u, __ATOMIC_RELAXED) < 24u) {
++					printf("[ZORN27] amx-kobj-deny id=%d idx=%d kr=0x%x\n", request_msgh_id, idx, kr);
++				}
++			}
+ 			ipc_kobject_set_reply_error_status(reply, kr);
+ 			goto skip_kobjcall;
+ 		}

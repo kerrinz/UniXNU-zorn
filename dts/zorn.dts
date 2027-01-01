@@ -7,6 +7,28 @@
     // Preserve the legacy class-matching node. Register/PHY/DMA ownership
     // remains in the existing board driver, not inferred from this node.
     ufshc { compatible = "qcom,ufshc"; unixnu,adt-name = "ufshc"; };
+    // QUP2 SE6. The iOS 27 packager supplies the per-device address when enabled.
+    bluetooth {
+        device_type = "bluetooth";
+        compatible = "qcom,wcn7850-bt";
+        unixnu,adt-name = "bluetooth";
+        transport-encoding = <1>;
+        transport-speed = <3200000>;
+        qcom,geni-uart-base = <0x898000>;
+        qcom,geni-uart-size = <0x4000>;
+        qcom,irq = <493>;
+        qcom,bt-en-gpio = <17>;
+        qcom,sw-ctrl-gpio = <18>;
+        qcom,wake-gpio = <27>;
+        qcom,uart-gpios = <24 25 26 27>;
+        qcom,uart-mux = <1>;
+        qcom,smmu-sid = <0x423>;
+        // Keep older profiles unchanged. Only --bt 1 exports this ADT node.
+        status = "disabled";
+    };
+    // Export /arm-io/wlan before launchd evaluates com.apple.wifid.plist
+    // (_LimitLoadToDeviceTree = wlan). ZornWifiProbe27 owns PCIe0 resources.
+    wlan { compatible = "qcom,wcn7850"; unixnu,adt-name = "wlan"; status = "okay"; };
     // Nominal SKU map, not qualification of all12GiB. Owned XNU window is8GiB.
     memory@80000000 { device_type = "memory"; reg = <0 0x80000000 0x10 0>; };
     reserved-memory {

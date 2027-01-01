@@ -30,6 +30,11 @@ void native_legacy_display_static_init(void) __asm__("__GLOBAL__sub_I_NativeLega
 IOService *native_legacy_display_allocate(void);
 void zorn_keystore_state_probe27(void);
 void zorn_hid_probe27(void);
+extern "C" void zorn_wifi_probe27(void) __attribute__((weak_import));
+extern "C" void zorn_bt_probe27(void) __attribute__((weak_import));
+extern "C" void zorn_audio_probe27(void) __attribute__((weak_import));
+void zorn_dpu27_init(void);
+void zorn_bl27_init(void);
 
 // Original IOSurface helpers bound via scripts/policies/ipados-27.0.1-24A446/legacy-display-24A446.json.
 IOMemoryDescriptor *native_legacy_surface_descriptor(OSObject *surface);
@@ -369,15 +374,6 @@ void native_legacy_vsync_observed(unsigned event, unsigned hz) {
 // Optional GPU/DPU/UFS/trace hooks declared weak_import in NativeLegacyDisplay.cpp;
 // the static arm64e.kernel link requires concrete non-weak definitions
 // (avoids weak-def-coalesce chained fixups refused by XnuPrelink).
-volatile uint32_t native_ufs_dpu_state = 0;
-
-uint32_t native_ufs_dpu_map(unsigned slot, const uint64_t *pages, unsigned count) {
-    (void)slot;
-    (void)pages;
-    (void)count;
-    return 0;
-}
-
 __attribute__((weak, visibility("hidden"))) bool native_adreno_both_rings_fences(uint32_t *r0_sub, uint32_t *r0_hw,
                                      uint32_t *r1_sub, uint32_t *r1_hw) {
     (void)r0_sub;
@@ -464,7 +460,15 @@ void sheng_display_standby_notify(bool off) {
     (void)off;
 }
 
-void sheng_display_standby_wait_awake(void) {}
+bool sheng_display_standby_mmio_ready(void) { return true; }
+
+bool sheng_display_standby_wait_awake(void) { return true; }
+
+__attribute__((weak, visibility("hidden"))) bool native_gop_gpu_withdraw(IOService *presenter, void *display) {
+    (void)presenter;
+    (void)display;
+    return false;
+}
 
 // Additional optional hooks added in newer upstream GopFramebuffer commits.
 bool native_dpu_ubwc_ready(void) {
@@ -502,9 +506,7 @@ bool native_dpu_query_ubwc_surface(uint64_t anchor_pa, uint32_t *out_total_bytes
 bool native_dpu_ubwc_companion_matches(uint64_t anchor_pa, const IOMemoryDescriptor *comp_desc,
                                        bool cur_active) {
     (void)anchor_pa;
-    (void)comp_desc;
-    (void)cur_active;
-    return false;
+    return !cur_active && !comp_desc;
 }
 
 OSObject *native_legacy_surface_copy_value(OSObject *surface, const char *key, uint32_t *seed) {
@@ -512,11 +514,6 @@ OSObject *native_legacy_surface_copy_value(OSObject *surface, const char *key, u
     (void)key;
     (void)seed;
     return nullptr;
-}
-
-IOReturn qcom_dsi_backlight_set_level(int32_t level_q16) {
-    (void)level_q16;
-    return kIOReturnUnsupported;
 }
 
 IOReturn sheng_backlight_set_level(int32_t level_q16) {
@@ -595,6 +592,13 @@ void native_legacy_display_probe(void) {
 void native_legacy_display_late_probe(void) {
     zorn_keystore_state_probe27();
     zorn_hid_probe27();
+    if (&zorn_wifi_probe27) {
+        zorn_wifi_probe27();
+    }
+    if (&zorn_bt_probe27) zorn_bt_probe27();
+    if (&zorn_audio_probe27) {
+        zorn_audio_probe27();
+    }
 
     IOService *display = gPendingLegacyDisplay;
     if (!display) {
@@ -656,6 +660,8 @@ void native_legacy_display_late_probe(void) {
                     attached = display->attach(nub);
                 }
                 if (attached) {
+                    zorn_dpu27_init();
+                    zorn_bl27_init();
                     native_legacy_stage = 5;
                     started = display->start(nub);
                     native_legacy_start_result = started ? 1u : 0u;

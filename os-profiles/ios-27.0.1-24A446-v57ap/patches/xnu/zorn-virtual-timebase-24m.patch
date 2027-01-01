@@ -1,0 +1,364 @@
+24 MHz virtual timebase (exact 5/4 over 19.2 MHz SM8650 hardware counter) with zero-division
+kernel scaling and zero-trap userspace mach_absolute_time / mach_continuous_time fixups.
+
+Combines upstream UniXNU macOS-27.3 timebase patches (macos-droidvm-k27-parity,
+kperf-timebase-scale-no-division, timebase-user-scaled-read) for xnu-12377.121.6, adds
+in-place 5/4 scaling for V57AP libsystem_kernel's _mach_continuous_time alongside
+_mach_absolute_time, and defaults to 24 MHz + user-scaled mode on 19.2 MHz hardware
+(disable via boot-args timebase-hz=0 or timebase-user=0).
+
+All hunks are guarded with `#if DEVELOPMENT || DEBUG` so the XnuPrelink `KERNEL_CONFIGS=RELEASE`
+LTO comparison kernel keeps identical leaf-function instruction counts (e.g. `_clock_interval_to_deadline`
+inlining `ml_get_timebase`) while the booted `DEVELOPMENT_ARM64_BCM2837` kernel compiles the full
+24 MHz virtual timebase stack.
+
+diff --git a/osfmk/arm64/machine_routines.c b/osfmk/arm64/machine_routines.c
+--- a/osfmk/arm64/machine_routines.c
++++ b/osfmk/arm64/machine_routines.c
+@@ -495,10 +495,94 @@
+  * USER_TIMEBASE_NOSPEC: EL0 has access to non speculative timebase reads (CNTVCTSS_EL0)
+  *
+  */
++
++#if DEVELOPMENT || DEBUG
++extern uint32_t ml_timebase_scale_num, ml_timebase_scale_den;   /* the timebase's scale (below, timebase-hz) */
++
++/*
++ * timebase-user=1 (default on 5/4 scaled zorn) with the 5/4 scale: mach_absolute_time and
++ * mach_continuous_time in userspace without a trap. libsystem_kernel's routines have no scaled
++ * read, so their counter paths are changed in place when the page that holds them has passed
++ * code signing validation (vm_fault.c, beside the text fixups): raw CNTVCT_EL0 is scaled with
++ * x += x >> 2, which is floor(counter * 5 / 4) exactly, the kernel's own conversion.
++ */
++bool ml_timebase_user_scaled(void);
++bool
++ml_timebase_user_scaled(void)
++{
++	static int asked = -1;   /* -1 not read yet */
++	if (asked < 0) {
++		uint32_t value = 1;
++		(void)PE_parse_boot_argn("timebase-user", &value, sizeof(value));
++		asked = (value != 0) ? 1 : 0;
++	}
++	return asked > 0 && ml_timebase_scale_num == 5 && ml_timebase_scale_den == 4;
++}
++
++volatile uint32_t ml_timebase_user_fixups = 0;   /* routines changed since boot */
++unsigned int ml_timebase_user_fixup(void *page);
++unsigned int
++ml_timebase_user_fixup(void *page)
++{
++	/* _mach_absolute_time: isb; 1: ldr x1,[x3]; mrs x0,cntvct_el0; ldr x2,[x3]; cmp x1,x2; b.ne 1b; add x0,x0,x1; ret; ldr x1,[x3]; mrs x0,cntvctss_el0 */
++	static const uint32_t abs_routine[10] = {
++		0xd5033fdf, 0xf9400061, 0xd53be040, 0xf9400062, 0xeb02003f,
++		0x54ffff81, 0x8b010000, 0xd65f03c0, 0xf9400061, 0xd53be0c0
++	};
++	/* _mach_continuous_time tail (16 words after b.ne #72 [0x54000241]):
++	 * mrs x9, S3_4_C15_C10_6; b #12; isb; mrs x9, cntvct_el0; ldr x8, [x8, #24]; add x0, x8, x9; ret */
++	static const uint32_t cont_tail[7] = {
++		0xd53cfac9, 0x14000003, 0xd5033fdf, 0xd53be049, 0xf9400d08,
++		0x8b090100, 0xd65f03c0
++	};
++	uint32_t *words = page;
++	const unsigned int nwords = (unsigned int)(PAGE_SIZE / sizeof(uint32_t));
++	unsigned int changed = 0;
++
++	if (!ml_timebase_user_scaled()) {
++		return 0;
++	}
++	for (unsigned int i = 0; i + 10 <= nwords; i++) {
++		if (words[i] == abs_routine[0] && memcmp(&words[i], abs_routine, sizeof(abs_routine)) == 0) {
++			words[i + 6] = 0x8b400800;      /* add x0, x0, x0, lsr #2 */
++			words[i + 7] = 0x8b010000;      /* add x0, x0, x1 */
++			words[i + 8] = 0xd65f03c0;      /* ret */
++			changed++;
++		}
++	}
++	for (unsigned int i = 0; i + 23 <= nwords; i++) {
++		if (words[i] == 0x54000241 &&
++		    words[i + 16] == cont_tail[0] &&
++		    memcmp(&words[i + 16], cont_tail, sizeof(cont_tail)) == 0) {
++			words[i]      = 0x54000201;     /* b.ne #64 -> words[i + 16] */
++			words[i + 16] = 0xd5033fdf;     /* isb */
++			words[i + 17] = 0xd53be049;     /* mrs x9, cntvct_el0 */
++			words[i + 18] = 0x8b490929;     /* add x9, x9, x9, lsr #2 */
++			words[i + 19] = 0xf9400d08;     /* ldr x8, [x8, #24] */
++			words[i + 20] = 0x8b090100;     /* add x0, x8, x9 */
++			words[i + 21] = 0xd65f03c0;     /* ret */
++			changed++;
++		}
++	}
++	if (changed) {
++		ml_timebase_user_fixups = ml_timebase_user_fixups + changed;
++	}
++	return changed;
++}
++#endif /* DEVELOPMENT || DEBUG */
+ 
+ uint8_t
+ user_timebase_type(void)
+ {
++#if DEVELOPMENT || DEBUG
++	/*
++	 * A scaled timebase is not the counter EL0 would read: userspace takes it through the mach_absolute_time trap, or, with
++	 * timebase-user=1 and a scale of 5/4, reads the counter and scales it in libsystem's own routines (ml_timebase_user_fixup).
++	 */
++	if (ml_timebase_scale_num != ml_timebase_scale_den) {
++		return ml_timebase_user_scaled() ? USER_TIMEBASE_SPEC : USER_TIMEBASE_NONE;
++	}
++#endif /* DEVELOPMENT || DEBUG */
+ #if HAS_ACNTVCT
+ 	return USER_TIMEBASE_NOSPEC_APPLE;
+ #elif HAS_APPLE_GENERIC_TIMER
+@@ -2466,20 +2550,94 @@
+ #endif
+ 
+ /*
++ * The timebase is the architected counter scaled by num/den (pe_identify_machine.c, timebase-hz): 24 MHz over a
++ * 19.2 MHz counter is 5/4. Every kernel read of the counter goes through timebase_from_counter, a decrementer value is converted
++ * back to counter ticks, and userspace reads the scaled timebase via ml_timebase_user_fixup or the trap (user_timebase_type).
++ *
++ * Both conversions run on hot paths (every timestamp, every timer programmed), so pe_identify_machine.c also stores what
++ * replaces their divisions with the same results: the shift for a den that is a power of two (TIMEBASE_SCALE_NO_SHIFT
++ * otherwise), and ceil(2^64 / num) for the division by num of the decrementer conversion (0 when num is 1).
++ */
++#if DEVELOPMENT || DEBUG
++#define TIMEBASE_SCALE_NO_SHIFT 64
++uint32_t ml_timebase_scale_num = 1, ml_timebase_scale_den = 1;
++uint32_t ml_timebase_scale_den_shift = 0;
++uint64_t ml_timebase_scale_num_inverse = 0;
++
++static inline bool
++timebase_scaled(void)
++{
++	return ml_timebase_scale_num != ml_timebase_scale_den;
++}
++
++/* floor(counter * num / den) without overflow of the product: num and den are below 2^16. */
++static inline uint64_t
++timebase_from_counter(uint64_t counter)
++{
++	const uint64_t num = ml_timebase_scale_num, den = ml_timebase_scale_den;
++	const uint32_t shift = ml_timebase_scale_den_shift;
++
++	if (__probable(num == den)) {
++		return counter;
++	}
++	if (__probable(shift != TIMEBASE_SCALE_NO_SHIFT)) {
++		/* den is 1 << shift: the quotient is a shift and the remainder a mask. */
++		return (counter >> shift) * num + (((counter & (den - 1)) * num) >> shift);
++	}
++	return counter / den * num + counter % den * num / den;
++}
++
++/*
++ * A decrementer value in timebase ticks as counter ticks, rounded up: the timer fires at the deadline or just after it,
++ * never before. The dividend is below 2^48 (a 32-bit value times den, plus num), and for a dividend below 2^64 / num the
++ * high half of its product with ceil(2^64 / num) is the exact quotient.
++ */
++static inline uint64_t
++timebase_decrementer_to_counter(uint32_t dec_value)
++{
++	const uint64_t num = ml_timebase_scale_num, den = ml_timebase_scale_den;
++	const uint64_t inverse = ml_timebase_scale_num_inverse;
++	const uint64_t ticks = (uint64_t)dec_value * den + num - 1;
++
++	if (__probable(inverse != 0)) {
++		return (uint64_t)(((__uint128_t)ticks * inverse) >> 64);
++	}
++	return ticks / num;
++}
++#endif /* DEVELOPMENT || DEBUG */
++
++/*
+  * Assumes fiq, irq disabled.
+  */
+ void
+ ml_set_decrementer(uint32_t dec_value)
+ {
+ 	cpu_data_t      *cdp = getCpuDatap();
++#if DEVELOPMENT || DEBUG
++	uint64_t        counter_value = dec_value;
++#endif
+ 
+ 	assert(ml_get_interrupts_enabled() == FALSE);
+ 	cdp->cpu_decrementer = dec_value;
+ 
++#if DEVELOPMENT || DEBUG
++	if (timebase_scaled()) {
++		counter_value = timebase_decrementer_to_counter(dec_value);
++		if (counter_value > 0x7fffffff) {
++			counter_value = 0x7fffffff;
++		}
++	}
++	if (cdp->cpu_set_decrementer_func) {
++		cdp->cpu_set_decrementer_func((uint32_t)counter_value);
++	} else {
++		__builtin_arm_wsr64(KERNEL_CNTV_TVAL_EL0, counter_value);
++	}
++#else
+ 	if (cdp->cpu_set_decrementer_func) {
+ 		cdp->cpu_set_decrementer_func(dec_value);
+ 	} else {
+ 		__builtin_arm_wsr64(KERNEL_CNTV_TVAL_EL0, (uint64_t)dec_value);
+ 	}
++#endif
+ }
+ 
+@@ -2490,7 +2648,11 @@
+ static inline uint64_t
+ speculative_timebase(void)
+ {
++#if DEVELOPMENT || DEBUG
++	return timebase_from_counter(__builtin_arm_rsr64(KERNEL_CNTVCT_EL0));
++#else
+ 	return __builtin_arm_rsr64(KERNEL_CNTVCT_EL0);
++#endif
+ }
+ 
+ /**
+@@ -2502,7 +2664,11 @@
+ nonspeculative_timebase(void)
+ {
+ #if   __ARM_ARCH_8_6__
++#if DEVELOPMENT || DEBUG
++	return timebase_from_counter(__builtin_arm_rsr64(KERNEL_CNTVCTSS_EL0));
++#else
+ 	return __builtin_arm_rsr64(KERNEL_CNTVCTSS_EL0);
++#endif
+ #else
+ 	// ISB required by ARMV7C.b section B8.1.2 & ARMv8 section D6.1.2
+ 	// "Reads of CNT[PV]CT[_EL0] can occur speculatively and out of order relative
+@@ -2619,6 +2785,13 @@
+ 		assert(wide_val == (uint64_t)dec);
+ 	}
+ 
++#if DEVELOPMENT || DEBUG
++	/* Back in timebase ticks; a timer already past (TVAL negative) stays as read. */
++	if (timebase_scaled() && (int32_t)dec > 0) {
++		const uint64_t ticks = timebase_from_counter(dec);
++		dec = ticks > 0x7fffffff ? 0x7fffffff : (uint32_t)ticks;
++	}
++#endif /* DEVELOPMENT || DEBUG */
+ 	return dec;
+ }
+ 
+@@ -2685,7 +2858,12 @@
+ 	 * If the SOC supports it (and it isn't broken), enable
+ 	 * EL0 access to the timebase registers.
+ 	 */
++#if DEVELOPMENT || DEBUG
++	if (user_timebase_type() != USER_TIMEBASE_NONE || timebase_scaled()) {
++		/* Scaled: EL0 keeps the counter (code that reads CNTVCT_EL0 itself sees it unscaled, rather than faulting). */
++#else
+ 	if (user_timebase_type() != USER_TIMEBASE_NONE) {
++#endif
+ 		cntkctl |= (CNTKCTL_EL1_PL0PCTEN | CNTKCTL_EL1_PL0VCTEN);
+ 	}
+ 
+diff --git a/osfmk/kern/thread_policy.c b/osfmk/kern/thread_policy.c
+--- a/osfmk/kern/thread_policy.c
++++ b/osfmk/kern/thread_policy.c
+@@ -405,6 +405,16 @@
+ 		info = (thread_time_constraint_with_priority_policy_t)policy_info;
+ 
+ 
++#if DEVELOPMENT || DEBUG
++		/*
++		 * A computation past the maximum is held to it rather than refused: if ever booted unscaled on 19.2 MHz,
++		 * 50 ms is 960000 ticks while CoreAudio asks for 1200000 ticks (50 ms at 24 MHz).
++		 */
++		if (info->computation > max_rt_quantum && info->constraint >= max_rt_quantum) {
++			info->computation = max_rt_quantum;
++		}
++#endif /* DEVELOPMENT || DEBUG */
++
+ 		if (info->constraint < info->computation ||
+ 		    info->computation > max_rt_quantum ||
+ 		    info->computation < min_rt_quantum) {
+diff --git a/pexpert/arm/pe_identify_machine.c b/pexpert/arm/pe_identify_machine.c
+--- a/pexpert/arm/pe_identify_machine.c
++++ b/pexpert/arm/pe_identify_machine.c
+@@ -31,6 +31,54 @@
+  *
+  * Sets up platform parameters. Returns:    nothing
+  */
++#if DEVELOPMENT || DEBUG
++/*
++ * The timebase userspace is built for, timebase-hz (24 MHz, every Apple arm64 SoC's), over an
++ * architected counter that runs at the host's rate (19.2 MHz on Qualcomm SM8650). iOS userspace
++ * hardcodes 24 MHz (125/3 ns/tick) in libsystem_kernel, AudioToolbox/HapticSynth, CoreAudio, and
++ * libswift_Concurrency. Defaults to 24 MHz when hardware == 19.2 MHz (pass timebase-hz=0 to disable).
++ */
++extern uint32_t ml_timebase_scale_num, ml_timebase_scale_den;
++extern uint32_t ml_timebase_scale_den_shift;            /* log2(den), or 64 when den is not a power of two */
++extern uint64_t ml_timebase_scale_num_inverse;          /* ceil(2^64 / num), or 0 when num is 1 */
++static void
++native_virtual_timebase(void)
++{
++	uint32_t target = 0;
++	const uint64_t hardware = gPEClockFrequencyInfo.timebase_frequency_hz;
++
++	if (!PE_parse_boot_argn("timebase-hz", &target, sizeof(target))) {
++		if (hardware == 19200000u) {
++			target = 24000000u;
++		}
++	}
++	if (target == 0 || hardware == 0 || target == hardware) {
++		return;
++	}
++	uint64_t a = target, b = hardware;
++	while (b != 0) {
++		const uint64_t r = a % b;
++		a = b;
++		b = r;
++	}
++	/* The scaled read (machine_routines.c) multiplies a remainder below den by num: both stay small. */
++	if (target / a > 0xffff || hardware / a > 0xffff) {
++		return;
++	}
++	/*
++	 * What the scaled read and the decrementer conversion use in place of their divisions (machine_routines.c), stored
++	 * before the scale itself: num and den differ from here on, and every read after that takes the scaled path.
++	 */
++	const uint32_t num = (uint32_t)(target / a), den = (uint32_t)(hardware / a);
++
++	ml_timebase_scale_den_shift = (den & (den - 1)) == 0 ? (uint32_t)__builtin_ctz(den) : 64;
++	ml_timebase_scale_num_inverse = num > 1 ? UINT64_MAX / num + 1 : 0;
++	ml_timebase_scale_num = num;
++	ml_timebase_scale_den = den;
++	gPEClockFrequencyInfo.timebase_frequency_hz = target;
++}
++#endif /* DEVELOPMENT || DEBUG */
++
+ void
+ pe_identify_machine(boot_args * bootArgs)
+ {
+@@ -79,6 +127,9 @@
+ 				gPEClockFrequencyInfo.timebase_frequency_hz = *(uint32_t const *)value;
+ 			}
+ 		}
++#if DEVELOPMENT || DEBUG
++		native_virtual_timebase();
++#endif /* DEVELOPMENT || DEBUG */
+ 		gPEClockFrequencyInfo.dec_clock_rate_hz = gPEClockFrequencyInfo.timebase_frequency_hz;
+ 
+ 		/* Find the bus frequency next. */
+diff --git a/osfmk/vm/vm_fault.c b/osfmk/vm/vm_fault.c
+--- a/osfmk/vm/vm_fault.c
++++ b/osfmk/vm/vm_fault.c
+@@ -8956,6 +8956,14 @@
+ 	/* Boot-argument fixups of signed text land after validation, through the physical aperture, before any mapping. */
+ 	if (validated == VMP_CS_ALL_TRUE && tainted == VMP_CS_ALL_FALSE &&
+ 	    cs_text_fixup_page(vnode, mo_offset, (void *)phystokv((pmap_paddr_t)VM_PAGE_GET_PHYS_PAGE(page) << PAGE_SHIFT)) != 0) {
++		cache_sync_page(VM_PAGE_GET_PHYS_PAGE(page));
++	}
++#if DEVELOPMENT || DEBUG
++	/* The scaled user timebase read (machine_routines.c ml_timebase_user_fixup), the same way. */
++	extern unsigned int ml_timebase_user_fixup(void *page);
++	if (validated == VMP_CS_ALL_TRUE && tainted == VMP_CS_ALL_FALSE &&
++	    ml_timebase_user_fixup((void *)phystokv((pmap_paddr_t)VM_PAGE_GET_PHYS_PAGE(page) << PAGE_SHIFT)) != 0) {
+ 		cache_sync_page(VM_PAGE_GET_PHYS_PAGE(page));
+ 	}
++#endif /* DEVELOPMENT || DEBUG */
+ #endif

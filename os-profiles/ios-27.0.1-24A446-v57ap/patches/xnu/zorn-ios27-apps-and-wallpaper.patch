@@ -1,0 +1,330 @@
+Enable zero-copy stock system apps union (owner-staged-apps=1), every-boot
+dynamic LaunchServices cache drop across all three container roots (ls-keep=1
+opt-out), bindfs MNTK_PATH_FROM_ID + path-resolving bindfs_vget with both
+VOL_CAP_FMT_PERSISTENTOBJECTIDS and VOL_CAP_FMT_PATH_FROM_ID preserved so
+LaunchServices and fsgetpath resolve /Applications bundles consistently across
+persistent Data reboots, and Marble-One-V57 PNG wallpaper overlay mount for
+iOS 27.0.1 (24A446 / v57ap).
+
+diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
+--- a/bsd/kern/kern_exec.c
++++ b/bsd/kern/kern_exec.c
+@@ -8602,31 +8602,30 @@
+  * are removed once, so lsd builds the database again with the path in place; the marker file keeps later boots from repeating it.
+  * Status for the boot log: files removed, or -2 done before, or -errno. */
+ #include <sys/dirent.h>
+ volatile int native_ls_store_status = -1;
++volatile int native_wifi_xpc_stage = 0;
++volatile int native_wifi_xpc_status = -1;
++volatile int native_wifi_bin_stage = 0;
++volatile int native_wifi_bin_status = -1;
+-static void
+-native_ls_store_drop(proc_t p, user_addr_t scratch)
++static int
++native_ls_store_names(const char *path, const char *prefix, char (*names)[64], unsigned max, unsigned *found)
+ {
+-	static const char marker[] = "/private/var/ngpu/ls-store-rebuilt-1";
+-	static const char caches[] = "/private/var/mobile/Containers/Data/InternalDaemon/5C583048-0C53-456F-B110-BB12068B787F/Library/Caches";
+-	static const char prefix[] = "com.apple.LaunchServices-";
++	/* The entries of directory path whose names start with prefix ("" for all but . and ..), at most max of them. */
+ 	vfs_context_t ctx = vfs_context_current();
+ 	vnode_t vp = NULLVP;
+-	if (!vnode_lookup(marker, 0, &vp, ctx)) {
+-		vnode_put(vp);
+-		native_ls_store_status = -2;
+-		return;
+-	}
+-	int error = vnode_lookup(caches, 0, &vp, ctx);
++	*found = 0;
++	int error = vnode_lookup(path, 0, &vp, ctx);
+ 	if (error) {
+-		native_ls_store_status = -error;
+-		return;
++		return error;
+ 	}
+-	char names[8][64];
+-	unsigned found = 0;
+ 	char *buffer = kalloc_data(4096, Z_WAITOK);
+ 	uio_t uio = buffer ? uio_create(1, 0, UIO_SYSSPACE, UIO_READ) : NULL;
++	if (!uio) {
++		error = ENOMEM;
++	}
+ 	int eof = 0;
+-	while (uio && !eof && found < 8) {
++	const size_t prefix_length = strlen(prefix);
++	while (uio && !eof && *found < max) {
+ 		uio_reset(uio, uio_offset(uio), UIO_SYSSPACE, UIO_READ);
+ 		uio_addiov(uio, CAST_USER_ADDR_T(buffer), 4096);
+ 		int entries = 0;
+@@ -8637,15 +8631,16 @@
+ 		if (!used) {
+ 			break;
+ 		}
+-		for (size_t at = 0; at + sizeof(struct dirent) - sizeof(((struct dirent *)0)->d_name) <= used && found < 8;) {
++		for (size_t at = 0; at + sizeof(struct dirent) - sizeof(((struct dirent *)0)->d_name) <= used && *found < max;) {
+ 			const struct dirent *entry = (const struct dirent *)(buffer + at);
+ 			if (!entry->d_reclen) {
+ 				break;
+ 			}
+-			if (entry->d_namlen < sizeof(names[0]) && !strncmp(entry->d_name, prefix, sizeof(prefix) - 1)) {
+-				memcpy(names[found], entry->d_name, entry->d_namlen);
+-				names[found++][entry->d_namlen] = 0;
++			const int dot = entry->d_name[0] == '.' && (entry->d_namlen == 1 || (entry->d_namlen == 2 && entry->d_name[1] == '.'));
++			if (!dot && entry->d_namlen < 64 && !strncmp(entry->d_name, prefix, prefix_length)) {
++				memcpy(names[*found], entry->d_name, entry->d_namlen);
++				names[(*found)++][entry->d_namlen] = 0;
+ 			}
+ 			at += entry->d_reclen;
+ 		}
+ 	}
+@@ -8656,22 +8651,68 @@
+ 		kfree_data(buffer, 4096);
+ 	}
+ 	vnode_put(vp);
+-	if (error) {
+-		native_ls_store_status = -error;
+-		return;
++	return error;
++}
++static void
++native_ls_store_drop(proc_t p, user_addr_t scratch)
++{
++	/* LaunchServices keeps its database in the Library/Caches of lsd's data container, whose UUID varies per Data store.
++	 * On iOS 27 (24A446) with owner-staged-apps=1, staged system apps live on a read-only bindfs union over /Applications
++	 * and lsd writes its .csstore lazily; an unclean reboot leaves a persisted database missing the staged system apps.
++	 * Drop com.apple.LaunchServices-* on every boot before launchd starts so lsd cleanly registers all staged system apps
++	 * every boot (no user data lives in the LaunchServices cache). Boot-arg ls-keep=1 opts out for debugging.
++	 * Status: -2 kept (ls-keep=1), removed * 1000 + data containers looked at, or -errno. */
++	static const char *const parents[] = {"/private/var/mobile/Containers/Data/InternalDaemon", "/private/var/containers/Data/InternalDaemon",
++		                              "/private/var/containers/Data/System"};
++	static const char prefix[] = "com.apple.LaunchServices-";
++	uint32_t keep_store = 0;
++	PE_parse_boot_argn("ls-keep", &keep_store, sizeof(keep_store));
++	if (keep_store == 1) {
++		native_ls_store_status = -2;
++		return;
+ 	}
+-	int removed = 0;
+-	char path[192];
+-	for (unsigned i = 0; i < found; ++i) {
+-		snprintf(path, sizeof(path), "%s/%s", caches, names[i]);
+-		struct unlink_args request = {.path = scratch + 0xc00};
+-		int32_t result = 0;
+-		if (!copyout(path, request.path, strlen(path) + 1) && !unlink(p, &request, &result)) {
+-			removed++;
++	char (*containers)[64] = kalloc_data(512 * 64, Z_WAITOK);
++	char (*files)[64] = kalloc_data(8 * 64, Z_WAITOK);
++	char *path = kalloc_data(256, Z_WAITOK);
++	int removed = 0, looked = 0;
++	if (!containers || !files || !path) {
++		native_ls_store_status = -ENOMEM;
++		goto done;
++	}
++	for (size_t k = 0; k < sizeof(parents) / sizeof(parents[0]); ++k) {
++		unsigned count = 0;
++		if (native_ls_store_names(parents[k], "", containers, 512, &count)) {
++			continue;
++		}
++		for (unsigned i = 0; i < count; ++i) {
++			snprintf(path, 256, "%s/%s/Library/Caches", parents[k], containers[i]);
++			unsigned n = 0;
++			if (native_ls_store_names(path, prefix, files, 8, &n)) {
++				continue;
++			}
++			looked++;
++			for (unsigned j = 0; j < n; ++j) {
++				snprintf(path, 256, "%s/%s/Library/Caches/%s", parents[k], containers[i], files[j]);
++				struct unlink_args request = {.path = scratch + 0xc00};
++				int32_t result = 0;
++				if (!copyout(path, request.path, strlen(path) + 1) && !unlink(p, &request, &result)) {
++					removed++;
++				}
++			}
+ 		}
+ 	}
+-	(void)native_gpu_addon_write(marker, (const uint8_t *)"1\n", 2, 0644, ctx);
+-	native_ls_store_status = removed;
++	native_ls_store_status = removed * 1000 + looked;
++	printf("[ZORN27] ls-drop: removed=%d looked=%d\n", removed, looked);
++done:
++	if (containers) {
++		kfree_data(containers, 512 * 64);
++	}
++	if (files) {
++		kfree_data(files, 8 * 64);
++	}
++	if (path) {
++		kfree_data(path, 256);
++	}
+ }
+ static void
+ native_gpu_addon_prepare(proc_t p, user_addr_t scratch)
+@@ -8690,16 +8733,25 @@
+ 	native_gpu_addon_mount(p, scratch, 0x600, daemons_source, sizeof(daemons_source), daemons_point, sizeof(daemons_point),
+ 	    "/System/Library/LaunchDaemons/com.apple.backboardd.plist",
+ 	    "/System/Library/LaunchDaemons/org.blu-sharky.adrenoprobed.plist", &native_gpu_addon2_stage, &native_gpu_addon2_status);
+-	/* The default iPadOS 17 wallpaper's layered animation with PNG images in place of its HEIC ones (no hardware HEVC decoder here).
++	/* The default iOS 27 (v57ap) Marble-One-V57 wallpaper's layered animation with PNG images in place of its HEIC ones.
+ 	 * The overlay carries the animation's documents and the PNG images; the sealed assets directory stays visible below it. */
+ 	static const char wallpaper_source[] = "/private/var/ngpu/wallpaper",
+-	    wallpaper_point[] = "/Library/Wallpaper/Collections/iPadOS_17~ipad.wallpaperCollection/Wallpapers/"
+-	    "7570.iPadOS_17_Flat-1024w-1366h@2x~ipad.wallpaper/7570.iPadOS_17_Flat_Background-1024w-1366h@2x~ipad.ca";
++	    wallpaper_point[] = "/Library/Wallpaper/Collections/Marble-V57.wallpaperCollection/Wallpapers/"
++	    "7920.Marble-One-V57.wallpaper/wallpaper.ca";
+ 	native_gpu_addon_mount(p, scratch, 0x800, wallpaper_source, sizeof(wallpaper_source), wallpaper_point, sizeof(wallpaper_point),
+-	    "/Library/Wallpaper/Collections/iPadOS_17~ipad.wallpaperCollection/Wallpapers/7570.iPadOS_17_Flat-1024w-1366h@2x~ipad.wallpaper/"
+-	    "7570.iPadOS_17_Flat_Background-1024w-1366h@2x~ipad.ca/assets/J120.HEIC",
+-	    "/Library/Wallpaper/Collections/iPadOS_17~ipad.wallpaperCollection/Wallpapers/7570.iPadOS_17_Flat-1024w-1366h@2x~ipad.wallpaper/"
+-	    "7570.iPadOS_17_Flat_Background-1024w-1366h@2x~ipad.ca/J120.png", &native_gpu_addon3_stage, &native_gpu_addon3_status);
++	    "/Library/Wallpaper/Collections/Marble-V57.wallpaperCollection/Wallpapers/"
++	    "7920.Marble-One-V57.wallpaper/wallpaper.ca/assets/Fix-Seam.HEIC",
++	    "/Library/Wallpaper/Collections/Marble-V57.wallpaperCollection/Wallpapers/"
++	    "7920.Marble-One-V57.wallpaper/wallpaper.ca/Fix-Seam.png", &native_gpu_addon3_stage, &native_gpu_addon3_status);
++	/* Overlay merged 16 KiB-signed launchd.plist (adding org.unixnu.wifi.supplicant) and /usr/libexec helper. */
++	static const char wifi_xpc_source[] = "/private/var/ngpu/xpc", wifi_xpc_point[] = "/System/Library/xpc";
++	native_gpu_addon_mount(p, scratch, 0x600, wifi_xpc_source, sizeof(wifi_xpc_source),
++	    wifi_xpc_point, sizeof(wifi_xpc_point), "/System/Library/xpc/foreground_user_endpoints.plist",
++	    "/System/Library/xpc/launchd.plist", &native_wifi_xpc_stage, &native_wifi_xpc_status);
++	static const char wifi_bin_source[] = "/private/var/ngpu/wifi-bin", wifi_bin_point[] = "/usr/libexec";
++	native_gpu_addon_mount(p, scratch, 0x600, wifi_bin_source, sizeof(wifi_bin_source),
++	    wifi_bin_point, sizeof(wifi_bin_point), "/usr/libexec/launchd_cache_loader",
++	    "/usr/libexec/unixnu-wpa_supplicant", &native_wifi_bin_stage, &native_wifi_bin_status);
+ 	native_cryptex_os_view(p, scratch);
+ 	native_gestalt_cache_drop(p, scratch);
+ 	native_ls_store_drop(p, scratch);
+@@ -9012,6 +9055,25 @@
+ 	vnode_put(vp);
+ }
+ 
++volatile int native_staged_apps_union_stage = 0;
++volatile int native_staged_apps_union_status = -1;
++static void
++native_staged_apps_union_prepare(proc_t p, user_addr_t scratch)
++{
++	uint32_t enabled = 0;
++	if (!PE_parse_boot_argn("owner-staged-apps", &enabled, sizeof(enabled)) || enabled != 1) {
++		return;
++	}
++	static const char apps_source[] = "/private/var/staged_system_apps";
++	static const char apps_point[] = "/Applications";
++	native_gpu_addon_mount(p, scratch, 0x400,
++	    apps_source, sizeof(apps_source),
++	    apps_point, sizeof(apps_point),
++	    "/Applications/Preferences.app/Info.plist",
++	    "/Applications/Calculator.app/Info.plist",
++	    &native_staged_apps_union_stage, &native_staged_apps_union_status);
++}
++
+ static int
+ native_owner_data_prepare(proc_t p, user_addr_t scratch)
+ {
+@@ -9020,6 +9082,8 @@
+ 	int error = EINVAL;
+ 	vnode_t data_root = NULLVP;
+ 	char device_path[64] = "/dev/md0";
++	/* Union OS /private/var/staged_system_apps over /Applications before Data covers /private/var. */
++	native_staged_apps_union_prepare(p, scratch);
+ #if defined(XNU_NATIVE_RAM_BLOCK) && XNU_NATIVE_RAM_BLOCK
+ 	/* The typed provider supplies logical seed identity for both dense and
+ 	 * sparse media. A sparse disk has no contiguous logical-byte address. */
+diff --git a/bsd/miscfs/bindfs/bind_vfsops.c b/bsd/miscfs/bindfs/bind_vfsops.c
+--- a/bsd/miscfs/bindfs/bind_vfsops.c
++++ b/bsd/miscfs/bindfs/bind_vfsops.c
+@@ -273,6 +273,8 @@
+ 	vfs_setfsprivate(mp, xmp);
+ 	vfs_getnewfsid(mp);
+ 	vfs_setlocklocal(mp);
++	/* Paths from file IDs (fsgetpath, volfs): mount_lookupby_volfsid only finds a mount that says it can. See bindfs_vget. */
++	mp->mnt_kern_flag |= MNTK_PATH_FROM_ID;
+ 
+ 	/* fill in the stat block */
+ 	sp = vfs_statfs(mp);
+@@ -467,13 +469,10 @@
+ 	if (bindfs_vfs_getlowerattr(vnode_mount(bind_mp->bindm_lowerrootvp), &vfa, ctx) == 0) {
+ 		if (VFSATTR_IS_SUPPORTED(&vfa, f_capabilities)) {
+ 			memcpy(&capabilities, &vfa.f_capabilities, sizeof(capabilities));
+-			/* don't support vget */
+-			capabilities.capabilities[VOL_CAPABILITIES_FORMAT] &= ~(VOL_CAP_FMT_PERSISTENTOBJECTIDS | VOL_CAP_FMT_PATH_FROM_ID);
+-
++			/* File IDs are the lower file system's and bindfs_vget resolves them, so its persistent object IDs and paths
++			 * from IDs are kept (CoreFoundation gives no file ID, which LaunchServices records bundles by, without them). */
+ 			capabilities.capabilities[VOL_CAPABILITIES_FORMAT] |= VOL_CAP_FMT_HIDDEN_FILES; /* Always support UF_HIDDEN */
+ 
+-			capabilities.valid[VOL_CAPABILITIES_FORMAT] &= ~(VOL_CAP_FMT_PERSISTENTOBJECTIDS | VOL_CAP_FMT_PATH_FROM_ID);
+-
+ 			capabilities.valid[VOL_CAPABILITIES_FORMAT] |= VOL_CAP_FMT_HIDDEN_FILES; /* Always support UF_HIDDEN */
+ 
+ 			/* dont' support interfaces that only make sense on a writable file system
+@@ -608,6 +608,64 @@
+ 	return 0;
+ }
+ 
++/*
++ * Lookup by file ID (fsgetpath, volfs paths). LaunchServices records a bundle's files by volume and file ID and resolves them
++ * back through fsgetpath; without a vfs_vget every bundle seen through a bind mount came back unresolvable, so it was registered
++ * with no platform and its plug-ins with no extension point (a widget extension then looks "restricted" to chronod). bindfs
++ * reports the lower file system's file IDs, so: get the lower vnode, take its path relative to the bound root, and look that
++ * path up from our root -- the vnode returned is ours, named and parented under the mount point, as build_path needs. An ID
++ * outside the bound tree is not found.
++ */
++static int
++bindfs_vget(struct mount * mp, ino64_t ino, struct vnode ** vpp, vfs_context_t ctx)
++{
++	struct bind_mount * bindm = MOUNTTOBINDMOUNT(mp);
++	vnode_t lowervp = NULLVP;
++	char * lowerpath = NULL;
++	char * rootpath = NULL;
++	const char * relative = NULL;
++	size_t rootlen;
++	int len, error;
++
++	*vpp = NULLVP;
++	if (bindm == NULL || bindm->bindm_rootvp == NULLVP || bindm->bindm_lowerrootvp == NULLVP) {
++		return ENOTSUP;
++	}
++	error = VFS_VGET(vnode_mount(bindm->bindm_lowerrootvp), ino, &lowervp, ctx);
++	if (error) {
++		return error;
++	}
++	if (lowervp == bindm->bindm_lowerrootvp) {
++		vnode_put(lowervp);
++		error = vnode_get(bindm->bindm_rootvp);
++		if (error == 0) {
++			*vpp = bindm->bindm_rootvp;
++		}
++		return error;
++	}
++	lowerpath = kalloc_data(MAXPATHLEN, Z_WAITOK | Z_NOFAIL);
++	rootpath = kalloc_data(MAXPATHLEN, Z_WAITOK | Z_NOFAIL);
++	len = MAXPATHLEN;
++	error = vn_getpath(lowervp, lowerpath, &len);
++	vnode_put(lowervp);
++	if (error == 0) {
++		len = MAXPATHLEN;
++		error = vn_getpath(bindm->bindm_lowerrootvp, rootpath, &len);
++	}
++	if (error == 0) {
++		rootlen = strlen(rootpath);
++		if (rootlen == 1 && rootpath[0] == '/') {
++			relative = lowerpath + 1;
++		} else if (strncmp(lowerpath, rootpath, rootlen) == 0 && lowerpath[rootlen] == '/') {
++			relative = lowerpath + rootlen + 1;
++		}
++		error = relative && *relative ? vnode_lookupat(relative, VNODE_LOOKUP_NOFOLLOW, vpp, ctx, bindm->bindm_rootvp) : ENOENT;
++	}
++	kfree_data(lowerpath, MAXPATHLEN);
++	kfree_data(rootpath, MAXPATHLEN);
++	return error;
++}
++
+ extern const struct vnodeopv_desc bindfs_vnodeop_opv_desc;
+ 
+ const struct vnodeopv_desc * bindfs_vnodeopv_descs[] = {
+@@ -616,6 +674,7 @@
+ 	.vfs_start              = bindfs_vfs_start,
+ 	.vfs_root               = bindfs_root,
+ 	.vfs_getattr            = bindfs_vfs_getattr,
++	.vfs_vget               = bindfs_vget,
+ 	.vfs_sync               = bindfs_sync,
+ 	.vfs_init               = bindfs_init,
+ 	.vfs_sysctl             = NULL,

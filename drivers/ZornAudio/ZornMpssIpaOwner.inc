@@ -20,12 +20,21 @@ struct Fault {
 constexpr uint32_t contextSpi[] = {341,342,343,344,345,395};
 Fault faults[6];
 
+#if UNIXNU_IOS26
 void interrupt(void *cookie,uint32_t id) {
     auto &f = *static_cast<Fault *>(cookie);
     __atomic_store_n(&f.fired,1u,__ATOMIC_RELEASE);
     (void)gic_v3_spi_set_enabled_checked(id,cookie,false);
     wake(kEvModemState);
 }
+#else
+void interrupt27(void *cookie) {
+    auto &f = *static_cast<Fault *>(cookie);
+    __atomic_store_n(&f.fired,1u,__ATOMIC_RELEASE);
+    (void)armcpu_spi_mask(f.intid,true);
+    wake(kEvModemState);
+}
+#endif
 bool faulted() {
     for (auto &f : faults)
         if (__atomic_load_n(&f.fired,__ATOMIC_ACQUIRE)) return true;
@@ -92,6 +101,7 @@ int install(IpaIdentity smem) {
             auto &f = faults[bank-60];
             if (f.registered) continue;
             f.intid = 32+contextSpi[bank-60];
+#if UNIXNU_IOS26
             ZornGicSpiObservation26 obs = {};
             // Match Iris and GMU affinity on this board. Restore the
             // worker's original binding after the distributor readback.
@@ -109,6 +119,16 @@ int install(IpaIdentity smem) {
                 retry = true;
                 break;
             }
+#else
+            const IOReturn kr = armcpu_spi_attach(f.intid,false,interrupt27,&f,nullptr,nullptr);
+            if (kr != kIOReturnSuccess) {
+                mpssLog("K80 MPSS ipa irq=%u kr=%d\n",f.intid,int(kr));
+                excluded[bank] = true;
+                retry = true;
+                break;
+            }
+            (void)armcpu_spi_mask(f.intid,true);
+#endif
             f.registered = true;
         }
         if (!retry) break;
@@ -135,7 +155,11 @@ int install(IpaIdentity smem) {
     for (auto &f : faults) {
         if (!f.registered) continue;
         f.enabled = true;
+#if UNIXNU_IOS26
         if (gic_v3_spi_set_enabled_checked(f.intid,&f,true) != KERN_SUCCESS) return -EIO;
+#else
+        if (armcpu_spi_mask(f.intid,false) != kIOReturnSuccess) return -EIO;
+#endif
     }
     if (faulted()) return -EIO;
     // Program both routes while the APPS SMMU configuration lease is held.
@@ -149,7 +173,11 @@ int discard() {
     if (routes.phase == IpaRoutes::Retain) return -EBUSY;
     if (routes.phase == IpaRoutes::Attached && routes.stop(io)) return -EIO;
     for (auto &f : faults) {
+#if UNIXNU_IOS26
         if (f.enabled && gic_v3_spi_set_enabled_checked(f.intid,&f,false) != KERN_SUCCESS) return -EIO;
+#else
+        if (f.enabled && armcpu_spi_mask(f.intid,true) != kIOReturnSuccess) return -EIO;
+#endif
         f.enabled = false;
     }
     if (pool) {

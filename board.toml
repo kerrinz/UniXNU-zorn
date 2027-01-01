@@ -212,7 +212,7 @@ remove = [
 page_size = 16384
 
 [os_overrides."ios-27.0.1-24A446-v57ap".components]
-include = ["ArmDTPlatform", "ArmCpu", "RamBlock", "VerifiedRoot", "GopFramebuffer", "AppleKeyStoreState", "XnuPrelink", "DarwinBoot"]
+include = ["ArmDTPlatform", "ArmCpu", "RamBlock", "VerifiedRoot", "GopFramebuffer", "AppleKeyStoreState", "XnuPrelink", "DarwinBoot", "QcaBluetooth"]
 
 [os_overrides."ios-27.0.1-24A446-v57ap".kernel]
 defconfig = "zorn_ios27_defconfig"
@@ -231,11 +231,15 @@ archives = [
   "build-zorn-display27.py",
   "build-zorn-hid27.py",
   "build-zorn-gpu27.py",
+  "build-zorn-wifi27.py",
+  "build-zorn-audio27.py",
+  "build-zorn-bt27.py",
   "build-fileset-release-reference.py --tree . --lto",
 ]
 
 [os_overrides."ios-27.0.1-24A446-v57ap".kernel.embedded_components]
 RamBlock = "build-zorn-storage27.py"
+QcaBluetooth = "build-zorn-bt27.py"
 
 [os_overrides."ios-27.0.1-24A446-v57ap".kernel.prelink]
 regression_policy = "scripts/policies/ios-27.0.1-24A446-v57ap/zorn-prelink-regression.json"
@@ -248,6 +252,14 @@ title = "Boot XNU (iOS 27)"
 dram_size = "0x1000000000"
 timeout = 5
 kernel_args = ["-v", "serial=3", "debug=0x14e"]
+text_fixups = [
+  "dyld_shared_cache_arm64e.01,416f058,21020054,11000014",
+  "dyld_shared_cache_arm64e.01,4061928,08060037,1f2003d5",
+  "dyld_shared_cache_arm64e.01,4c8e65c,17010037,08000014",
+  "dyld_shared_cache_arm64e.01,4702038,c0120034,96000014",
+  "dyld_shared_cache_arm64e.01,4c191dc,40030037,00130037",
+  "dasd,b7748,400200b4,c00c00b4",
+]
 
 [os_overrides."ios-27.0.1-24A446-v57ap".payload.adt]
 chip_id = "8150"
@@ -260,7 +272,8 @@ psci_method = "smc"
 kernel-ctrr-to-be-enabled = 0
 
 [os_overrides."ios-27.0.1-24A446-v57ap".adt.product.string]
-artwork-display-gamut = "P3"
+# 8-bit BGRA direct DPU scanout (dpu-scanout=2) requires sRGB; P3 triggers FP16 RGhA CPU conversion.
+artwork-display-gamut = "sRGB"
 
 [os_overrides."ios-26.6.2-23G90"]
 # The archived iPadOS prelink, payload and storage policy do not describe

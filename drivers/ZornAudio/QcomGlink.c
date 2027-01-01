@@ -217,6 +217,8 @@ static int handle_data(QcomGlink *g, uint16_t cmd, uint32_t rcid, uint32_t liid,
             rx_peek(&g->rx, 16, c->storage + (size_t)index * c->intent_size + fill, chunk);
             fill += chunk;
             if (!left) {
+                /* Wait until TX FIFO can accept RX_DONE so we never advance RX and leak a local intent. */
+                if (qcom_glink_tx_avail(&g->tx) < 8u) return 0;
                 c->local[index].busy = 1;
                 g->rx_data++;
                 if (c->client.receive) c->client.receive(c->context, c, c->storage + (size_t)index * c->intent_size, fill);

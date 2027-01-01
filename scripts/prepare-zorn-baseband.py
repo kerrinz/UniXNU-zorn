@@ -63,9 +63,11 @@ static IOService *zorn_control;
 extern "C" void zorn_baseband_bootstage(unsigned stage)
 {
     if (!zorn_control || stage == zorn_stage) return;
-    if (!zorn_control->setProperty("bootstage", stage, 32)) return;
+    zorn_control->setProperty("BasebandInReset", stage == 0u ? kOSBooleanTrue : kOSBooleanFalse);
+    if (!zorn_control->setProperty("bootstage", uint64_t(stage), 32)) return;
     zorn_stage = stage;
     if (stage == 3 && zorn_baseband) zorn_baseband->messageClients(0xe3ff8001u);
+    else if (stage == 0 && zorn_baseband) zorn_baseband->messageClients(0xe3ff8000u);
     printf("ZORN baseband: bootstage=%u\n", stage);
 }
 
@@ -75,6 +77,8 @@ extern "C" void zorn_baseband_bootstage(unsigned stage)
     insert('  service->registerService();', r"""  if (OSDynamicCast(AppleBaseband, service)) zorn_baseband = service;
   if (OSDynamicCast(AppleBasebandPCIControl, service)) {
     zorn_control = service;
+    zorn_stage = 3;
+    service->setProperty("BasebandInReset", kOSBooleanFalse);
     service->setProperty("bootstage", uint64_t{3}, 32);
   }
 """)
@@ -765,6 +769,13 @@ static void bb_nas_mux_modem_to_host(uint8_t sub, const uint8_t *sdu, uint32_t s
         'static void bb_init(void)\n',
         r"""extern "C" void zorn_audio_modem_call_list(const uint32_t *entries, uint32_t count) __attribute__((weak_import));
 static unsigned zorn_stage;
+static uint64_t zorn_ctl_sel_mask;
+static uint32_t zorn_ctl_last_sel;
+static uint32_t zorn_ctl_pwr_on;
+static uint32_t zorn_ctl_pwr_off;
+static uint32_t zorn_ctl_resets;
+static uint32_t zorn_abp_alive_at;
+static uint8_t zorn_abp_drop_pending;
 static void bb_queue_tx(uint32_t local_port, uint32_t node, uint32_t port, const uint8_t *data, uint32_t len);
 
 enum ZornTelReply {
@@ -1080,9 +1091,85 @@ OSDefineMetaClassAndStructors(AppleH6CamIn, IOService)
     )
     replace_once(
         '  made += provider && bb_publish<AppleIPAppender>(provider);\n',
-        '  made += provider && bb_publish<AppleIPAppender>(provider);\n'
-        '  if (provider && bb_publish<AppleH6CamIn>(provider))\n'
-        '    printf("ZORN voice: published AppleH6CamIn fast-probe sentinel\\n");\n',
+        '  made += provider && bb_publish<AppleIPAppender>(provider);\n',
+    )
+    replace_once(
+        'class AppleH6CamIn : public IOService {\n'
+        '  OSDeclareDefaultStructors(AppleH6CamIn)\n'
+        '};\n'
+        'OSDefineMetaClassAndStructors(AppleH6CamIn, IOService)\n\n',
+        '',
+    )
+    replace_once(
+        '    const int result = cbc_call(&bb_control, selector, args->scalarInput, args->scalarInputCount, out, &nout);\n'
+        '    // A reset or power-on goes back to before SendImage: nothing greets until the next one.\n'
+        '    if (!result && (selector == CBC_RESET_MODEM || selector == CBC_POWERCYCLE || (selector == CBC_POWER && args->scalarInputCount && args->scalarInput[0]))) {\n'
+        '      bb_boot_image_sent = false;\n'
+        '      bb_flush(CBH_SAHARA);\n'
+        '    }\n'
+        '    IOLockUnlock(bb_lock);\n'
+        '    if (result == CBC_UNSUPPORTED) printf("COACHZ baseband: AppleBaseband selector %u unsupported\\n", selector);\n',
+        '    const uint8_t was_powered = bb_control.powered;\n'
+        '    const int result = cbc_call(&bb_control, selector, args->scalarInput, args->scalarInputCount, out, &nout);\n'
+        '    zorn_ctl_last_sel = selector;\n'
+        '    if (selector < 64u) zorn_ctl_sel_mask |= (1ull << selector);\n'
+        '    if (!result && selector == CBC_POWER) {\n'
+        '      if (bb_control.powered) {\n'
+        '        zorn_ctl_pwr_on++;\n'
+        '        zorn_abp_drop_pending = 1;\n'
+        '        zorn_abp_alive_at = bb_now_ms() + 100u;\n'
+        '      } else {\n'
+        '        zorn_ctl_pwr_off++;\n'
+        '        zorn_abp_drop_pending = 1;\n'
+        '        zorn_abp_alive_at = 0;\n'
+        '      }\n'
+        '    }\n'
+        '    if (!result && (selector == CBC_RESET_MODEM || selector == CBC_POWERCYCLE)) {\n'
+        '      zorn_ctl_resets++;\n'
+        '      zorn_abp_drop_pending = 1;\n'
+        '      zorn_abp_alive_at = bb_now_ms() + 100u;\n'
+        '    }\n'
+        '    // A reset or power-on goes back to before SendImage: nothing greets until the next one.\n'
+        '    if (!result && (selector == CBC_RESET_MODEM || selector == CBC_POWERCYCLE || (selector == CBC_POWER && args->scalarInputCount && args->scalarInput[0]))) {\n'
+        '      bb_boot_image_sent = false;\n'
+        '      bb_flush(CBH_SAHARA);\n'
+        '    }\n'
+        '    IOLockUnlock(bb_lock);\n'
+        '    static unsigned zorn_bb_log;\n'
+        '    if (__atomic_fetch_add(&zorn_bb_log, 1u, __ATOMIC_RELAXED) < 32u) {\n'
+        '      printf("COACHZ baseband: AppleBaseband sel=%u in=%u(%llu) out=%u(%llu) rc=0x%x\\n",\n'
+        '             selector, args->scalarInputCount,\n'
+        '             args->scalarInputCount ? (unsigned long long)args->scalarInput[0] : 0ull,\n'
+        '             nout, nout ? (unsigned long long)out[0] : 0ull, unsigned(result));\n'
+        '    }\n'
+        '    if (result == CBC_UNSUPPORTED) printf("COACHZ baseband: AppleBaseband selector %u unsupported\\n", selector);\n',
+    )
+    replace_once(
+        '  bb_pdp_poll();\n'
+        '  bb_telephony_reference_poll();\n',
+        '  uint8_t drop_now = 0;\n'
+        '  uint8_t alive_now = 0;\n'
+        '  IOLockLock(bb_lock);\n'
+        '  if (zorn_abp_drop_pending) {\n'
+        '    zorn_abp_drop_pending = 0;\n'
+        '    drop_now = 1;\n'
+        '  } else if (zorn_abp_alive_at && int32_t(bb_now_ms() - zorn_abp_alive_at) >= 0) {\n'
+        '    zorn_abp_alive_at = 0;\n'
+        '    alive_now = 1;\n'
+        '  }\n'
+        '  IOLockUnlock(bb_lock);\n'
+        '  if (drop_now) zorn_baseband_bootstage(0);\n'
+        '  else if (alive_now) zorn_baseband_bootstage(3);\n'
+        '  bb_pdp_poll();\n'
+        '  bb_telephony_reference_poll();\n',
+    )
+    replace_once(
+        '  printf("COACHZ qmi: %u s: %u trace lines, %u held back by the budget\\n", second, bb_trace_lines, bb_trace_held);\n',
+        '  printf("COACHZ baseband: %u s: bootstage %u powered %u ctl_mask 0x%llx (pwr %u/%u rst %u last %u)\\n",\n'
+        '         second, zorn_stage, unsigned(bb_control.powered),\n'
+        '         (unsigned long long)zorn_ctl_sel_mask, zorn_ctl_pwr_on, zorn_ctl_pwr_off,\n'
+        '         zorn_ctl_resets, zorn_ctl_last_sel);\n'
+        '  printf("COACHZ qmi: %u s: %u trace lines, %u held back by the budget\\n", second, bb_trace_lines, bb_trace_held);\n',
     )
     replace_once(
         '        for (int i = 0; i < 128; ++i) {\n'
@@ -1104,5 +1191,116 @@ OSDefineMetaClassAndStructors(AppleH6CamIn, IOService)
     replace_once(
         '    bb_voice_status_reply(r, dst_port, src_node, 0u, bb_out + CBQ_HDR, size);\n',
         '    bb_voice_status_reply(r, dst_port, src_node, src_port, bb_out + CBQ_HDR, size);\n',
+    )
+    # V57AP (iOS 27) IOKit class/property alignment ported from UniXNU/drivers/QcomSdx70Baseband (fcf3bb6, 4a9a8fe).
+    replace_once(
+        '  bool setup(uint32_t channel)\n'
+        '  {\n'
+        '    fChannel = channel;\n'
+        '    return setProperty(CBH_PROTOCOL_KEY, cbh_published[channel]);\n'
+        '  }\n',
+        '  bool setup(uint32_t channel)\n'
+        '  {\n'
+        '    fChannel = channel;\n'
+        '    setProperty("ABPInterfaceUnit", 0ull, 32);\n'
+        '    setProperty("IOUserClientClass", "AppleBasebandPCIUserClient");\n'
+        '    return setProperty(CBH_PROTOCOL_KEY, cbh_published[channel]);\n'
+        '  }\n',
+    )
+    replace_once(
+        'OSDefineMetaClassAndStructors(AppleBasebandPCIInterface, IOService)\n',
+        'OSDefineMetaClassAndStructors(AppleBasebandPCIInterface, IOService)\n\n'
+        'class AppleBasebandPCIBHIInterface : public AppleBasebandPCIInterface {\n'
+        '  OSDeclareDefaultStructors(AppleBasebandPCIBHIInterface)\n'
+        '};\n'
+        'OSDefineMetaClassAndStructors(AppleBasebandPCIBHIInterface, AppleBasebandPCIInterface)\n\n'
+        'class AppleBasebandPCIMHIInterface : public AppleBasebandPCIInterface {\n'
+        '  OSDeclareDefaultStructors(AppleBasebandPCIMHIInterface)\n'
+        '};\n'
+        'OSDefineMetaClassAndStructors(AppleBasebandPCIMHIInterface, AppleBasebandPCIInterface)\n',
+    )
+    replace_once(
+        'OSDefineMetaClassAndStructors(AppleBasebandPCIControl, IOService)\n',
+        'OSDefineMetaClassAndStructors(AppleBasebandPCIControl, IOService)\n\n'
+        'class AppleBasebandPCIMAVControl : public AppleBasebandPCIControl {\n'
+        '  OSDeclareDefaultStructors(AppleBasebandPCIMAVControl)\n'
+        'public:\n'
+        '  IOReturn newUserClient(task_t t, void *s, UInt32 type, OSDictionary *p, IOUserClient **out) override\n'
+        '  {\n'
+        '    static uint32_t seen;\n'
+        '    if (!__atomic_exchange_n(&seen, 1, __ATOMIC_RELAXED))\n'
+        '      printf("COACHZ baseband: first user client on AppleBasebandPCIMAVControl\\n");\n'
+        '    return AppleBasebandPCIControl::newUserClient(t, s, type, p, out);\n'
+        '  }\n'
+        '  IOReturn newUserClient(task_t t, void *s, UInt32 type, IOUserClient **out) override { return newUserClient(t, s, type, nullptr, out); }\n'
+        '};\n'
+        'OSDefineMetaClassAndStructors(AppleBasebandPCIMAVControl, AppleBasebandPCIControl)\n',
+    )
+    replace_once(
+        'class AppleBaseband : public IOService {\n'
+        '  OSDeclareDefaultStructors(AppleBaseband)\n'
+        'public:\n'
+        '  IOReturn newUserClient(task_t t, void *s, UInt32 type, OSDictionary *p, IOUserClient **out) override\n'
+        '  {\n'
+        '    return bb_open<AppleBasebandUserClient>(this, t, s, type, p, out);\n'
+        '  }\n',
+        'class AppleBaseband : public IOService {\n'
+        '  OSDeclareDefaultStructors(AppleBaseband)\n'
+        'public:\n'
+        '  bool start(IOService *provider) override\n'
+        '  {\n'
+        '    if (!IOService::start(provider)) return false;\n'
+        '    setProperty("BasebandChipID", uint64_t(CBS_CHIP_ID), 32);\n'
+        '    setProperty("BasebandRadioType", "Mav25");\n'
+        '    setProperty("PCIDriverIsUp", kOSBooleanTrue);\n'
+        '    return true;\n'
+        '  }\n'
+        '  IOReturn newUserClient(task_t t, void *s, UInt32 type, OSDictionary *p, IOUserClient **out) override\n'
+        '  {\n'
+        '    static uint32_t seen;\n'
+        '    if (!__atomic_exchange_n(&seen, 1, __ATOMIC_RELAXED))\n'
+        '      printf("COACHZ baseband: first user client on AppleBaseband\\n");\n'
+        '    return bb_open<AppleBasebandUserClient>(this, t, s, type, p, out);\n'
+        '  }\n',
+    )
+    replace_once(
+        'class AppleIPAppender : public IOService {\n'
+        '  OSDeclareDefaultStructors(AppleIPAppender)\n'
+        'public:\n'
+        '  IOReturn newUserClient(task_t t, void *s, UInt32 type, OSDictionary *p, IOUserClient **out) override\n'
+        '  {\n'
+        '    return bb_open<AppleIPAppenderUserClient>(this, t, s, type, p, out);\n'
+        '  }\n',
+        'class AppleIPAppender : public IOService {\n'
+        '  OSDeclareDefaultStructors(AppleIPAppender)\n'
+        'public:\n'
+        '  IOReturn newUserClient(task_t t, void *s, UInt32 type, OSDictionary *p, IOUserClient **out) override\n'
+        '  {\n'
+        '    static uint32_t seen;\n'
+        '    if (!__atomic_exchange_n(&seen, 1, __ATOMIC_RELAXED))\n'
+        '      printf("COACHZ baseband: first user client on AppleIPAppender\\n");\n'
+        '    return bb_open<AppleIPAppenderUserClient>(this, t, s, type, p, out);\n'
+        '  }\n',
+    )
+    replace_once(
+        '  made += provider && bb_publish<AppleBaseband>(provider);\n'
+        '  made += provider && bb_publish<AppleBasebandPCIControl>(provider);\n'
+        '  for (uint32_t c = 0; c < CBH_PUBLISHED; c++) made += provider && bb_publish<AppleBasebandPCIInterface>(provider, c);\n',
+        '  if (provider) {\n'
+        '    IORegistryEntry *dtEntry = IORegistryEntry::fromPath("/baseband", gIODTPlane);\n'
+        '    IOService *dtProvider = OSDynamicCast(IOService, dtEntry);\n'
+        '    IOService *bbService = dtProvider ? bb_publish<AppleBaseband>(dtProvider) : nullptr;\n'
+        '    bool attachedDt = bbService != nullptr;\n'
+        '    if (!bbService) bbService = bb_publish<AppleBaseband>(provider);\n'
+        '    printf("COACHZ baseband: AppleBaseband attached=%s\\n", attachedDt ? "/baseband" : "IOResources");\n'
+        '    OSSafeReleaseNULL(dtEntry);\n'
+        '    made += bbService != nullptr;\n'
+        '  }\n'
+        '  made += provider && bb_publish<AppleBasebandPCIMAVControl>(provider);\n'
+        '  for (uint32_t c = 0; c < CBH_PUBLISHED; c++) {\n'
+        '    if (!provider) continue;\n'
+        '    if (c == CBH_PBL || c == CBH_SAHARA) made += bb_publish<AppleBasebandPCIBHIInterface>(provider, c) != nullptr;\n'
+        '    else made += bb_publish<AppleBasebandPCIMHIInterface>(provider, c) != nullptr;\n'
+        '  }\n',
     )
     return text

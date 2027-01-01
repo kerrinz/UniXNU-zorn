@@ -7,7 +7,7 @@ uint8_t *snapshots[Rmtfs::fileCount];
 Window shared;
 Rmtfs fs;
 
-#if UNIXNU_IOS26
+#if ZORN_MPSS_HW_PATH
 bool publish(void *, uint32_t offset, const uint8_t *data, uint32_t bytes) {
     return gStorageOwner == DsmOwner::Modem &&
         hjfw26_write(shared.va, sharedRmtfs.length, offset, data, bytes, false);
@@ -26,7 +26,7 @@ void discardSnapshots() {
 
 void finish(bool stopped) {
     discardSnapshots();
-#if UNIXNU_IOS26
+#if ZORN_MPSS_HW_PATH
     if (stopped && gStorageOwner == DsmOwner::Modem && !scmPending) {
         int rc = mpssDsm(true, true, true);
         if (!rc && !hjfw26_write(shared.va, sharedRmtfs.length, 0, nullptr,
@@ -40,10 +40,11 @@ void finish(bool stopped) {
 int prepare() {
     int enabled = 0;
     if (!PE_parse_boot_argn("zmro", &enabled, sizeof(enabled))) return 0;
-#if UNIXNU_IOS26
+#if ZORN_MPSS_HW_PATH
     int low = 0, seconds = 0;
+    const bool hasStop = PE_parse_boot_argn("zmstop", &seconds, sizeof(seconds));
     if ((enabled != 1 && enabled != 2) || !PE_parse_boot_argn("zm32", &low, sizeof(low)) || low != 1 ||
-        !PE_parse_boot_argn("zmstop", &seconds, sizeof(seconds)) || seconds < 30 || seconds > 180 ||
+        (hasStop && seconds != 0 && (seconds < 30 || seconds > 3600)) ||
         gPhysBase < 0x100000000ULL || gStorageOwner != DsmOwner::Initial) return -22;
     for (unsigned i = 0; i < Rmtfs::fileCount; ++i) {
         snapshots[i] = static_cast<uint8_t *>(IOMalloc(sizes[i]));

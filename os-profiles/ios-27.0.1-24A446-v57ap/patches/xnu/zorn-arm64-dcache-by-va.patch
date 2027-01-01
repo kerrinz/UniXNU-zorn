@@ -1,0 +1,71 @@
+Disable bulk set/way D-cache maintenance shortcuts on ARMv8 SMP with FEAT_CCIDX
+and flush/invalidate non-coherent batch WIMG transitions in pmap.
+
+1. Local set/way FlushPoC_Dcache() / CleanPoC_Dcache() in osfmk/arm64/caches_asm.s
+   decode pre-ARMv8.3 32-bit CCSIDR_EL1 bitfields and only maintain the calling
+   core's private caches. Setting c_bulksize_op = 0 forces dcache_incoherent_io_*
+   and flush_dcache_syscall to use SMP-broadcast by-VA FlushPoC_DcacheRegion /
+   CleanPoC_DcacheRegion across all cores.
+2. pmap_batch_set_cache_attributes_internal() only schedules Pass 3 for VM_WIMG_RT
+   and only cleans (without invalidating). On non-coherent platforms, batch
+   transitions from WB/WT (such as IOSurface VM_WIMG_WCOMB allocations after CPU
+   zero-fill) must clean and invalidate the pages so dirty zero-fill cache lines
+   cannot later evict over GPU-written DRAM pixels.
+
+diff --git a/osfmk/arm/cpuid.c b/osfmk/arm/cpuid.c
+--- a/osfmk/arm/cpuid.c
++++ b/osfmk/arm/cpuid.c
+@@ -517,7 +517,11 @@
+ 		cpuid_cache_info_p->c_assoc = l2_assoc;
+ 		cpuid_cache_info_p->c_l2size = (uint32_t)((uint64_t)l2_numsets * l2_linesz * l2_assoc);
+ 		cpuid_cache_info_p->c_inner_cache_size = cpuid_cache_info_p->c_dsize;
+-		cpuid_cache_info_p->c_bulksize_op = cpuid_cache_info_p->c_l2size;
++		/*
++		 * ARMv8 SMP + FEAT_CCIDX cannot safely use local set/way FlushPoC_Dcache()
++		 * or CleanPoC_Dcache(); force broadcast by-VA region maintenance instead.
++		 */
++		cpuid_cache_info_p->c_bulksize_op = 0;
+ 
+ 		/* capri has a 2MB L2 cache unlike every other SoC up to this
+ 		 * point with a 1MB L2 cache, so to get the same performance
+@@ -539,7 +543,8 @@
+ 		cpuid_cache_info_p->c_l2size = 0;
+ 
+ 		cpuid_cache_info_p->c_inner_cache_size = cpuid_cache_info_p->c_dsize;
+-		cpuid_cache_info_p->c_bulksize_op = cpuid_cache_info_p->c_dsize;
++		/* Disable local set/way bulk shortcut; force broadcast by-VA maintenance. */
++		cpuid_cache_info_p->c_bulksize_op = 0;
+ 	}
+ 
+ 	if (cpuid_cache_info_p->c_unified == 0) {
+diff --git a/osfmk/arm/pmap/pmap.c b/osfmk/arm/pmap/pmap.c
+--- a/osfmk/arm/pmap/pmap.c
++++ b/osfmk/arm/pmap/pmap.c
+@@ -10985,6 +10985,15 @@
+ 			if (wimg_bits_new == VM_WIMG_RT && wimg_bits_prev != VM_WIMG_RT) {
+ 				rt_cache_flush_pass_needed = true;
+ 			}
++#ifndef __ARM_COHERENT_IO__
++			if ((wimg_bits_new != wimg_bits_prev) &&
++			    ((wimg_bits_prev == VM_WIMG_COPYBACK) ||
++			    ((wimg_bits_prev == VM_WIMG_INNERWBACK) && (wimg_bits_new != VM_WIMG_COPYBACK)) ||
++			    ((wimg_bits_prev == VM_WIMG_WTHRU) && ((wimg_bits_new != VM_WIMG_COPYBACK) || (wimg_bits_new != VM_WIMG_INNERWBACK))))) {
++				rt_cache_flush_pass_needed = true;
++			}
++#endif /* !__ARM_COHERENT_IO__ */
++
+ 
+ 			pvh_unlock(pai);
+ 
+@@ -11110,7 +11119,11 @@
+ 				panic("%s: page is not managed; addr: 0x%016llx", __func__, paddr);
+ 			}
+ 
++#ifndef __ARM_COHERENT_IO__
++			FlushPoC_DcacheRegion(phystokv(paddr), PAGE_SIZE);
++#else
+ 			CleanPoC_DcacheRegion_Force_nopreempt_nohid(phystokv(paddr), PAGE_SIZE);
++#endif /* !__ARM_COHERENT_IO__ */
+ 
+ 			page_index++;
+ 

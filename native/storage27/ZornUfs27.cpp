@@ -10,6 +10,7 @@
 #include <IOKit/IODeviceMemory.h>
 #include <IOKit/IOMemoryDescriptor.h>
 #include <IOKit/storage/IOBlockStorageDevice.h>
+#include <IOKit/storage/IOStorageDeviceCharacteristics.h>
 #include <kern/clock.h>
 #include <kern/task.h>
 #include <libkern/crypto/sha2.h>
@@ -63,7 +64,19 @@ struct Host {
 Host gHost;
 UfsRootDiagnostics gRootDiagnostic;
 
-// Strictly read-only: log/misc/data write gates stay permanently disabled.
+// Log/misc write gates stay permanently disabled; persistent Data writes are
+// strictly confined to unixnu64 16..24 GiB (rel LBA 4,194,304..6,291,520).
+static constexpr uint64_t kZornData27RelFirst = 4194304ULL;      // 16 GiB in unixnu
+static constexpr uint64_t kZornData27Pages = 2097152ULL;         // 8 GiB logical Data
+static constexpr uint64_t kZornData27WindowBlocks = 2097217ULL;  // 1 hdr + 64 bitmap + 8 GiB pages
+static_assert(kZornData27WindowBlocks == 1ULL + ((kZornData27Pages + 32767ULL) / 32768ULL) + kZornData27Pages,
+              "SHNGDATA window size mismatch");
+static constexpr uint64_t kZornData27First = kZornUnixnuFirst + kZornData27RelFirst;
+static_assert(kZornData27RelFirst + kZornData27WindowBlocks <= 6291712ULL,
+              "iOS 27 Data window overlaps iOS 26 HFSX root at 24 GiB + 1 MiB");
+static_assert(kZornData27First + kZornData27WindowBlocks <= kZornUnixnuLast + 1ULL,
+              "iOS 27 Data window exceeds unixnu partition");
+
 bool gLogEnabled = false;
 bool gLogArmed = false;
 bool gRecoveryArmed = false;
@@ -72,10 +85,63 @@ uint32_t gMiscLba = 0;
 uint32_t gLogBlocks = 0;
 unsigned gZornDataMode = 0;
 bool gZornDataOpened = false;
+bool gZornDataGeometryReady = false;
+uint32_t gZornGptHeaderCrc = 0;
+uint32_t gZornGptEntriesCrc = 0;
+uint32_t gZornGptEntryBytes = 0;
+uint64_t gZornGptBackupLba = 0;
+uint8_t gZornGptDiskGuid[16] = {};
+uint8_t gZornGptBuf[4096 + 32768] = {};
+int gZornGptBusy = 0;
 
-static inline bool zornDataCommandAllowed(const uint8_t *, unsigned, unsigned, uint32_t, unsigned, bool)
+static inline bool zornDataRange27(uint64_t offset, uint32_t blocks)
 {
-    return false;
+    return blocks && blocks <= 32 && offset < kZornData27WindowBlocks &&
+           blocks <= kZornData27WindowBlocks - offset;
+}
+
+static inline bool zornDataCommandAllowed(const uint8_t *u, unsigned n, unsigned direction,
+    uint32_t bytes, unsigned mode, bool opened)
+{
+    if (!opened || mode != 2 || !u || n < 32 || u[0] != 1 || u[2] || u[3] ||
+        u[8] || u[10] || u[11]) {
+        return false;
+    }
+    for (unsigned i = 4; i < 12; ++i) {
+        if (u[i]) {
+            return false;
+        }
+    }
+    const uint8_t *c = u + 16;
+    for (unsigned i = 10; i < 16; ++i) {
+        if (c[i]) {
+            return false;
+        }
+    }
+    const uint32_t length = (uint32_t(u[12]) << 24) | (uint32_t(u[13]) << 16) |
+                            (uint32_t(u[14]) << 8) | u[15];
+    if (length != bytes) {
+        return false;
+    }
+    if (c[0] == 0x35) { // SYNCHRONIZE CACHE(10)
+        if (direction || bytes || u[1]) {
+            return false;
+        }
+        for (unsigned i = 1; i < 10; ++i) {
+            if (c[i]) {
+                return false;
+            }
+        }
+        return true;
+    }
+    if (direction != 1 || u[1] != 0x20 || c[0] != 0x2a || (c[1] != 0 && c[1] != 8) || c[6] || c[9]) {
+        return false;
+    }
+    const uint64_t lba = (uint32_t(c[2]) << 24) | (uint32_t(c[3]) << 16) |
+                         (uint32_t(c[4]) << 8) | c[5];
+    const uint32_t blocks = (uint32_t(c[7]) << 8) | c[8];
+    return lba >= kZornData27First && zornDataRange27(lba - kZornData27First, blocks) &&
+           bytes == blocks * 4096U;
 }
 
 static uint32_t read32(uintptr_t base, unsigned offset)
@@ -140,11 +206,16 @@ static void hostWrite(unsigned offset, uint32_t value)
     __asm__ volatile("dsb sy" ::: "memory");
 }
 
+#define ZORN_UFS_MODEM_READ 1
+namespace {
+bool modemReadCommandAllowed(const uint8_t *u, uint32_t dir, uint32_t bytes);
+}
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wunused-function"
 #include "RootQueue.h"
 #include "RootCommands.h"
 #pragma clang diagnostic pop
+#include "../../patches/storage/ios26-unixnu-ramblock/ZornModemRead26.inc"
 
 static const char *smmuBypassStream(uint16_t stream, OSSharedPtr<IOMemoryMap> &keep, uint32_t *report,
     uint64_t dma, uint64_t bytes, uintptr_t host)
@@ -329,15 +400,20 @@ static bool parseGptAndManifest(RootLayout27 *layout, const char **why)
             *why = "GPT header CRC invalid";
             break;
         }
+        uint32_t hdrCrc = le32(scratch + 16);
+        uint64_t backupLba = le64(scratch + 32);
+        uint8_t diskGuid[16];
+        memcpy(diskGuid, scratch + 56, 16);
         uint64_t entriesLba = le64(scratch + 72);
         uint32_t count = le32(scratch + 80);
         uint32_t entriesCrc = le32(scratch + 88);
-        if (entriesLba < 2 || entriesLba > 64 || !count || count > 256) {
+        if (entriesLba != 2 || !count || count > 256 || backupLba <= entriesLba) {
             *why = "GPT geometry invalid";
             break;
         }
-        uint32_t entryBlocks = (count * 128 + 4095) / 4096;
-        if (entryBlocks > kDataMax / 4096) {
+        uint32_t entryBytes = count * 128U;
+        uint32_t entryBlocks = (entryBytes + 4095U) / 4096U;
+        if (entryBytes > 32768U || (entryBytes & 4095U) || entryBlocks > kDataMax / 4096) {
             *why = "GPT entries too large";
             break;
         }
@@ -345,7 +421,7 @@ static bool parseGptAndManifest(RootLayout27 *layout, const char **why)
             *why = "GPT entries read failed";
             break;
         }
-        if (crc32Ieee(scratch, count * 128) != entriesCrc) {
+        if (crc32Ieee(scratch, entryBytes) != entriesCrc) {
             *why = "GPT entries CRC mismatch";
             break;
         }
@@ -356,6 +432,29 @@ static bool parseGptAndManifest(RootLayout27 *layout, const char **why)
         }
         layout->partFirst = kZornUnixnuFirst;
         layout->partLast = kZornUnixnuLast;
+
+        // Pin and cross-check backup GPT header and entries before enabling Data persistence.
+        bool backupOk = false;
+        if (hostRead4k(0, backupLba, 1, scratch) == kIOReturnSuccess &&
+            le64(scratch + 24) == backupLba && le64(scratch + 32) == 1 &&
+            memcmp(scratch + 56, diskGuid, 16) == 0 && le32(scratch + 84) == 128 &&
+            le32(scratch + 80) * 128ULL == entryBytes &&
+            crc32Ieee(scratch, le32(scratch + 12), true) == le32(scratch + 16) &&
+            le32(scratch + 88) == entriesCrc) {
+            uint64_t bAt = le64(scratch + 72);
+            if (bAt >= 2 && bAt < backupLba && entryBlocks <= backupLba - bAt &&
+                hostRead4k(0, bAt, entryBlocks, scratch) == kIOReturnSuccess &&
+                crc32Ieee(scratch, entryBytes) == entriesCrc) {
+                backupOk = true;
+            }
+        }
+        if (backupOk) {
+            gZornGptHeaderCrc = hdrCrc;
+            gZornGptEntriesCrc = entriesCrc;
+            gZornGptEntryBytes = entryBytes;
+            gZornGptBackupLba = backupLba;
+            memcpy(gZornGptDiskGuid, diskGuid, 16);
+        }
 
         if (hostRead4k(0, layout->partFirst, 1, scratch) != kIOReturnSuccess) {
             *why = "SHNGROOT header read failed";
@@ -459,6 +558,10 @@ static bool parseGptAndManifest(RootLayout27 *layout, const char **why)
             break;
         }
         layout->imageBytes = imageBytes;
+        if (gZornGptBackupLba != 0 &&
+            imageBytes <= (kZornData27RelFirst - 1024ULL) * 4096ULL) {
+            gZornDataGeometryReady = true;
+        }
         ok = true;
     } while (false);
     IOFree(scratch, kDataMax);
@@ -668,6 +771,18 @@ bool ZornUfsBlock27::start(IOService *provider)
     if (!bounce || !windowLock || !verifiedStorage || !IOBlockStorageDevice::start(provider)) {
         return false;
     }
+    if (OSSharedPtr<OSDictionary> proto = OSDictionary::withCapacity(1)) {
+        if (OSSharedPtr<OSString> loc = OSString::withCString(kIOPropertyInternalKey)) {
+            proto->setObject(kIOPropertyPhysicalInterconnectLocationKey, loc.get());
+        }
+        setProperty(kIOPropertyProtocolCharacteristicsKey, proto.get());
+    }
+    if (OSSharedPtr<OSDictionary> chars = OSDictionary::withCapacity(1)) {
+        if (OSSharedPtr<OSString> med = OSString::withCString(kIOPropertyMediumTypeSolidStateKey)) {
+            chars->setObject(kIOPropertyMediumTypeKey, med.get());
+        }
+        setProperty(kIOPropertyDeviceCharacteristicsKey, chars.get());
+    }
     online = true;
     registerService();
     return true;
@@ -774,8 +889,206 @@ extern "C" int native_ufs_block_authenticates(IOService *provider, const char *u
     return block->authenticatesVolume(uuid, digest) ? 1 : 0;
 }
 
+static IOReturn zornDataWrite27(uint64_t rel, uint32_t blocks, const void *src, bool fua)
+{
+    if (!gZornDataOpened || gZornDataMode != 2 || !gHost.ready || gHost.poisoned ||
+        !src || !zornDataRange27(rel, blocks)) {
+        return kIOReturnNotPermitted;
+    }
+    const uint32_t lba = static_cast<uint32_t>(kZornData27First + rel);
+    IOLockLock(gHost.lock);
+    IOReturn result = kIOReturnNotReady;
+    if (gHost.ready && !gHost.poisoned) {
+        memcpy(gHost.virt + kDataOffset, src, blocks * 4096U);
+        uint8_t cdb[10] = {
+            0x2a, static_cast<uint8_t>(fua ? 0x08 : 0x00),
+            static_cast<uint8_t>(lba >> 24), static_cast<uint8_t>(lba >> 16),
+            static_cast<uint8_t>(lba >> 8), static_cast<uint8_t>(lba),
+            0, static_cast<uint8_t>(blocks >> 8), static_cast<uint8_t>(blocks), 0
+        };
+        uint32_t scsi = 0;
+        result = hostScsiDir(0, cdb, 10, 1, blocks * 4096U, 2000000, &scsi);
+    }
+    IOLockUnlock(gHost.lock);
+    return result;
+}
+
+static unsigned zornGptCheckInner(void)
+{
+    if (!gZornDataGeometryReady || !gHost.ready || gHost.poisoned) {
+        return 1;
+    }
+    uint8_t *header = gZornGptBuf;
+    uint8_t *entries = gZornGptBuf + 4096;
+    if (hostRead4k(0, 1, 1, header) != kIOReturnSuccess ||
+        le32(header + 16) != gZornGptHeaderCrc ||
+        crc32Ieee(header, 92, true) != gZornGptHeaderCrc ||
+        memcmp(header + 56, gZornGptDiskGuid, 16) != 0 ||
+        le64(header + 32) != gZornGptBackupLba ||
+        le64(header + 72) != 2 || le32(header + 84) != 128 ||
+        le32(header + 80) * 128ULL != gZornGptEntryBytes) {
+        return 2;
+    }
+    const uint32_t blocks = gZornGptEntryBytes / 4096U;
+    if (!blocks || blocks > 8 || hostRead4k(0, 2, blocks, entries) != kIOReturnSuccess ||
+        crc32Ieee(entries, gZornGptEntryBytes) != gZornGptEntriesCrc) {
+        return 3;
+    }
+    if (hostRead4k(0, gZornGptBackupLba, 1, header) != kIOReturnSuccess ||
+        le64(header + 24) != gZornGptBackupLba || le64(header + 32) != 1 ||
+        memcmp(header + 56, gZornGptDiskGuid, 16) != 0 ||
+        le32(header + 84) != 128 || le32(header + 80) * 128ULL != gZornGptEntryBytes ||
+        crc32Ieee(header, 92, true) != le32(header + 16) ||
+        le32(header + 88) != gZornGptEntriesCrc) {
+        return 4;
+    }
+    const uint64_t at = le64(header + 72);
+    if (at < 2 || at >= gZornGptBackupLba || blocks > gZornGptBackupLba - at ||
+        hostRead4k(0, at, blocks, entries) != kIOReturnSuccess ||
+        crc32Ieee(entries, gZornGptEntryBytes) != gZornGptEntriesCrc) {
+        return 5;
+    }
+    return 0;
+}
+
+extern "C" unsigned native_ufs_store_mode(void)
+{
+    return gZornDataGeometryReady ? gZornDataMode : 0;
+}
+
+extern "C" unsigned native_ufs_store_gpt_check(void)
+{
+    if (!__sync_bool_compare_and_swap(&gZornGptBusy, 0, 1)) {
+        return 6;
+    }
+    unsigned rc = zornGptCheckInner();
+    __sync_lock_release(&gZornGptBusy);
+    return rc;
+}
+
+extern "C" int native_ufs_store_open(uint64_t blocks, uint64_t *first, const char **why)
+{
+    if (first) {
+        *first = 0;
+    }
+    if (!gZornDataMode || !gZornDataGeometryReady || gZornDataOpened) {
+        if (why) *why = "disabled or unverified geometry";
+        return 0;
+    }
+    if (blocks != kZornData27WindowBlocks) {
+        if (why) *why = "window block count mismatch (expected 8 GiB SHNGDATA)";
+        return 0;
+    }
+    if (native_ufs_store_gpt_check() != 0) {
+        if (why) *why = "GPT consistency check failed";
+        return 0;
+    }
+    gZornDataOpened = true;
+    if (first) {
+        *first = kZornData27First;
+    }
+    if (why) {
+        *why = "ok";
+    }
+    printf("[ZORN27] store: opened unixnu64 Data mode=%u first_lba=%llu blocks=%llu\n",
+           gZornDataMode, (unsigned long long)kZornData27First,
+           (unsigned long long)kZornData27WindowBlocks);
+    return 1;
+}
+
+extern "C" int native_ufs_store_read(uint64_t rel, uint32_t blocks, void *dst)
+{
+    if (!gZornDataOpened || !dst || !blocks || rel >= kZornData27WindowBlocks ||
+        blocks > kZornData27WindowBlocks - rel) {
+        return 0;
+    }
+    uint8_t *out = static_cast<uint8_t *>(dst);
+    while (blocks) {
+        uint32_t n = blocks > 32 ? 32 : blocks;
+        if (hostRead4k(0, kZornData27First + rel, n, out) != kIOReturnSuccess) {
+            return 0;
+        }
+        rel += n;
+        blocks -= n;
+        out += static_cast<size_t>(n) * 4096U;
+    }
+    return 1;
+}
+
+struct NativeUfsStoreRun27 { uint64_t rel; uint32_t blocks; void *dst; };
+extern "C" int native_ufs_store_readv(const NativeUfsStoreRun27 *runs, uint32_t count)
+{
+    if (!runs) {
+        return 0;
+    }
+    for (uint32_t i = 0; i < count; ++i) {
+        if (!native_ufs_store_read(runs[i].rel, runs[i].blocks, runs[i].dst)) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+extern "C" int native_ufs_store_write(uint64_t rel, uint32_t blocks, const void *src)
+{
+    if (!gZornDataOpened || gZornDataMode != 2 || !src || !blocks ||
+        rel >= kZornData27WindowBlocks || blocks > kZornData27WindowBlocks - rel) {
+        return 0;
+    }
+    const uint8_t *in = static_cast<const uint8_t *>(src);
+    while (blocks) {
+        uint32_t n = blocks > 32 ? 32 : blocks;
+        if (zornDataWrite27(rel, n, in, true) != kIOReturnSuccess) {
+            return 0;
+        }
+        rel += n;
+        blocks -= n;
+        in += static_cast<size_t>(n) * 4096U;
+    }
+    return 1;
+}
+
+extern "C" int native_ufs_store_write_cached(uint64_t rel, uint32_t blocks, const void *src)
+{
+    if (!gZornDataOpened || gZornDataMode != 2 || !src || !blocks ||
+        rel >= kZornData27WindowBlocks || blocks > kZornData27WindowBlocks - rel) {
+        return 0;
+    }
+    const uint8_t *in = static_cast<const uint8_t *>(src);
+    while (blocks) {
+        uint32_t n = blocks > 32 ? 32 : blocks;
+        if (zornDataWrite27(rel, n, in, false) != kIOReturnSuccess) {
+            return 0;
+        }
+        rel += n;
+        blocks -= n;
+        in += static_cast<size_t>(n) * 4096U;
+    }
+    return 1;
+}
+
+extern "C" int native_ufs_store_sync(void)
+{
+    if (!gZornDataOpened || gZornDataMode != 2 || !gHost.ready || gHost.poisoned) {
+        return 0;
+    }
+    IOLockLock(gHost.lock);
+    uint8_t cdb[10] = {0x35};
+    uint32_t scsi = 0;
+    IOReturn result = hostScsiDir(0, cdb, 10, 0, 0, 2000000, &scsi);
+    IOLockUnlock(gHost.lock);
+    return result == kIOReturnSuccess ? 1 : 0;
+}
+
 extern "C" bool zorn_ufs27_start(IOService *provider)
 {
+    unsigned persistMode = 0;
+    if (PE_parse_boot_argn("data-persist", &persistMode, sizeof(persistMode)) &&
+        (persistMode == 1 || persistMode == 2)) {
+        gZornDataMode = persistMode;
+    } else {
+        gZornDataMode = 0;
+    }
     const char *why = "unknown";
     if (!hostBringUp(&why)) {
         printf("[ZORN27] ufs: bring-up failed: %s (hcs=0x%x hce=0x%x ocs=0x%x scsi=0x%x)\n",
@@ -790,8 +1103,9 @@ extern "C" bool zorn_ufs27_start(IOService *provider)
         printf("[ZORN27] ufs: GPT/SHNGROOT parse failed: %s\n", why);
         return false;
     }
-    printf("[ZORN27] ufs: SHNGROOT ok image=%llu B windows=%u objects=%u\n",
-           (unsigned long long)layout.imageBytes, layout.windowCount, layout.objectCount);
+    printf("[ZORN27] ufs: SHNGROOT ok image=%llu B windows=%u objects=%u data_mode=%u geom=%d\n",
+           (unsigned long long)layout.imageBytes, layout.windowCount, layout.objectCount,
+           gZornDataMode, gZornDataGeometryReady ? 1 : 0);
 
     for (uint32_t i = 0; i < layout.windowCount; ++i) {
         ZornUfsBlock27 *dev = new ZornUfsBlock27;

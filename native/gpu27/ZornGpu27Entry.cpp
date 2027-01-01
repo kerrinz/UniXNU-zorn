@@ -90,6 +90,7 @@ static void padWriteGpuHangTrace(uint32_t) {}
 
 extern "C" uint32_t native_gpu_addon_stage __attribute__((weak));
 extern "C" int native_gpu_addon_status __attribute__((weak));
+extern "C" volatile int32_t zorn_gpu27_done = 0;
 static void zorn_gpu27_log_report(const char *tag, const char *s) {
     if (!s || !s[0]) return;
     printf("[ZORN27] gpu(%s): %.220s\n", tag, s);
@@ -117,6 +118,7 @@ static void zorn_gpu27_worker(void *, wait_result_t) {
         printf("[ZORN27] gpu(addon): stage=%u status=%d\n",
                native_gpu_addon_stage, &native_gpu_addon_status ? native_gpu_addon_status : -1);
     }
+    __atomic_store_n(&zorn_gpu27_done, 1, __ATOMIC_RELEASE);
 
     thread_terminate(current_thread());
 }
@@ -126,11 +128,14 @@ extern "C" void zorn_gpu27_start(void) {
     if (started) return;
     unsigned gpu_power = 0;
     if (!PE_parse_boot_argn("gpu-power", &gpu_power, sizeof(gpu_power)) || gpu_power < 9) {
+        __atomic_store_n(&zorn_gpu27_done, 1, __ATOMIC_RELEASE);
         return;
     }
     started = true;
     thread_t th = nullptr;
     if (kernel_thread_start(zorn_gpu27_worker, nullptr, &th) == KERN_SUCCESS && th) {
         thread_deallocate(th);
+    } else {
+        __atomic_store_n(&zorn_gpu27_done, 1, __ATOMIC_RELEASE);
     }
 }

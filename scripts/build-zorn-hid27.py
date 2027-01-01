@@ -188,8 +188,44 @@ hid_probe_src = DEVICE / 'native/display/ZornHidProbe27.cpp'
 hid_obj = OUT / 'ZornHidInput27.o'
 compile_cpp(hid_input_src, hid_obj, ('-I', str(include), '-idirafter', str(sdk_kernel)))
 compile_cpp(hid_probe_src, OUT / 'ZornHidProbe27.o')
+# Hoist nested struct geni_dma for C++ namespace inclusion of GeniSpi.c.
+geni_inc = OUT / 'geni-inc'
+geni_inc.mkdir(parents=True, exist_ok=True)
+geni_h = (DEVICE / 'native/ios26/board/include/GeniSpi.h').read_text()
+old_dma = (
+    '    struct geni_dma {\n'
+    '        void *ctx;\n'
+    '        void (*clean)(void *ctx, void *virt, size_t len);        // write back CPU-dirty lines before the engine reads\n'
+    '        void (*clean_inval)(void *ctx, void *virt, size_t len);  // write back and drop before the engine writes\n'
+    '        void (*inval)(void *ctx, void *virt, size_t len);        // drop stale lines after the engine wrote\n'
+    '        uint8_t *tx_virt, *rx_virt;\n'
+    '        uint64_t tx_phys, rx_phys;\n'
+    '        size_t size;\n'
+    '    } dma;'
+)
+require(old_dma in geni_h and 'struct geni_spi {' in geni_h, 'Unexpected GeniSpi.h layout for geni_dma hoist')
+hoisted_dma = (
+    'struct geni_dma {\n'
+    '    void *ctx;\n'
+    '    void (*clean)(void *ctx, void *virt, size_t len);\n'
+    '    void (*clean_inval)(void *ctx, void *virt, size_t len);\n'
+    '    void (*inval)(void *ctx, void *virt, size_t len);\n'
+    '    uint8_t *tx_virt, *rx_virt;\n'
+    '    uint64_t tx_phys, rx_phys;\n'
+    '    size_t size;\n'
+    '};\n\nstruct geni_spi {'
+)
+(geni_inc / 'GeniSpi.h').write_text(
+    geni_h.replace('struct geni_spi {', hoisted_dma, 1).replace(old_dma, '    struct geni_dma dma;', 1)
+)
+
 compile_cpp(DEVICE / 'native/display/ZornInputWorker27.cpp', OUT / 'ZornInputWorker27.o',
-            ('-Wno-implicit-int-conversion', '-Wno-sign-conversion', '-I', str(DEVICE / 'native/input'), '-I', str(DEVICE / 'native/ios26/board/include')))
+            ('-Wno-implicit-int-conversion', '-Wno-sign-conversion',
+             '-I', str(geni_inc),
+             '-I', str(DEVICE / 'native/input'),
+             '-I', str(DEVICE / 'native/ios26/board/include'),
+             '-I', str(DEVICE / 'native/ios26/board'),
+             '-I', str(DEVICE / 'patches/gpu/ios26-perf-dvfs')))
 
 # Audit vtable slots and bind original IOHIDDevice methods.
 slide = int(hid_abi['collection_slide'], 16)

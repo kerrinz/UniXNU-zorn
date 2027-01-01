@@ -12,7 +12,8 @@
 
 #include "ZornButtonsCore26.h"
 #include "ZornTouchGpioBus.h"
-#include "ZornTouchContacts.h"
+#include "ZornTouchContacts27.h"
+#include "ZornTouchGeni27.h"
 
 extern "C" {
 int zorn_hid27_send_buttons(uint32_t mask);
@@ -119,11 +120,12 @@ static void packTouchReport(const ZornContacts::Frame &current,
     report[0] = 0x03u;
     unsigned index = 0u;
     for (unsigned group = 0u; group < 2u; ++group) {
-        const ZornContacts::Frame &src = group ? up : current;
+        // Pack lifts (up, 0x02) first, then continuing/new contacts (current, 0x03).
+        const ZornContacts::Frame &src = group ? current : up;
         for (unsigned i = 0u; i < src.count && index < 10u; ++i, ++index) {
             const auto &pt = src.points[i];
             uint8_t *slot = report + 1u + index * 6u;
-            slot[0] = group ? 0x02u : 0x03u; // 0x03=Tip|Conf (down), 0x02=Conf (up)
+            slot[0] = group ? 0x03u : 0x02u; // 0x03=Tip|Conf (down), 0x02=Conf (up)
             slot[1] = static_cast<uint8_t>((pt.id & 0x7fu) + 1u);
             slot[2] = static_cast<uint8_t>(pt.x & 0xffu);
             slot[3] = static_cast<uint8_t>((pt.x >> 8) & 0xffu);
@@ -185,7 +187,7 @@ static void touchThread(void *, wait_result_t) {
 
     unsigned okBase = 0u, readErrs = 0u;
     for (unsigned attempt = 0; attempt < 24u && det->baselines < 8u; ++attempt) {
-        unsigned rrc = ZornFt::readMatrixFrame(*bus, *pkt);
+        unsigned rrc = ZornTouchGeni27::readMatrixFrameAuto(*bus, *pkt);
         if (rrc == 0u && det->add(pkt->raw + 7)) {
             ++okBase;
         } else {
@@ -193,7 +195,13 @@ static void touchThread(void *, wait_result_t) {
         }
         IOSleep(15);
     }
-    printf("[ZORN27] touch ready base=%u err=%u\n", okBase, readErrs);
+    if (det->baselines >= 4u) {
+        zorn27_touch_arm_irq(bus->pins[5]); // GPIO 162 FT3683 hardware INT
+    }
+    printf("[ZORN27] touch ready base=%u err=%u mode=%u mhz=0x%x irq_st=0x%x spi_rc=0x%x\n",
+           okBase, readErrs,
+           zorn_touch27_perf[3], zorn_touch27_perf[4],
+           zorn_touch27_perf[5], zorn_touch27_spi_diag[0]);
     if (det->baselines < 4u) {
         bus->restore();
         IOFreeData(det, sizeof(*det));
@@ -207,7 +215,8 @@ static void touchThread(void *, wait_result_t) {
     uint32_t downLogs = 0u;
     uint8_t report[62];
     for (;;) {
-        unsigned rrc = ZornFt::readMatrixFrame(*bus, *pkt);
+        uint32_t seqBefore = zorn27_touch_irq_seq();
+        unsigned rrc = ZornTouchGeni27::readMatrixFrameAuto(*bus, *pkt);
         if (rrc == 0u) {
             ZornContacts::Frame frame = {};
             if (det->decode(pkt->raw + 7, frame)) {
@@ -235,7 +244,7 @@ static void touchThread(void *, wait_result_t) {
                 }
             }
         }
-        IOSleep(prev.count > 0u ? 8u : 16u);
+        zorn27_touch_wait_frame(seqBefore, prev.count > 0u ? 1u : 0u, 20u);
     }
 }
 

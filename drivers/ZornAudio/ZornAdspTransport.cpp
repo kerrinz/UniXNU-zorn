@@ -23,10 +23,42 @@ extern "C" {
 #include "HoujiSmemSurvey.h"
 #include "HoujiSpi.h"
 #include "HoujiAdsp.h"
+#if UNIXNU_IOS26 || defined(ZORN_MPSS_LOWDMA)
+#define ZORN_MPSS_HW_PATH 1
+#else
+#define ZORN_MPSS_HW_PATH 0
+#endif
 #if UNIXNU_IOS26
 #include "HoujiFirmwareWrite26.h"
 bool zorn26_ipa_tail_write(uint64_t,const uint8_t *,size_t,bool);
 void zorn26_ipa_tail_close(void);
+#elif ZORN_MPSS_HW_PATH
+#include "HoujiFirmwareWrite26.h"
+static IOMemoryMap *gIpaTailMap27;
+static volatile uint8_t *gIpaTailVa27;
+static bool zorn26_ipa_tail_write(uint64_t offset, const uint8_t *data, size_t bytes, bool zero) {
+    constexpr uint64_t kIpaTailBase = 0x9b098000ULL;
+    constexpr uint64_t kIpaTailSize = 0x2000u; // Strictly [0x9b098000, 0x9b09a000); ZAP owns 0x9b09a000+.
+    if (offset > kIpaTailSize || bytes > kIpaTailSize - offset) return false;
+    if (!bytes) return true;
+    if (!gIpaTailVa27) {
+        IOMemoryDescriptor *mem = IOMemoryDescriptor::withPhysicalAddress(
+            kIpaTailBase, kIpaTailSize, kIODirectionInOut);
+        gIpaTailMap27 = mem ? mem->map(kIOMapWriteCombineCache) : nullptr;
+        if (mem) mem->release();
+        const uintptr_t va = gIpaTailMap27 ? static_cast<uintptr_t>(gIpaTailMap27->getVirtualAddress()) : 0;
+        if (!gIpaTailMap27 || gIpaTailMap27->getLength() != kIpaTailSize || (va & 0x3fffu) != 0) {
+            if (gIpaTailMap27) { gIpaTailMap27->release(); gIpaTailMap27 = nullptr; }
+            return false;
+        }
+        gIpaTailVa27 = reinterpret_cast<volatile uint8_t *>(va);
+    }
+    return hjfw26_write(gIpaTailVa27, kIpaTailSize, offset, data, bytes, zero);
+}
+static void zorn26_ipa_tail_close(void) {
+    if (gIpaTailMap27) { gIpaTailMap27->release(); gIpaTailMap27 = nullptr; }
+    gIpaTailVa27 = nullptr;
+}
 #endif
 extern uint64_t gPhysBase, gPhysSize;
 int houji_fw_open(const char *path, void **handle, uint64_t *size);
@@ -50,11 +82,17 @@ extern "C" bool zorn_rmtfs_snapshot(uint8_t *const *, const uint32_t *);
 #include "ZornMpssIpaQmi.h"
 #include "ZornMpssPackets.h"
 #include "ZornMpssPdp.inc"
+#if UNIXNU_IOS26
 #include "../../native/ios26/ZornGicSpiObservation26.h"
 extern "C" processor_t thread_bind(processor_t);
 extern "C" processor_t cpu_to_processor(int);
 extern "C" int ml_get_boot_cpu_number(void);
 extern "C" kern_return_t gic_v3_spi_set_enabled_checked(uint32_t,void *,bool);
+#else
+extern "C" IOReturn armcpu_spi_attach(uint32_t intid, bool edge, void (*handler)(void *), void *context,
+                                      uint32_t *readback, uint64_t *router);
+extern "C" IOReturn armcpu_spi_mask(uint32_t intid, bool masked);
+#endif
 #endif
 #include "ZornMpssIpa.h"
 #include "../../native/video/platform/Sm8650AppsSmmuPlan.h"
@@ -174,7 +212,11 @@ void voiceLog(const char *format, ...) {
     const int n = vsnprintf(text, sizeof(text), format, args);
     va_end(args);
     if (n <= 0) return;
+#if UNIXNU_IOS26
     IOLog("%s", text);
+#else
+    printf("[ZORN27] %s", text);
+#endif
     pushVoiceLine(text);
 }
 
@@ -186,7 +228,11 @@ void mpssLog(const char *format, ...) {
     const int n = vsnprintf(text, sizeof(text), format, args);
     va_end(args);
     if (n <= 0) return;
+#if UNIXNU_IOS26
     IOLog("%s", text);
+#else
+    printf("[ZORN27] %s", text);
+#endif
     if (isPriorityVoiceLine(text)) {
         pushVoiceLine(text);
         return;
@@ -481,6 +527,12 @@ void previewMpssPower() {
     if (!busRc && !cryptoRc && zorn_tcs2_acquire()) {
         if (shared) gIpaPower = ipa;
         gPilPlan = shared ? ipa.fabric : crypto;
+        if (!gCpuDdr.address[0] && !gCpuDdr.address[1] && !gCpuDdr.address[2]) {
+            for (unsigned i = 0; i < gPilPlan.count; ++i) {
+                const int j = ZornMpss::cpuIndex(gPilPlan.votes[i].id);
+                if (j >= 0) gCpuDdr.address[j] = gPilPlan.votes[i].address;
+            }
+        }
         auto snapshot = gCpuDdr;
         zorn_tcs2_release(true);
         bool uncertain = false;
@@ -609,7 +661,8 @@ ScmResult scmCall(uint32_t fn, uint32_t arginfo, uint64_t a, uint64_t b, uint64_
     if (scmPending) return {QCOM_SCM_INTERRUPTED, 0};
     ScmResult result = {-1, 0};
     uint64_t deadline;
-    clock_interval_to_deadline(5000, kMillisecondScale, &deadline);
+    clock_interval_to_deadline(20000, kMillisecondScale, &deadline);
+    unsigned totalResumes = 0;
     for (unsigned busy = 0; busy < 20; ++busy) {
         uint64_t function = fn, session = 0;
         unsigned resumes = 0;
@@ -619,11 +672,12 @@ ScmResult scmCall(uint32_t fn, uint32_t arginfo, uint64_t a, uint64_t b, uint64_
             __asm__ volatile("smc #0" : "+r"(x0), "+r"(x1), "+r"(x2), "+r"(x3), "+r"(x4), "+r"(x5), "+r"(x6), "+r"(x7)
                              :: "x8", "x9", "x10", "x11", "x12", "x13", "x14", "x15", "x16", "x17", "cc", "memory");
             result = {int32_t(x0), x1};
-            if (result.x0 != QCOM_SCM_INTERRUPTED || ++resumes >= 10000 ||
+            if (result.x0 != QCOM_SCM_INTERRUPTED || ++resumes >= 20000000u ||
                 mach_absolute_time() >= deadline) break;
             function = QCOM_SCM_INTERRUPTED;  // resume the interrupted call in its session
             session = x6;
         }
+        totalResumes += resumes;
         if (result.x0 != QCOM_SCM_V2_EBUSY) break;
         IOSleep(30);
     }
@@ -631,6 +685,10 @@ ScmResult scmCall(uint32_t fn, uint32_t arginfo, uint64_t a, uint64_t b, uint64_
     // requests or recycle their DMA backing before a platform reset.
     if (result.x0 == QCOM_SCM_INTERRUPTED || result.x0 == 2 || result.x0 == 3)
         scmPending = true;
+    if (result.x0 != 0 || result.x1 != 0)
+        mpssLog("K80 SCM fn=%x rc=%lld/%llu res=%u pend=%u\n",
+                fn, (long long)result.x0, (unsigned long long)result.x1,
+                totalResumes, unsigned(scmPending));
     return result;
 }
 ScmResult scm(uint32_t command, uint32_t arginfo, uint64_t a, uint64_t b, uint64_t c) {
@@ -665,7 +723,7 @@ int fileRead(void *context, uint64_t offset, void *to, size_t length) {return ho
 void release(Image &image) {
     if (image.file) houji_fw_close(image.file);
     if (image.low.map && !image.submitted) {
-#if UNIXNU_IOS26
+#if ZORN_MPSS_HW_PATH
         if (image.low.va && image.lowBytes)
             hjfw26_write(image.low.va, image.lowBytes, 0, nullptr, image.lowBytes, true);
 #endif
@@ -847,7 +905,7 @@ int prepareMpss(Image &image, const MpssRegion &region) {
     const uint64_t bytes = qcom_mdt_metadata_size(&mdt);
     uint64_t phys = 0;
     int low = 0;
-#if UNIXNU_IOS26
+#if ZORN_MPSS_HW_PATH
     // Only the paired FD excludes this 64 KiB range from its DXE heap.
     if (PE_parse_boot_argn("zm32", &low, sizeof(low)) && low == 1) {
         const auto dma = ZornMpss::metadataSlot(region.pas, bytes);
@@ -885,7 +943,7 @@ int prepareMpss(Image &image, const MpssRegion &region) {
 int loadSegments(Image &image, uint64_t base, uint64_t size, const int *cancel = nullptr,
                  const char **failure = nullptr) {
     Window region = {};
-#if UNIXNU_IOS26
+#if ZORN_MPSS_HW_PATH
     const bool ipa = base == kIpaGsi.base && size == kIpaGsi.capacity;
     constexpr uint64_t split = 0x8000;
     static_assert(kIpaGsi.base+split == 0x9b098000ULL && kIpaGsi.capacity-split == 0x2000,"IPA/ZAP split");
@@ -933,21 +991,21 @@ int loadSegments(Image &image, uint64_t base, uint64_t size, const int *cancel =
         uint64_t at = 0;
         if (!s.load) continue;
         if (qcom_mdt_place(&image.mdt, i, base, size, &at)) {rc = -7; break;}
-#if !UNIXNU_IOS26
+#if !ZORN_MPSS_HW_PATH
         uint8_t *to = const_cast<uint8_t *>(region.va) + at;
 #endif
         for (uint64_t done = 0; !rc && done < s.file_size;) {
             const size_t n = s.file_size - done < kChunk ? (size_t)(s.file_size - done) : kChunk;
             if (cancel && (rc = __atomic_load_n(cancel, __ATOMIC_ACQUIRE))) break;
             if (houji_fw_read(image.file, s.file_offset + done, bounce, n)) {rc = -5; break;}
-#if UNIXNU_IOS26
+#if ZORN_MPSS_HW_PATH
             if ((rc = write(at+done,bounce,n,false))) break;
 #else
             memcpy(to + done, bounce, n);
 #endif
             done += n;
         }
-#if UNIXNU_IOS26
+#if ZORN_MPSS_HW_PATH
         for (uint64_t done = s.file_size; !rc && done < s.memory_size;) {
             if (cancel && (rc = __atomic_load_n(cancel, __ATOMIC_ACQUIRE))) break;
             const uint64_t left = s.memory_size - done;

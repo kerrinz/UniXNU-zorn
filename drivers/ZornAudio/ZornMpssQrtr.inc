@@ -129,10 +129,16 @@ void service() {
     if (l.channel->up) imsDcmPoll(l);
 #ifdef ZORN_QCOM_BASEBAND
     const bool live = l.channel->up && ccReady(l, mach_absolute_time());
-    if (l.ccConfigured) zorn_baseband_bootstage(live ? 3 : 0);
+    static bool prevLive = false;
+    if (!l.ccConfigured) prevLive = false;
+    if (l.ccConfigured && live != prevLive) {
+        prevLive = live;
+        zorn_baseband_bootstage(live ? 3 : 0);
+    }
     if (live && (l.ccConfigured || l.queries[modeQuery].online)) {
         if (!l.ccConfigured) {
             l.ccConfigured = true;
+            prevLive = true;
             coachz_baseband_configure(ccSend, ccDelClient);
             zorn_baseband_bootstage(3);
             mpssLog("K80 MPSS CommCenter bridge configured servers=%u\n", l.ccServersForwarded);

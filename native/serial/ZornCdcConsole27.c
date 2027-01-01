@@ -38,6 +38,35 @@ extern uint32_t cs_text_fixup_applied __attribute__((weak_import));
 extern void zorn_proc_probe27(void) __attribute__((weak_import));
 extern uint32_t native_adreno_publish_stats(uint32_t *closed) __attribute__((weak_import));
 extern bool native_adreno_fences(uint32_t *submitted, uint32_t *retired) __attribute__((weak_import));
+extern volatile uint32_t native_legacy_direct[14] __attribute__((weak_import));
+extern volatile uint32_t native_legacy_formats[10] __attribute__((weak_import));
+extern volatile uint64_t native_legacy_e1_stats[16] __attribute__((weak_import));
+extern volatile uint32_t native_vmm_hide_hits __attribute__((weak_import));
+extern volatile uint32_t zorn_bl27_stats[4] __attribute__((weak_import));
+extern volatile uint32_t native_data_persist_state __attribute__((weak_import));
+extern volatile uint32_t native_data_persist_header __attribute__((weak_import));
+extern volatile uint32_t native_data_write_back __attribute__((weak_import));
+extern volatile uint64_t native_data_persist_present __attribute__((weak_import));
+extern volatile uint64_t native_data_persist_writes __attribute__((weak_import));
+extern volatile uint64_t native_data_persist_errors __attribute__((weak_import));
+extern volatile int native_staged_apps_union_stage __attribute__((weak_import));
+extern volatile int native_staged_apps_union_status __attribute__((weak_import));
+extern volatile int native_ls_store_status __attribute__((weak_import));
+extern volatile int native_gpu_addon3_stage __attribute__((weak_import));
+extern volatile int native_gpu_addon3_status __attribute__((weak_import));
+extern volatile int native_wifi_xpc_stage __attribute__((weak_import));
+extern volatile int native_wifi_xpc_status __attribute__((weak_import));
+extern volatile int native_wifi_bin_stage __attribute__((weak_import));
+extern volatile int native_wifi_bin_status __attribute__((weak_import));
+extern volatile int32_t zorn_bt_stats[8] __attribute__((weak_import));
+extern volatile uint32_t zorn_wifi27_stats[8] __attribute__((weak_import));
+extern volatile uint32_t zorn_touch27_perf[8] __attribute__((weak_import));
+extern volatile uint32_t zorn_touch27_edge_install[3] __attribute__((weak_import));
+extern volatile uint32_t zorn_touch27_edge_stats[4] __attribute__((weak_import));
+extern volatile int32_t zorn_audio_stats[16] __attribute__((weak_import));
+extern volatile int32_t zorn_audio_svc_stats[8] __attribute__((weak_import));
+extern volatile int32_t native_adsp_stats[16] __attribute__((weak_import));
+extern void zorn_audio_pa_mute_for_reboot(void) __attribute__((weak_import));
 extern boolean_t PE_parse_boot_argn(const char *arg_string, void *arg_ptr, int max_arg);
 
 static uint64_t
@@ -1003,8 +1032,8 @@ zorn_cdc_thread(void *arg, wait_result_t res)
 	thread_bind(master_processor);
 	unsigned wdt_hold_sec = 0;
 	PE_parse_boot_argn("zorn_wdt_hold", &wdt_hold_sec, sizeof(wdt_hold_sec));
-	if (wdt_hold_sec > 600u) {
-		wdt_hold_sec = 600u;
+	if (wdt_hold_sec > 3600u) {
+		wdt_hold_sec = 3600u;
 	}
 	if (wdt_hold_sec > 0u && !__atomic_load_n(&zorn_in_panic, __ATOMIC_ACQUIRE)) {
 		(void)zorn_wdt_pet_smc();
@@ -1076,12 +1105,163 @@ zorn_cdc_thread(void *arg, wait_result_t res)
 							log_dec((int64_t)f_ret);
 						}
 					}
+					if (&native_legacy_direct) {
+						log_str(" dpu=");
+						log_dec((int64_t)native_legacy_direct[0]);
+						zorn_cdc_log_putc('/');
+						log_dec((int64_t)native_legacy_direct[1]);
+						zorn_cdc_log_putc('/');
+						log_dec((int64_t)native_legacy_direct[2]);
+						zorn_cdc_log_putc('/');
+						log_dec((int64_t)native_legacy_direct[3]);
+						zorn_cdc_log_putc('/');
+						log_dec((int64_t)native_legacy_direct[7]);
+						zorn_cdc_log_putc('/');
+						log_dec((int64_t)native_legacy_direct[4]);
+					}
+					if (&native_legacy_formats) {
+						log_str(" fmt=");
+						log_dec((int64_t)native_legacy_formats[0]);
+						zorn_cdc_log_putc('/');
+						log_dec((int64_t)native_legacy_formats[1]);
+						zorn_cdc_log_putc('/');
+						log_dec((int64_t)native_legacy_formats[2]);
+						zorn_cdc_log_putc('/');
+						log_dec((int64_t)native_legacy_formats[3]);
+						zorn_cdc_log_putc(':');
+						log_dec((int64_t)native_legacy_formats[5]);
+						zorn_cdc_log_putc('/');
+						log_dec((int64_t)native_legacy_formats[8]);
+						zorn_cdc_log_putc('/');
+						log_dec((int64_t)native_legacy_formats[9]);
+					}
+					if (&native_legacy_e1_stats) {
+						log_str(" e1=");
+						log_dec((int64_t)native_legacy_e1_stats[0]);
+						zorn_cdc_log_putc('/');
+						log_dec((int64_t)native_legacy_e1_stats[1]);
+					}
+					if (&native_vmm_hide_hits) {
+						log_str(" vh=");
+						log_dec((int64_t)native_vmm_hide_hits);
+					}
+					if (&zorn_bl27_stats && zorn_bl27_stats[0]) {
+						log_str(" bl=");
+						log_dec((int64_t)zorn_bl27_stats[1]);
+						zorn_cdc_log_putc('/');
+						log_dec((int64_t)zorn_bl27_stats[2]);
+						zorn_cdc_log_putc('/');
+						log_dec((int64_t)zorn_bl27_stats[3]);
+					}
+					if (&native_data_persist_state && &native_data_persist_header &&
+					    &native_data_write_back && &native_data_persist_present &&
+					    &native_data_persist_writes && &native_data_persist_errors) {
+						log_str(" dp=");
+						log_dec((int64_t)native_data_persist_state);
+						zorn_cdc_log_putc('/');
+						log_dec((int64_t)native_data_persist_header);
+						zorn_cdc_log_putc('/');
+						log_dec((int64_t)native_data_write_back);
+						zorn_cdc_log_putc('/');
+						log_dec((int64_t)native_data_persist_present);
+						zorn_cdc_log_putc('/');
+						log_dec((int64_t)native_data_persist_writes);
+						zorn_cdc_log_putc('/');
+						log_dec((int64_t)native_data_persist_errors);
+					}
+					if (&native_staged_apps_union_stage && &native_staged_apps_union_status) {
+						log_str(" sa=");
+						log_dec((int64_t)native_staged_apps_union_stage);
+						zorn_cdc_log_putc('/');
+						log_dec((int64_t)native_staged_apps_union_status);
+					}
+					if (&native_ls_store_status) {
+						log_str(" ls=");
+						log_dec((int64_t)native_ls_store_status);
+					}
+					if (&native_gpu_addon3_stage && &native_gpu_addon3_status) {
+						log_str(" wp=");
+						log_dec((int64_t)native_gpu_addon3_stage);
+						zorn_cdc_log_putc('/');
+						log_dec((int64_t)native_gpu_addon3_status);
+					}
+					if (&zorn_bt_stats && zorn_bt_stats[0]) {
+						log_str(" bt=");
+						for (unsigned i = 0; i < 8; ++i) {
+							if (i) zorn_cdc_log_putc('/');
+							log_dec(zorn_bt_stats[i]);
+						}
+					}
+					if (&zorn_wifi27_stats && zorn_wifi27_stats[0]) {
+						log_str(" wf=");
+						log_dec((int64_t)(int32_t)zorn_wifi27_stats[0]);
+						zorn_cdc_log_putc('/');
+						log_dec((int64_t)zorn_wifi27_stats[2]);
+						zorn_cdc_log_putc('/');
+						log_dec((int64_t)zorn_wifi27_stats[3]);
+						zorn_cdc_log_putc('/');
+						log_dec((int64_t)zorn_wifi27_stats[4]);
+						zorn_cdc_log_putc('/');
+						log_dec((int64_t)zorn_wifi27_stats[5]);
+					}
+					if (&native_wifi_xpc_stage && &native_wifi_xpc_status &&
+					    &native_wifi_bin_stage && &native_wifi_bin_status) {
+						log_str(" wx=");
+						log_dec((int64_t)native_wifi_xpc_stage);
+						zorn_cdc_log_putc('/');
+						log_dec((int64_t)native_wifi_xpc_status);
+						zorn_cdc_log_putc(':');
+						log_dec((int64_t)native_wifi_bin_stage);
+						zorn_cdc_log_putc('/');
+						log_dec((int64_t)native_wifi_bin_status);
+					}
+					if (&zorn_touch27_perf && zorn_touch27_perf[0]) {
+						uint32_t t_frames = zorn_touch27_perf[0];
+						uint32_t t_avg_us = t_frames ? (zorn_touch27_perf[1] / t_frames) : 0u;
+						uint32_t t_edge_inst = &zorn_touch27_edge_install ? zorn_touch27_edge_install[0] : 0u;
+						uint32_t t_edge_hits = &zorn_touch27_edge_stats ? zorn_touch27_edge_stats[2] : 0u;
+						log_str(" tp=");
+						log_dec((int64_t)zorn_touch27_perf[3]);
+						zorn_cdc_log_putc('/');
+						log_dec((int64_t)zorn_touch27_perf[4]);
+						zorn_cdc_log_putc('/');
+						log_dec((int64_t)t_avg_us);
+						zorn_cdc_log_putc('/');
+						log_dec((int64_t)zorn_touch27_perf[6]);
+						zorn_cdc_log_putc('/');
+						log_dec((int64_t)zorn_touch27_perf[7]);
+						zorn_cdc_log_putc('/');
+						log_dec((int64_t)t_edge_inst);
+						zorn_cdc_log_putc(':');
+						log_dec((int64_t)t_edge_hits);
+					}
+					if (&zorn_audio_stats && zorn_audio_stats[0] != 0) {
+						log_str(" au=");
+						log_dec((int64_t)zorn_audio_stats[0]);
+						zorn_cdc_log_putc('/');
+						log_dec((int64_t)zorn_audio_stats[1]);
+						zorn_cdc_log_putc(':');
+						log_dec((int64_t)(&native_adsp_stats ? native_adsp_stats[0] : 0));
+						zorn_cdc_log_putc(':');
+						log_dec((int64_t)zorn_audio_stats[3]);
+						zorn_cdc_log_putc(':');
+						log_dec((int64_t)(&zorn_audio_svc_stats ? zorn_audio_svc_stats[1] : 0));
+						zorn_cdc_log_putc('/');
+						log_dec((int64_t)(&zorn_audio_svc_stats ? zorn_audio_svc_stats[3] : 0));
+						zorn_cdc_log_putc('/');
+						log_dec((int64_t)(&zorn_audio_svc_stats ? zorn_audio_svc_stats[5] : 0));
+						zorn_cdc_log_putc(':');
+						log_dec((int64_t)(&zorn_audio_svc_stats ? zorn_audio_svc_stats[7] : 0));
+					}
 					if (wdt_hold_sec > 0u) {
 						if (hb_count * 5u <= wdt_hold_sec) {
 							uint64_t wrc = zorn_wdt_pet_smc();
 							log_str(" wdt=");
 							log_dec((int64_t)wrc);
 						} else if (hb_count * 5u == wdt_hold_sec + 5u) {
+							if (&zorn_audio_pa_mute_for_reboot) {
+								zorn_audio_pa_mute_for_reboot();
+							}
 							log_str(" wdt=stop");
 						}
 					}
@@ -1225,6 +1405,9 @@ zorn_cdc_panic_drain(void)
 {
 	disableConsoleOutput = 0;
 	__atomic_store_n(&zorn_in_panic, 1u, __ATOMIC_RELEASE);
+	if (&zorn_audio_pa_mute_for_reboot) {
+		zorn_audio_pa_mute_for_reboot();
+	}
 	if (__atomic_exchange_n(&zorn_panic_draining, 1u, __ATOMIC_ACQ_REL)) {
 		return;
 	}

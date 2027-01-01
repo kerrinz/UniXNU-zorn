@@ -376,10 +376,7 @@ static IOReturn padPublishA750Graphics(unsigned &stage, uint32_t &irq)
         !accelerator->setProperty("IOGLESBundleName", "AppleMetalGLRenderer") ||
         !accelerator->setProperty("IOMatchCategory", "IOAccelerator") ||
         !accelerator->setProperty("model", "Qualcomm Adreno 750") ||
-        !accelerator->setProperty("NativeSandboxGrantProcess",
-            "backboardd,SpringBoard,WindowServer,PosterBoard,chronod,Preferences,"
-            "MobileSafari,com.apple.WebKit,InputUI,kbd,CollectionsPoste,Photos,Camera,"
-            "Setup,iconservicesagen,Spotlight,MobileNotes,MobileSMS,Files,MobileCal,MobilePhone,adrenoprobed") ||
+        !accelerator->setProperty("NativeSandboxGrantProcess", "*") ||
         !accelerator->setProperty("gpu-core-count", 6u, 32u))
         return kIOReturnNoResources;
 

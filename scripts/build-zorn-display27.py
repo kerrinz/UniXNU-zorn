@@ -350,8 +350,10 @@ def compile_cpp(src, dst, extra=()):
 
 display_probe_src = DEVICE / 'native/display/ZornDisplayProbe27.cpp'
 keystore_probe_src = DEVICE / 'native/display/ZornKeyStoreProbe27.cpp'
+zorn_dpu_src = DEVICE / 'native/display/ZornDpu27.cpp'
 compile_cpp(display_probe_src, OUT / 'ZornDisplayProbe27.o')
 compile_cpp(keystore_probe_src, OUT / 'ZornKeyStoreProbe27.o', ('-I', str(ROOT / 'drivers/AppleKeyStoreState')))
+compile_cpp(zorn_dpu_src, OUT / 'ZornDpu27.o')
 
 archive = OUT / 'libNativeLegacyDisplay.late.a'
 archive.unlink(missing_ok=True)
@@ -361,6 +363,7 @@ run(['xcrun', 'ar', 'rcs', archive,
      OUT / 'original-addresses.o',
      OUT / 'ZornDisplayProbe27.o',
      OUT / 'ZornKeyStoreProbe27.o',
+     OUT / 'ZornDpu27.o',
      keyevents_late])
 
 sources = [
@@ -378,6 +381,7 @@ sources = [
     ABI_PATH,
     display_probe_src,
     keystore_probe_src,
+    zorn_dpu_src,
 ]
 
 

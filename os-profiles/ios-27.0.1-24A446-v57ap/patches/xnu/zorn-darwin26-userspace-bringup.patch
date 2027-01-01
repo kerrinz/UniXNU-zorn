@@ -60,13 +60,16 @@ index a4f494d..52c1448 100644
 diff --git a/bsd/kern/kern_exit.c b/bsd/kern/kern_exit.c
 --- a/bsd/kern/kern_exit.c
 +++ b/bsd/kern/kern_exit.c
-@@ -2164,6 +2164,26 @@
+@@ -2164,6 +2164,29 @@
  	}
  
  skipcheck:
 +	if (create_corpse == TRUE ||
 +	    strcmp(p->p_comm, "backboardd") == 0 ||
-+	    strcmp(p->p_comm, "SpringBoard") == 0) {
++	    strcmp(p->p_comm, "SpringBoard") == 0 ||
++	    strcmp(p->p_comm, "audiomxd") == 0 ||
++	    strcmp(p->p_comm, "CommCenter") == 0 ||
++	    strcmp(p->p_comm, "abm-helper") == 0) {
 +		char *zdesc = (p->p_exit_reason != OS_REASON_NULL) ?
 +		    exit_reason_get_string_desc(p->p_exit_reason) : NULL;
 +		arm_thread_state64_t zts;

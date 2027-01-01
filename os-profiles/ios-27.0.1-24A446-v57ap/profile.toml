@@ -68,7 +68,8 @@ amfi-only-platform-code = 1
 "product-name" = "iPhone 17"
 "product-description" = "iPhone 17"
 "artwork-device-idiom" = "phone"
-"artwork-display-gamut" = "P3"
+# 8-bit BGRA direct DPU scanout (dpu-scanout=2) requires sRGB; P3 triggers FP16 RGhA CPU conversion.
+"artwork-display-gamut" = "sRGB"
 
 [adt.buttons.strings]
 "button-names" = ["hold", "voldown", "volup"]
@@ -79,6 +80,7 @@ amfi-only-platform-code = 1
 [adt.product.u32]
 "artwork-device-subtype" = 2622
 "artwork-scale-factor" = 3
+"udid-version" = 2
 
 [adt.product.bytes]
 "product-id" = "17af4e7fd5db10aeff272d7e6f43e9e8cb96c1ad"

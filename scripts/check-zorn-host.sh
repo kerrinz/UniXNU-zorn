@@ -12,10 +12,18 @@ trap 'rm -rf "$TMP"' EXIT
 
 echo "== python syntax checks =="
 python3 -m py_compile \
+  "$REPO/scripts/build-zorn-bt27.py" \
+  "$REPO/scripts/build-zorn-wifi27.py" \
+  "$REPO/scripts/zorn_xnu_compile.py" \
+  "$REPO/scripts/stage-zorn-wifi27-addon.py" \
+  "$REPO/scripts/package-zorn-ios27-boot.py" \
+  "$REPO/tests/zorn-bt27.py" \
   "$REPO/scripts/prepare-zorn-baseband.py" \
   "$REPO/scripts/build-zorn-audio.py" \
   "$REPO/scripts/build-zorn-native-metal-r3.py" \
   "$REPO/native/audio/build-zorn-audio-hal.py"
+
+python3 -B "$TESTS/zorn-bt27.py"
 
 if [ -d "$UNIXNU/drivers/RamBlock" ]; then
   echo "== persistent Data geometry check =="

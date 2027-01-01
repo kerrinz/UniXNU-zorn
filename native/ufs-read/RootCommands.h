@@ -38,7 +38,11 @@ static IOReturn hostSubmit (uint32_t direction, uint32_t dataBytes, uint32_t tim
   *ocs = 15;
   if (!houjiUfsReadCommandAllowed(gHost.virt+kUcdOffset,32,direction,dataBytes) &&
       !houjiUfsLogCommandAllowed(gHost.virt+kUcdOffset,32,direction,dataBytes,gLogEnabled,gLogArmed) &&
-      !zornDataCommandAllowed(gHost.virt+kUcdOffset,32,direction,dataBytes,gZornDataMode,gZornDataOpened))
+      !zornDataCommandAllowed(gHost.virt+kUcdOffset,32,direction,dataBytes,gZornDataMode,gZornDataOpened)
+#ifdef ZORN_UFS_MODEM_READ
+      && !modemReadCommandAllowed(gHost.virt+kUcdOffset, direction, dataBytes)
+#endif
+     )
     return kIOReturnNotPermitted;
   if (!timeoutUs || dataBytes > kDataMax || (dataBytes & 3) ||
       (dataBytes ? (direction != 1 && direction != 2) : direction != 0)) return kIOReturnBadArgument;

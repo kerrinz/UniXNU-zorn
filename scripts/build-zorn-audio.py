@@ -59,7 +59,7 @@ def modem_poll(source: Path, audio_dir: Path, out: Path) -> Path:
     # Bundled in drivers/ZornAudio/QcomGlink.c (BSD-2-Clause-Patent,
     # originally adapted from lonzzi/UniXNU-houji 98bc0960).
     raw = source.read_bytes()
-    if hashlib.sha256(raw).hexdigest() != '3d7e18c2cae2c6136b1b7bf43f8d69e49c99ed8e60d3ee7cd98c37891df9b1ba':
+    if hashlib.sha256(raw).hexdigest() != '795f770c8945df7d4a3306e8bc487b61efb1ed8360fcfde859896235e58408f4':
         raise ValueError('Unexpected MPSS GLINK source')
     if (audio_dir / 'QcomGlink.h').read_bytes() != (source.with_suffix('.h')).read_bytes():
         raise ValueError('MPSS GLINK ABI mismatch')

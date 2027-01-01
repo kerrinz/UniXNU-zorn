@@ -157,17 +157,9 @@ extern "C" void native_source_storage_start(void)
     }
 }
 
-// Safe weak defaults for optional NativeRamBlock persistence / loader-free hooks
+// Safe weak default for optional loader-free hook
 // (static kernel links cannot leave weak_import symbols unresolved).
-struct NativeUfsStoreRun { uint64_t rel; uint32_t blocks; void *dst; };
+// Persistent Data store hooks (native_ufs_store_*) are provided by ZornUfs27.cpp.
 extern "C" {
 __attribute__((weak, visibility("hidden"))) bool ml_static_mfree_prepare(vm_offset_t, vm_size_t) { return false; }
-__attribute__((weak, visibility("hidden"))) unsigned native_ufs_store_mode(void) { return 0; }
-__attribute__((weak, visibility("hidden"))) int native_ufs_store_open(uint64_t, uint64_t *, const char **) { return 0; }
-__attribute__((weak, visibility("hidden"))) int native_ufs_store_read(uint64_t, uint32_t, void *) { return 0; }
-__attribute__((weak, visibility("hidden"))) int native_ufs_store_readv(const NativeUfsStoreRun *, uint32_t) { return 0; }
-__attribute__((weak, visibility("hidden"))) int native_ufs_store_write(uint64_t, uint32_t, const void *) { return 0; }
-__attribute__((weak, visibility("hidden"))) int native_ufs_store_write_cached(uint64_t, uint32_t, const void *) { return 0; }
-__attribute__((weak, visibility("hidden"))) int native_ufs_store_sync(void) { return 0; }
-__attribute__((weak, visibility("hidden"))) unsigned native_ufs_store_gpt_check(void) { return 0; }
 }

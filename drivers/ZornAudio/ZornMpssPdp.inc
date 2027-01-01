@@ -16,7 +16,11 @@
 #include <IOKit/IOService.h>
 #include <IOKit/IOPlatformExpert.h>
 #include <libkern/c++/OSNumber.h>
+#if UNIXNU_IOS26
 extern void MiniIONetworkStackStart();
+#else
+extern "C" void fuxi_network_stack_probe(void);
+#endif
 // Base metaclass supplied by the same MiniIONetworkStack / RedwoodWLAN
 // build used by ZornWifiNet26. No Wi-Fi controller or Apple80211 role.
 class IONetworkInterface : public IOService {
