@@ -212,7 +212,11 @@ remove = [
 page_size = 16384
 
 [os_overrides."ios-27.0.1-24A446-v57ap".components]
-include = ["ArmDTPlatform", "ArmCpu", "RamBlock", "VerifiedRoot", "GopFramebuffer", "AppleKeyStoreState", "XnuPrelink", "DarwinBoot", "QcaBluetooth"]
+include = ["ArmDTPlatform", "ArmCpu", "RamBlock", "VerifiedRoot", "GopFramebuffer", "AppleKeyStoreState", "XnuPrelink", "DarwinBoot", "QcaBluetooth", "QcomDwc3"]
+
+[os_overrides."ios-27.0.1-24A446-v57ap".feeds.QcomDwc3]
+repo = 'https://github.com/UniXNU/QcomDwc3.git'
+rev = '7a21e1b48442ff8db3d055eef04764955649837f'
 
 [os_overrides."ios-27.0.1-24A446-v57ap".kernel]
 defconfig = "zorn_ios27_defconfig"
@@ -234,12 +238,14 @@ archives = [
   "build-zorn-wifi27.py",
   "build-zorn-audio27.py",
   "build-zorn-bt27.py",
+  "build-zorn-usb27.py",
   "build-fileset-release-reference.py --tree . --lto",
 ]
 
 [os_overrides."ios-27.0.1-24A446-v57ap".kernel.embedded_components]
 RamBlock = "build-zorn-storage27.py"
 QcaBluetooth = "build-zorn-bt27.py"
+QcomDwc3 = "build-zorn-usb27.py"
 
 [os_overrides."ios-27.0.1-24A446-v57ap".kernel.prelink]
 regression_policy = "scripts/policies/ios-27.0.1-24A446-v57ap/zorn-prelink-regression.json"

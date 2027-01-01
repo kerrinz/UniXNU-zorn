@@ -6,6 +6,10 @@
 #include <stdint.h>
 #include "QcomQrtr.h"
 #include "HoujiAdsp.h"
+#ifdef ZORN_SENSORS27
+#include "ZornSensors.h"
+#include <libkern/libkern.h>
+#endif
 
 extern void zorn_mpss_log_line(const char *line) __attribute__((weak_import));
 extern int zorn_mpss_qrtr_bridge_server(uint32_t type, uint32_t service, uint32_t instance, uint32_t node, uint32_t port) __attribute__((weak_import));
@@ -357,6 +361,9 @@ static void locator(void *context, QcomQrtr *q, uint32_t port, uint32_t node, ui
 static void linkState(void *context, int up)
 {
     (void)context;
+#ifdef ZORN_SENSORS27
+    zorn_sns_reset(&gQrtr);
+#endif
     if (up) {
         native_qrtr_stats[10]++;
         /* a fresh link: forget the old one's hello and services, keep ours */
@@ -525,6 +532,18 @@ static void linkReceive(void *context, const uint8_t *data, uint32_t length)
             counters();
             return;
         }
+#ifdef ZORN_SENSORS27
+        if (type == QCOM_QRTR_BYE) zorn_sns_reset(&gQrtr);
+        if (zorn_sns_stats[0] && type == QCOM_QRTR_DATA && dst_port == kSnsPort && size <= length - QCOM_QRTR_HEADER) {
+            gQrtr.rx_packets++;
+            gQrtr.rx_data++;
+            zorn_sns_receive(src_node, src_port, data + QCOM_QRTR_HEADER, size);
+            // RESUME_TX identifies the local endpoint whose receive window reopened.
+            if (confirm) send_resume_tx(dst_node, dst_port);
+            counters();
+            return;
+        }
+#endif
         if (type == QCOM_QRTR_DATA && dst_port == kSysmonClientPort && size <= length - QCOM_QRTR_HEADER) {
             gQrtr.rx_packets++;
             gQrtr.rx_data++;
@@ -539,13 +558,20 @@ static void linkReceive(void *context, const uint8_t *data, uint32_t length)
         const uint32_t type = rd32_le(data + 4u);
         const uint32_t size = rd32_le(data + 20u);
         if ((type == QCOM_QRTR_NEW_SERVER || type == QCOM_QRTR_DEL_SERVER) &&
-            size >= 20u && size <= length - QCOM_QRTR_HEADER && rd32_le(data + 32u) == type &&
-            zorn_mpss_qrtr_bridge_server) {
+            size >= 20u && size <= length - QCOM_QRTR_HEADER && rd32_le(data + 32u) == type) {
             const uint32_t svc = rd32_le(data + 36u);
             const uint32_t inst = rd32_le(data + 40u);
             const uint32_t snode = rd32_le(data + 44u);
             const uint32_t sport = rd32_le(data + 48u);
+#ifdef ZORN_SENSORS27
             if ((svc || inst || snode || sport) && snode != kLocalNode) {
+                if (type == QCOM_QRTR_NEW_SERVER)
+                    printf("[ZORN27] adsp qrtr: %x:%x@%x:%x\n", svc, inst, snode, sport);
+                if (svc == kSnsService)
+                    zorn_sns_server(snode, sport, type == QCOM_QRTR_NEW_SERVER);
+            }
+#endif
+            if (zorn_mpss_qrtr_bridge_server && (svc || inst || snode || sport) && snode != kLocalNode) {
                 const int rc = zorn_mpss_qrtr_bridge_server(type, svc, inst, snode, sport);
                 if (rc == 0 && srvLogged < 16u) {
                     srvLogged++;
@@ -569,6 +595,11 @@ void houji_qrtr_start(void)
     static const HoujiAdspClient client = {linkState, linkReceive};
     qcom_qrtr_init(&gQrtr, kLocalNode, send, NULL);
     qcom_qrtr_add_service(&gQrtr, QCOM_SERVLOC_SERVICE, QCOM_SERVLOC_INSTANCE, kLocatorPort, locator, NULL);
-    gChannel = houji_adsp_channel("IPCRTR", 1024, 8, 0, &client, NULL);
+    unsigned intent = 1024;
+#ifdef ZORN_SENSORS27
+    zorn_sns_reset(&gQrtr);
+    if (zorn_sns_stats[0]) intent = 4096;
+#endif
+    gChannel = houji_adsp_channel("IPCRTR", intent, 8, 0, &client, NULL);
     native_qrtr_stats[0] = gChannel ? 1 : -1;
 }

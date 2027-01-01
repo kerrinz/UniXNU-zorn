@@ -16,6 +16,7 @@
 #include <arm/caches_internal.h>
 #include <machine/machine_routines.h>
 #include <vm/pmap.h>
+#include "../usb27/ZornUsbMode27.h"
 
 #define HOUJI_HOST_TEST 1
 #include "houji_usb_protocol.h"
@@ -64,10 +65,12 @@ extern volatile uint32_t zorn_touch27_perf[8] __attribute__((weak_import));
 extern volatile uint32_t zorn_touch27_edge_install[3] __attribute__((weak_import));
 extern volatile uint32_t zorn_touch27_edge_stats[4] __attribute__((weak_import));
 extern volatile int32_t zorn_audio_stats[16] __attribute__((weak_import));
+extern volatile int32_t zorn_sns_stats[9] __attribute__((weak_import));
+extern volatile int32_t houji_battery_stats[16] __attribute__((weak_import));
 extern volatile int32_t zorn_audio_svc_stats[8] __attribute__((weak_import));
 extern volatile int32_t native_adsp_stats[16] __attribute__((weak_import));
 extern void zorn_audio_pa_mute_for_reboot(void) __attribute__((weak_import));
-extern boolean_t PE_parse_boot_argn(const char *arg_string, void *arg_ptr, int max_arg);
+extern volatile uint32_t native_usb_stats[54] __attribute__((weak_import));
 
 static uint64_t
 zorn_wdt_pet_smc(void)
@@ -825,6 +828,7 @@ transmit(void)
 static void
 zorn_cdc_service_once(void)
 {
+	if (zorn_usb_native()) return;
 	if (!u.hw_ready || u.failed) {
 		return;
 	}
@@ -877,6 +881,7 @@ zorn_cdc_early_init(void)
 	}
 	/* Publish cpu_ttep to PoC so PSCI secondary CPUs (MMU off) never read 0. */
 	__asm__ volatile("dc civac, %0\n\tdsb sy\n\tisb" :: "r"(&cpu_ttep) : "memory");
+	if (zorn_usb_native()) return;
 	mmio.regs = ml_io_map(0x0a600000ul, 0x10000ul);
 	vm_offset_t qs_base = ml_io_map(0x0a6f8000ul, 0x4000ul);
 	mmio.qs = qs_base ? (qs_base + 0x800u) : 0;
@@ -891,6 +896,7 @@ zorn_cdc_early_init(void)
 static int
 zorn_cdc_hw_init(void)
 {
+	if (zorn_usb_native()) return -18;
 	if (u.hw_ready) {
 		return 0;
 	}
@@ -1253,6 +1259,33 @@ zorn_cdc_thread(void *arg, wait_result_t res)
 						zorn_cdc_log_putc(':');
 						log_dec((int64_t)(&zorn_audio_svc_stats ? zorn_audio_svc_stats[7] : 0));
 					}
+					if (&zorn_sns_stats && zorn_sns_stats[0]) {
+						log_str(" sns=");
+						for (unsigned i = 0; i < 9; ++i) {
+							if (i) zorn_cdc_log_putc('/');
+							log_dec(zorn_sns_stats[i]);
+						}
+					}
+					if (&houji_battery_stats && houji_battery_stats[0] != 0) {
+						log_str(" bat=");
+						log_dec((int64_t)houji_battery_stats[0]); zorn_cdc_log_putc('/');
+						log_dec((int64_t)(houji_battery_stats[1] / 100)); zorn_cdc_log_putc('/');
+						log_dec((int64_t)houji_battery_stats[2]); zorn_cdc_log_putc('/');
+						log_dec((int64_t)houji_battery_stats[3]); zorn_cdc_log_putc('/');
+						log_dec((int64_t)houji_battery_stats[4]); zorn_cdc_log_putc('/');
+						log_dec((int64_t)houji_battery_stats[5]); zorn_cdc_log_putc('/');
+						log_dec((int64_t)houji_battery_stats[8]);
+					}
+					if (zorn_usb_native() && &native_usb_stats) {
+						/* Stage, core ID, bank/slot, IRQs, start, power and VBUS. */
+						log_str(" usb=");
+						log_dec((int32_t)native_usb_stats[0]);
+						static const unsigned fields[] = {1, 7, 11, 19, 20, 35};
+						for (unsigned i = 0; i < sizeof(fields)/sizeof(fields[0]); ++i) {
+							zorn_cdc_log_putc('/');
+							log_hex(native_usb_stats[fields[i]]);
+						}
+					}
 					if (wdt_hold_sec > 0u) {
 						if (hb_count * 5u <= wdt_hold_sec) {
 							uint64_t wrc = zorn_wdt_pet_smc();
@@ -1363,7 +1396,7 @@ zorn_cdc_start(void)
 	log_dec(u.failed ? 1 : 0);
 	zorn_cdc_log_putc('\n');
 
-	if (rc == 0) {
+	if (rc == 0 || zorn_usb_native()) {
 		thread_t th = THREAD_NULL;
 		if (kernel_thread_start(zorn_cdc_thread, NULL, &th) == KERN_SUCCESS && th != THREAD_NULL) {
 			thread_deallocate(th);
@@ -1379,7 +1412,7 @@ zorn_cdc_stage(const char *tag)
 	log_str(tag ? tag : "(null)");
 	zorn_cdc_log_putc('\n');
 
-	if (!u.hw_ready || !u.configured || !u.dtr || u.failed) {
+	if (zorn_usb_native() || !u.hw_ready || !u.configured || !u.dtr || u.failed) {
 		return;
 	}
 	if (!owner_enter()) {
@@ -1409,6 +1442,10 @@ zorn_cdc_panic_drain(void)
 		zorn_audio_pa_mute_for_reboot();
 	}
 	if (__atomic_exchange_n(&zorn_panic_draining, 1u, __ATOMIC_ACQ_REL)) {
+		return;
+	}
+	if (zorn_usb_native()) {
+		zorn_psci_reset();
 		return;
 	}
 	static const char hdr[] = "\n=== ZORN27 PANIC DRAIN ===\n";

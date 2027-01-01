@@ -229,6 +229,8 @@ def main() -> int:
     ap.add_argument("--dpu-scanout", type=int, default=2)
     ap.add_argument("--zorn-bl", type=int, default=1)
     ap.add_argument("--vsync", type=int, default=60)
+    ap.add_argument("--zorn-usb", type=int, choices=(1, 2), default=1,
+                    help="USB0 owner (1 CDC console, 2 native AppleUSBXDCI)")
     ap.add_argument("--wdt-hold", type=int, default=240,
                     help="Timed watchdog hold in seconds (0 disables it; >0 enables it)")
     ap.add_argument("--pre-dxe-watchdog", action=argparse.BooleanOptionalAction, default=None,
@@ -247,6 +249,10 @@ def main() -> int:
                     help="Enable WCN7850 Wi-Fi (0=off, 1=on)")
     ap.add_argument("--audio", type=int, default=1,
                     help="Enable pure-kernel NativeIOA2Audio (0=off, 1=on)")
+    ap.add_argument("--sensors", type=int, choices=(0, 1), default=1,
+                    help="Enable ADSP SEE sensor discovery and IMU streaming (default: 1)")
+    ap.add_argument("--battery", type=int, choices=(0, 1), default=1,
+                    help="Enable PMIC GLINK battery reporting (default: 1)")
     ap.add_argument("--baseband", type=int, default=0,
                     help="Enable K80 MPSS + QcomBaseband + CommCenter (0=off, 1=on)")
     ap.add_argument("--extra-boot-args", default="")
@@ -339,7 +345,7 @@ def main() -> int:
         "offline-legacy-transfer=1 offline-legacy-cpu-present=1 offline-legacy-phase=4 "
         f"offline-legacy-unit-scale=3 vsync={args.vsync} "
         f"dpu-scanout={args.dpu_scanout} zorn-bl={args.zorn_bl} backlight-control=1 "
-        f"zorn_wdt_hold={args.wdt_hold} gpu-power=9 gpu-metal=1 gpu-addon=1 gpu-dcvs=1 "
+        f"zorn_usb={args.zorn_usb} zorn_wdt_hold={args.wdt_hold} gpu-power=9 gpu-metal=1 gpu-addon=1 gpu-dcvs=1 "
         "smp=1 armcpu-self-ipi=1 cpus=8 pmgr=2 vm_compressor=2 "
         "sched_preemption_disable_debug_mode=0 interrupt-masked-debug-mode=0 "
         "offline-key-events=1 aks=1 aks-sls=3 offline-hid-input=1 zorn-buttons=1 zorn-touch=1 "
@@ -359,10 +365,13 @@ def main() -> int:
         boot_args = f"{boot_args} bt={args.bt}"
     if args.audio > 0:
         boot_args = f"{boot_args} audio={args.audio}"
+    boot_args = f"{boot_args} sensors={args.sensors}"
+    if args.battery == 1:
+        boot_args = f"{boot_args} battery=1"
     if args.baseband > 0:
         boot_args = f"{boot_args} zorn_mpss_boot=1 zmro=2 zm32=1 coachz-baseband=1"
         if args.wdt_hold > 0:
-            zmstop = max(30, args.wdt_hold - 60)
+            zmstop = max(30, args.wdt_hold - 15)
             boot_args = f"{boot_args} zmstop={zmstop}"
     vmm_hide = args.vmm_hide.strip()
     if (args.audio == 1 or args.baseband == 1) and not vmm_hide:
@@ -433,6 +442,14 @@ def main() -> int:
         elif node_name == b"product":
             if add_baseband and "baseband-chipset" not in pm:
                 props.append(("baseband-chipset", b"mav25\0"))
+            # SPU/CoreMotion discovery expects the two product sensor endpoints.
+            child_names = {dict(cp).get("name", b"").rstrip(b"\0") for cp, _ in children}
+            for sensor_name, usage in ((b"accel", 3), (b"gyro", 9)):
+                if sensor_name not in child_names:
+                    children.append(([('name', sensor_name + b"\0"),
+                                      ('device_type', sensor_name + b"\0"),
+                                      ('device-usage-page', struct.pack('<I', 0xff00)),
+                                      ('device-usage', struct.pack('<I', usage))], []))
         elif node_name == b"arm-io" and wifi_mac is not None:
             wlan_node = None
             for cprops, cchildren in children:
@@ -633,6 +650,7 @@ def main() -> int:
         "dpu_scanout": args.dpu_scanout,
         "zorn_bl": args.zorn_bl,
         "vsync": args.vsync,
+        "zorn_usb": args.zorn_usb,
         "wdt_hold": args.wdt_hold,
         "data_persist": args.data_persist,
         "owner_staged_apps": args.owner_staged_apps,
@@ -640,6 +658,8 @@ def main() -> int:
         "wifi": args.wifi,
         "bt": args.bt,
         "audio": args.audio,
+        "sensors": args.sensors,
+        "battery": args.battery,
         "baseband": args.baseband,
         "data_dbr": str(data_dbr),
         "gpu_addon": str(gpu_addon),

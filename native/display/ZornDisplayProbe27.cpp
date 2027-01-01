@@ -31,6 +31,7 @@ IOService *native_legacy_display_allocate(void);
 void zorn_keystore_state_probe27(void);
 void zorn_hid_probe27(void);
 extern "C" void zorn_wifi_probe27(void) __attribute__((weak_import));
+extern "C" void zorn_usb_probe27(void) __attribute__((weak_import));
 extern "C" void zorn_bt_probe27(void) __attribute__((weak_import));
 extern "C" void zorn_audio_probe27(void) __attribute__((weak_import));
 void zorn_dpu27_init(void);
@@ -596,6 +597,7 @@ void native_legacy_display_late_probe(void) {
         zorn_wifi_probe27();
     }
     if (&zorn_bt_probe27) zorn_bt_probe27();
+    if (&zorn_usb_probe27) zorn_usb_probe27();
     if (&zorn_audio_probe27) {
         zorn_audio_probe27();
     }

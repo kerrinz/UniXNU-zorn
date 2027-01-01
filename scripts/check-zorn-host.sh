@@ -95,4 +95,19 @@ else
   echo "== skipping ArmSmmu4K tests (missing $SMMU_DIR) =="
 fi
 
+echo "== iOS 27 SEE / QRTR =="
+cc -std=c11 -c "$AUDIO/QcomQrtr.c" -o "$TMP/sns-qrtr.o"
+sns_objects=()
+for src in SensorsCompass SensorsFixed SensorsOrient SensorsHid; do
+  cc -std=c11 -Wall -Wextra -Werror -c "$REPO/drivers/ZornSensors/$src.c" -o "$TMP/$src.o"
+  sns_objects+=("$TMP/$src.o")
+done
+c++ -std=c++17 -Wall -Wextra -Werror -DZORN_SNS_HOST -I"$AUDIO" -I"$REPO/drivers/ZornSensors" \
+  "$TESTS/zorn-sensors27.cpp" "$REPO/drivers/ZornSensors/ZornSensors.cpp" \
+  "${sns_objects[@]}" "$TMP/sns-qrtr.o" -o "$TMP/sns-test"
+"$TMP/sns-test"
+
+c++ -std=c++17 -I"$AUDIO" -I"$REPO/drivers/ZornSensors" "$TESTS/zorn-fastrpc27.cpp" -o "$TMP/rpc-test"
+"$TMP/rpc-test"
+
 echo "== all K80 host checks passed =="

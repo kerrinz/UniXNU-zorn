@@ -78,8 +78,7 @@ void houji_adsp_read_crash(void);
 
 // Strong defaults for optional/M15 symbols so static XNU prelink has zero chained fixup imports.
 extern "C" {
-volatile int32_t houji_battery_stats[16] = { 0 };
-void houji_battery_start(void) {}
+extern volatile int32_t houji_battery_stats[16];
 #ifndef ZORN_QCOM_BASEBAND
 void zorn_mpss_log_line(const char *line) {
     if (line && line[0]) {
@@ -434,6 +433,9 @@ uint32_t smmuIoRd(void *ctx, unsigned offset) {
 void smmuIoWr(void *ctx, unsigned offset, uint32_t value) {
     wr32(reinterpret_cast<uintptr_t>(ctx), offset, value);
 }
+
+extern "C" bool zorn_apps_config_begin(void);
+extern "C" void zorn_apps_config_end(void);
 
 bool setupAudioSmmuBypass(uint64_t dmaPa, uint32_t dmaBytes) {
     Region smmu{};
@@ -816,7 +818,10 @@ void runAudioServiceLoop(const Region &gcc, const Region &tlmm, const Region &se
     for (unsigned pin : kTdmPins) {
         wr32(tlmm.va, pin * 0x1000u, (1u << 2) | (3u << 6));
     }
-    if (!setupAudioSmmuBypass(kAudioDmaPhys, kBufBytes)) {
+    const bool leased = zorn_apps_config_begin();
+    const bool mapped = leased && setupAudioSmmuBypass(kAudioDmaPhys, kBufBytes);
+    if (leased) zorn_apps_config_end();
+    if (!mapped) {
         setStage(-9, -EACCES);
         return;
     }

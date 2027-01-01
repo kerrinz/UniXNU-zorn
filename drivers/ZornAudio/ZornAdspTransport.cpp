@@ -10,6 +10,9 @@
 #include <sys/errno.h>
 #include <pexpert/pexpert.h>
 #include "ZornMpssDsm.h"
+#ifdef ZORN_SENSORS27
+#include "ZornSensors.h"
+#endif
 extern "C" {
 #include "QcomGlink.h"
 #include "QcomQrtr.h"
@@ -297,7 +300,17 @@ bool mapWindow(Window &w, uint64_t base, uint64_t size, IOOptionBits cache = kIO
 void unmap(Window &w) {if (w.map) w.map->release(); w = {};}
 uint32_t rd(const Window &w, uint64_t at) {return *reinterpret_cast<volatile uint32_t *>(w.va + at);}
 void wr(const Window &w, uint64_t at, uint32_t value) {*reinterpret_cast<volatile uint32_t *>(w.va + at) = value; __asm__ volatile("dsb sy" ::: "memory");}
-void fail(int step, int error) {native_adsp_stats[1] = error; native_adsp_stats[0] = -step; IOLog("HOUJI ADSP failure: step=%d error=%d\n",step,error);}
+void readCrashReason();
+void fail(int step, int error) {
+    native_adsp_stats[1] = error;
+    native_adsp_stats[0] = -step;
+    IOLog("HOUJI ADSP failure: step=%d error=%d\n",step,error);
+    if (step == StChannel && error == -5) {
+        readCrashReason();
+        IOLog("HOUJI ADSP crash reason: %s\n",
+              native_adsp_text[0] ? native_adsp_text : "unavailable");
+    }
+}
 void stage(int value) {
     // serviceGlink revisits the current stage for every packet.
     if(native_adsp_stats[0]==value)return;
@@ -426,11 +439,24 @@ int allocItem(uint16_t id,uint32_t size) {
 }
 
 void readCrashReason() {
+    native_adsp_text[0] = 0;
     QcomSmemPartition global;
     uint32_t at = 0, size = 0;
-    if (qcom_smem_partition(&gSmem, QCOM_SMEM_HOST_GLOBAL, QCOM_SMEM_HOST_GLOBAL, &global) ||
-        qcom_smem_find(&gSmem, &global, kItemCrash, &at, &size) || !size)
+    if (qcom_smem_partition(&gSmem, QCOM_SMEM_HOST_GLOBAL, QCOM_SMEM_HOST_GLOBAL, &global))
         return;
+    // SM8650 firmware has used 605 and 601 for SMEM_SSR_REASON_ADSP. 423 is
+    // retained as the older ADSP item used by the original bring-up image.
+    const uint16_t ids[] = {605, 601, kItemCrash};
+    bool found = false;
+    for (unsigned i = 0; i < sizeof(ids) / sizeof(ids[0]); ++i) {
+        at = size = 0;
+        if (!qcom_smem_find(&gSmem, &global, ids[i], &at, &size) && size &&
+            (at & 3u) == 0 && at < kSmemSize && size <= kSmemSize - at) {
+            found = true;
+            break;
+        }
+    }
+    if (!found) return;
     char text[80];
     size_t n = 0;
     for (; n < sizeof text - 1 && n < size; ++n) {const char c = (char)(rd(gSmemW,(at+(uint32_t)n)&~3u) >> (8*((at+n)&3))); if (!c) break; text[n] = c >= 32 && c < 127 ? c : '.';}
@@ -1425,6 +1451,9 @@ bool startGlink() {
 }
 
 #include "ZornMpssBoot.inc"
+#ifdef ZORN_SENSORS27
+#include "ZornSensorDma.inc"
+#endif
 
 void adspWorker() {
     if(!mapWindow(gSmemW,kSmem,kSmemSize) || !mapWindow(gMutex,kMutex,0x1000) ||
@@ -1438,10 +1467,27 @@ void adspWorker() {
         bootModem == 1 && mpssOutsideKernelRam();
     if (boot) gMpssProbe = true;
     if (gMpssProbe) observeMpss();
+#ifdef ZORN_SENSORS27
+    unsigned enabled = 0;
+    const bool sensors = PE_parse_boot_argn("sensors", &enabled, sizeof(enabled)) && enabled == 1;
+    if (sensors) zorn_rpc_register();
+    uint64_t retry = 0;
+#endif
     stage(StMapped);survey();stage(StSurveyed);
     if(!(native_adsp_stats[4]&(1<<8)) || !start() || !startGlink())return;
     if (boot) bootMpss();
+#ifdef ZORN_SENSORS27
+    if (sensors) SensorDma::start();
+#endif
     for(;;) {
+#ifdef ZORN_SENSORS27
+        if (sensors && mach_absolute_time() >= retry) {
+            if (retry) zorn_sns_retry();
+            if (__atomic_exchange_n(&SensorDma::fault, 0u, __ATOMIC_ACQ_REL))
+                printf("[ZORN27] fastrpc: SMMU fault\n");
+            clock_interval_to_deadline(3000, kMillisecondScale, &retry);
+        }
+#endif
         if((gSlave&kFatal) || gGlink.broken) {
             for(unsigned i=0;i<gClientCount;i++)clientState(&gClients[i],gClients[i].glink,0);
             fail(StChannel,-5);return;

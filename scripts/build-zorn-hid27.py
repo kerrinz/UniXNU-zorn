@@ -187,6 +187,7 @@ hid_input_src = DEVICE / 'native/display/ZornHidInput27.cpp'
 hid_probe_src = DEVICE / 'native/display/ZornHidProbe27.cpp'
 hid_obj = OUT / 'ZornHidInput27.o'
 compile_cpp(hid_input_src, hid_obj, ('-I', str(include), '-idirafter', str(sdk_kernel)))
+compile_cpp(DEVICE / 'native/display/ZornSpuClient.cpp', OUT / 'ZornSpuClient.o')
 compile_cpp(hid_probe_src, OUT / 'ZornHidProbe27.o')
 # Hoist nested struct geni_dma for C++ namespace inclusion of GeniSpi.c.
 geni_inc = OUT / 'geni-inc'
@@ -278,6 +279,10 @@ for name, va in sorted(hid_bindings.items()):
 (OUT / 'hid-addresses.S').write_text(hid_addresses)
 
 ios_sdk = run(['xcrun', '--sdk', 'iphoneos', '--show-sdk-path'], text=True).strip()
+# iPadOS builds HID without the audio archive. Keep descriptor tables local.
+run(['xcrun', 'clang', '-target', TRIPLE, '-isysroot', ios_sdk, '-std=c11',
+     '-Os', '-Wall', '-Wextra', '-Werror', '-ffreestanding', '-mkernel', '-mgeneral-regs-only',
+     '-c', DEVICE / 'drivers/ZornSensors/SensorsHid.c', '-o', OUT / 'SensorsHid.o'])
 for stem in ('hid-bindings', 'hid-addresses'):
     run(['xcrun', 'clang', '-target', TRIPLE, '-isysroot', ios_sdk, '-c', OUT / f'{stem}.S', '-o', OUT / f'{stem}.o'])
 
@@ -286,7 +291,11 @@ hid_late = OUT / 'ZornHidInput27.late.o'
 run([llvm / 'llvm-objcopy', '--remove-section=__DATA,__mod_init_func',
      '--globalize-symbol=__GLOBAL__sub_I_ZornHidInput27.cpp', hid_obj, hid_late])
 
+spu_late = OUT / 'ZornSpuClient.late.o'
+run([llvm / 'llvm-objcopy', '--remove-section=__DATA,__mod_init_func',
+     '--globalize-symbol=__GLOBAL__sub_I_ZornSpuClient.cpp', OUT / 'ZornSpuClient.o', spu_late])
+
 archive = OUT / 'libZornHid27.a'
 archive.unlink(missing_ok=True)
-run(['xcrun', 'ar', 'rcs', archive, hid_late, OUT / 'hid-bindings.o', OUT / 'hid-addresses.o', OUT / 'ZornHidProbe27.o', OUT / 'ZornInputWorker27.o'])
+run(['xcrun', 'ar', 'rcs', archive, hid_late, spu_late, OUT / 'SensorsHid.o', OUT / 'hid-bindings.o', OUT / 'hid-addresses.o', OUT / 'ZornHidProbe27.o', OUT / 'ZornInputWorker27.o'])
 print(f'ZornHid27 ({OS_PROFILE or "ipados-27.0.1-24A446"}): audited {len(hid_slots)}-slot vtable ({len(hid_bindings)} bindings) -> {archive}')

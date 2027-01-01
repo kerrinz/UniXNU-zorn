@@ -32,6 +32,13 @@ static const uint8_t kZorn27ReportDescriptor[] = {
     0x75, 0x04, 0x95, 0x01, 0x81, 0x03, 0xc0,
 };
 
+#include <IOKit/IOCatalogue.h>
+#include <libkern/c++/OSUnserialize.h>
+#include <mach/mach_time.h>
+#include "../../drivers/ZornSensors/SensorsHid.h"
+
+extern "C" IOReturn zorn_spu_client_open(IOService *, task_t, void *, UInt32, OSDictionary *, IOUserClient **);
+
 struct ZornHid27ReportArg {
     const uint8_t *bytes;
     size_t length;
@@ -58,16 +65,45 @@ class ZornHidInput27 : public IOHIDDevice {
     }
 
 public:
+    int kind = -1;
+    uint8_t feature[9] = {2};
+
+    IOReturn newUserClient(task_t task, void *security, UInt32 type, OSDictionary *props, IOUserClient **handler) override {
+        if (kind == SNS_HID_ORIENT && type == SNS_HID_SPU_CLIENT)
+            return zorn_spu_client_open(this, task, security, type, props, handler);
+        return IOHIDDevice::newUserClient(task, security, type, props, handler);
+    }
+
+    IOReturn getReport(IOMemoryDescriptor *r, IOHIDReportType type, IOOptionBits options) override {
+        if (kind < 0) return IOHIDDevice::getReport(r, type, options);
+        return transfer(r, type, false);
+    }
+
+    IOReturn setReport(IOMemoryDescriptor *r, IOHIDReportType type, IOOptionBits options) override {
+        if (kind < 0) return IOHIDDevice::setReport(r, type, options);
+        return transfer(r, type, true);
+    }
+
+    IOReturn transfer(IOMemoryDescriptor *r, IOHIDReportType type, bool write) {
+        if (!r || type != kIOHIDReportTypeFeature) return kIOReturnUnsupported;
+        if (r->prepare() != kIOReturnSuccess) return kIOReturnError;
+        size_t n = r->getLength();
+        if (n > sizeof(feature)) n = sizeof(feature);
+        size_t done = write ? r->readBytes(0, feature, n) : r->writeBytes(0, feature, n);
+        r->complete();
+        return done == n ? kIOReturnSuccess : kIOReturnError;
+    }
     IOWorkLoop *getWorkLoop() const override { return loop; }
-    OSString *newTransportString() const override { return OSString::withCString("SPI"); }
-    OSString *newProductString() const override { return OSString::withCString("Redmi K80 HID Input"); }
+    OSString *newTransportString() const override { return OSString::withCString(kind >= 0 ? "ADSP" : "SPI"); }
+    OSString *newProductString() const override { return OSString::withCString(kind >= 0 ? sns_hid_kind((unsigned)kind)->product : "Redmi K80 HID Input"); }
 
     IOReturn newReportDescriptor(IOMemoryDescriptor **out) const override {
         if (!out) {
             return kIOReturnBadArgument;
         }
-        *out = IOBufferMemoryDescriptor::withBytes(
-            kZorn27ReportDescriptor, sizeof(kZorn27ReportDescriptor), kIODirectionNone);
+        uint32_t length = sizeof(kZorn27ReportDescriptor);
+        auto *bytes = kind >= 0 ? sns_hid_descriptor((unsigned)kind, &length) : kZorn27ReportDescriptor;
+        *out = IOBufferMemoryDescriptor::withBytes(bytes, length, kIODirectionNone);
         return *out ? kIOReturnSuccess : kIOReturnNoMemory;
     }
 
@@ -76,10 +112,27 @@ public:
         if (!loop) {
             return false;
         }
+        if (kind >= 0) {
+            if (!setProperty("Built-In", true)) return false;
+            if (kind == SNS_PROX) setProperty("Placement", 1u, 32);
+            if (sns_hid_kind((unsigned)kind)->page == 0xff0c)
+                setProperty("PrimaryVendorUsages", 0xff0c0000u | sns_hid_kind((unsigned)kind)->usage, 32);
+            if (kind == SNS_HID_ORIENT) {
+                auto *types = OSDictionary::withCapacity(1);
+                auto *path = OSString::withCString(SNS_HID_SPU_PLUGIN_PATH);
+                bool ok = types && path && types->setObject(SNS_HID_SPU_PLUGIN_TYPE, path)
+                          && setProperty("IOCFPlugInTypes", types);
+                OSSafeReleaseNULL(types);
+                OSSafeReleaseNULL(path);
+                if (!ok) return false;
+                setProperty("NativeSandboxGrantProcess", "backboardd,locationd");
+            }
+            return IOHIDDevice::start(provider);
+        }
         if (!setProperty("HIDDefaultBehavior", true) ||
             !setProperty("Built-In", true) ||
             !setProperty("DisplayIntegrated", true) ||
-            !setProperty("DigitizerCollectionDispatch", true)) {
+                         !setProperty("DigitizerCollectionDispatch", true)) {
             return false;
         }
         return IOHIDDevice::start(provider);
@@ -351,4 +404,82 @@ extern "C" int zorn_hid27_send_touch(const uint8_t *report, size_t length) {
     ZornHidInput27 *dev = __atomic_load_n(&gZornHid27Instance, __ATOMIC_ACQUIRE);
     if (!dev || !report || length != 62u) return kIOReturnBadArgument;
     return dev->submitReport(report, length);
+}
+
+// These devices remain attached for the lifetime of the kernel.
+static ZornHidInput27 *sensors[SNS_HID_KINDS];
+static unsigned lastOrientation;
+
+static uint64_t orientationMicros() {
+    uint64_t ns;
+    absolutetime_to_nanoseconds(mach_absolute_time(), &ns);
+    return ns / 1000;
+}
+
+static int sendOrientation(ZornHidInput27 *dev, uint8_t bits) {
+    uint8_t report[10] = {1, bits};
+    uint64_t us = orientationMicros();
+    memcpy(report + 2, &us, sizeof(us));
+    return dev->submitReport(report, sizeof(report));
+}
+
+extern "C" bool zorn_hid27_start_motion(IOService *resource) {
+    char *xml = (char *)IOMallocData(16384);
+    if (!xml) return false;
+    OSObject *object = sns_hid_personalities(SNS_MASK, xml, 16384) ? OSUnserializeXML(xml) : nullptr;
+    auto *array = OSDynamicCast(OSArray, object);
+    bool added = array && gIOCatalogue->addDrivers(array, true);
+    OSSafeReleaseNULL(object);
+    IOFreeData(xml, 16384);
+    if (!added) return false;
+    unsigned mask = 0;
+    for (unsigned i = 0; i < SNS_HID_KINDS; ++i) {
+        if (!(SNS_MASK & (1u << i))) continue;
+        auto *dev = new ZornHidInput27;
+        if (!dev) continue;
+        dev->kind = (int)i;
+        if (dev->init() && dev->attach(resource)) {
+            if (dev->start(resource)) {
+                dev->registerService();
+                __atomic_store_n(&sensors[i], dev, __ATOMIC_RELEASE);
+                mask |= 1u << i;
+                continue;
+            }
+            dev->detach(resource);
+        }
+        dev->release();
+    }
+    printf("[ZORN27] sns: HID mask=%x\n", mask);
+    return (mask & 3) == 3;
+}
+
+extern "C" int zorn_hid27_report(unsigned kind, const uint8_t *bytes, unsigned length) {
+    if (kind >= SNS_HID_KINDS) return kIOReturnBadArgument;
+    auto *dev = __atomic_load_n(&sensors[kind], __ATOMIC_ACQUIRE);
+    if (!dev) return kIOReturnNotReady;
+    if (kind != SNS_HID_ORIENT) return dev->submitReport(bytes, length);
+    if (!bytes || length != 2 || !bytes[1]) return kIOReturnBadArgument;
+    int rc = sendOrientation(dev, bytes[1]);
+    if (!rc) __atomic_store_n(&lastOrientation, (unsigned)__builtin_ctz(bytes[1]), __ATOMIC_RELEASE);
+    return rc;
+}
+
+extern "C" void zorn_hid27_reset_orientation(void) {
+    __atomic_store_n(&lastOrientation, 0, __ATOMIC_RELEASE);
+}
+
+extern "C" int zorn_orientation_last(uint8_t reply[9]) {
+    reply[0] = (uint8_t)__atomic_load_n(&lastOrientation, __ATOMIC_ACQUIRE);
+    if (!reply[0]) return 0;
+    uint64_t us = orientationMicros();
+    memcpy(reply + 1, &us, sizeof(us));
+    return 1;
+}
+
+extern "C" void zorn_orientation_replay(void) {
+    auto *dev = __atomic_load_n(&sensors[SNS_HID_ORIENT], __ATOMIC_ACQUIRE);
+    if (!dev || !__atomic_load_n(&lastOrientation, __ATOMIC_ACQUIRE)) return;
+    sendOrientation(dev, 0); // Force a new rising edge for IOHIDEventDriver.
+    unsigned state = __atomic_load_n(&lastOrientation, __ATOMIC_ACQUIRE);
+    if (state) sendOrientation(dev, (uint8_t)(1u << state));
 }

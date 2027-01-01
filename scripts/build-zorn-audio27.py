@@ -28,6 +28,7 @@ IOA2 = UPSTREAM / "drivers/NativeIOA2Audio"
 AUDIO27 = DEVICE / "native/audio27"
 ZORNAUDIO = DEVICE / "drivers/ZornAudio"
 BATTERY_HELPERS = DEVICE / "patches/ios26-from-scratch/k80-xnu-overlay/iokit/Kernel/houji-ufs-root/battery"
+ZORN_BATTERY = ZORNAUDIO / "battery"
 OUT = ROOT / "build/zorn-audio27"
 OUT.mkdir(parents=True, exist_ok=True)
 
@@ -89,7 +90,7 @@ def compile_from_record(recipe: dict, src: Path, dst: Path, extra=(), *, emit_as
         "-Wno-unused-parameter", "-Wno-unused-function",
         "-Wno-c99-designator", "-Wno-reorder-init-list",
         "-Wno-deprecated-enum-enum-conversion", "-Wno-unnecessary-virtual-specifier",
-        "-Wno-error",
+        "-Werror" if src.parent.name == "ZornSensors" else "-Wno-error",
         "-I", str(ROOT / ".cache/xnu-work/osfmk"),
         "-I", str(ROOT / ".cache/xnu-work/bsd"),
         *extra,
@@ -106,6 +107,84 @@ def find_kernelcache() -> Path:
         if p.is_file():
             return p.resolve()
     raise SystemExit("Missing decompressed 24A446 kernelcache for NativeIOA2Audio PAC verification")
+
+
+def sensor_registry():
+    """Build private lookup tables outside the device checkout."""
+    persist = os.environ.get("ZORN_SENSOR_PERSIST_DIR")
+    root = (Path(persist).expanduser() if persist else
+            DEVICE.parent / "out/zorn-official-ios27/firmware/sensors/persist") / "registry"
+    target = OUT / "ZornSensorRegistry.h"
+    if target.resolve().is_relative_to(DEVICE) or target.is_symlink():
+        raise SystemExit("Sensor registry requires an external build directory")
+    blob = bytearray()
+    version = root / "sns_reg_version"
+    if version.is_symlink() or not version.is_file() or version.stat().st_size > 64:
+        raise SystemExit("Missing or invalid sensor registry version")
+    value = version.read_text(encoding="ascii").strip()
+    if not value.startswith("version=") or not value[8:].isdigit():
+        raise SystemExit("Invalid sensor registry version")
+    lines = [f'#define ZORN_REG_VERSION "{value}"',
+             "struct SensorEntry { const char *name; uint32_t offset, size; int64_t mtime; };"]
+    names = set()
+    metadata = {}
+    for group, folder in (("Reg", root / "registry"), ("Extra", root)):
+        if folder.is_symlink() or not folder.resolve().is_relative_to(root.resolve()):
+            raise SystemExit("Invalid sensor registry directory")
+        entries = []
+        for path in sorted(folder.iterdir()):
+            if path.is_symlink():
+                raise SystemExit("Unexpected symlink in sensor registry")
+            if not path.is_file() or path.name.startswith("."):
+                continue
+            if not path.name.isascii() or len(path.name) > 254 or path.stat().st_size > 1048576:
+                raise SystemExit("Invalid sensor registry entry")
+            if group == "Extra" and path.name not in ("parsed_file_list.csv", "sns_reg_version"):
+                continue
+            data = path.read_bytes()
+            if group == "Reg":
+                names.add(path.name)
+            if path.name in ("parsed_file_list.csv", "sns_reg_config"):
+                metadata[path.name] = data
+            entries.append(f"{{{json.dumps(path.name)}, {len(blob)}, {len(data)}, {int(path.stat().st_mtime)}}},")
+            blob.extend(data)
+        if not entries or len(blob) > 4194304:
+            raise SystemExit("Empty or oversized sensor registry")
+        lines += [f"static const SensorEntry k{group}Entries[] = {{", *entries, "};",
+                  f"constexpr uint32_t k{group}Count = {len(entries)};"]
+    # The CSV indexes parsed groups. Source JSON mtimes live in the parsed
+    # sns_reg_config group and are independent of the host extraction time.
+    listed = metadata.get("parsed_file_list.csv", b"").decode("ascii").splitlines()
+    if not listed or not names.issuperset(listed):
+        raise SystemExit("Incomplete sensor registry for parsed_file_list.csv")
+    cfg = json.loads(metadata.get("sns_reg_config", b"{}")).get("sns_reg_config", {})
+    sources = {}
+    for name, item in cfg.items():
+        if not name.endswith(".json"):
+            continue
+        if (not name.isascii() or not name.isprintable() or "/" in name or len(name) > 254
+                or not isinstance(item, dict) or not str(item.get("data")).isdigit()):
+            raise SystemExit("Invalid sensor JSON metadata")
+        sources[name] = int(item["data"])
+    if not sources or max(sources.values()) >= 1 << 63:
+        raise SystemExit("Missing or invalid sensor JSON timestamps")
+    # Preserve firmware order in the manifest, sort only the binary search table.
+    manifest = ("\n".join(sources) + "\n").encode("ascii")
+    stub = len(blob)
+    blob.extend(b"{}\n")
+    config = {name: (stub, 3, stamp) for name, stamp in sources.items()}
+    config["json.lst"] = (len(blob), len(manifest), max(sources.values()))
+    blob.extend(manifest)
+    if len(blob) > 4194304:
+        raise SystemExit("Oversized sensor registry")
+    lines.append("static const SensorEntry kConfigEntries[] = {")
+    for name, (offset, size, stamp) in sorted(config.items()):
+        lines.append(f"{{{json.dumps(name)}, {offset}, {size}, {stamp}}},")
+    lines += ["};", f"constexpr uint32_t kConfigCount = {len(config)};"]
+    lines.append("static const uint8_t kRegBlob[] = {")
+    for i in range(0, len(blob), 32):
+        lines.append(",".join(map(str, blob[i:i+32])) + ",")
+    target.write_text("\n".join([*lines, "};", ""]))
 
 
 def main():
@@ -173,6 +252,9 @@ def main():
 
     common_inc = (
         "-I", str(ZORNAUDIO),
+        "-I", str(ZORN_BATTERY),
+        "-I", str(DEVICE / "drivers/ZornSensors"),
+        "-I", str(BATTERY_HELPERS),
         "-I", str(ioa2_inc),
         "-I", str(AUDIO27),
         "-I", str(smmu_kit),
@@ -180,6 +262,9 @@ def main():
         "-DUNIXNU_IOS26=0",
     )
     c_sources = [
+        *(DEVICE / "drivers/ZornSensors" / name for name in
+          ("SensorsFixed.c", "SensorsOrient.c", "SensorsCompass.c")),
+        ZORN_BATTERY / "HoujiBattmgr.c",
         BATTERY_HELPERS / "FatVolume.c",
         BATTERY_HELPERS / "QcomMdt.c",
         BATTERY_HELPERS / "QcomQmp.c",
@@ -197,16 +282,22 @@ def main():
     for src in c_sources:
         obj = OUT / f"za27_{src.stem}.o"
         extra = ("-std=gnu11", *common_inc)
+        if src.name == "ZornAdspQrtr.c":
+            extra = (*extra, "-DZORN_SENSORS27=1")
         if src.parent == smmu_kit:
             extra = (*extra, *ipa_flags)
         compile_from_record(c_recipe, src, obj, extra=extra)
         objs.append(obj)
 
     # 3. K80 ADSP/Firmware/MPSS/Audio27 C++ sources
+    sensor_registry()
     cxx_sources = [
+        DEVICE / "drivers/ZornSensors/ZornSensorFastRpc.cpp",
         ZORNAUDIO / "ZornModemFirmware.cpp",
         ZORNAUDIO / "ZornAdsp.cpp",
         ZORNAUDIO / "ZornAdspTransport.cpp",
+        ZORNAUDIO / "battery/HoujiBattery.cpp",
+        DEVICE / "drivers/ZornSensors/ZornSensors.cpp",
         AUDIO27 / "ZornAudioProbe27.cpp",
     ]
     for src in cxx_sources:
@@ -215,12 +306,15 @@ def main():
         if src.name == "ZornAdspTransport.cpp":
             extra = (
                 *extra,
+                "-DZORN_SENSORS27=1",
                 "-DZORN_MPSS_LOWDMA=1",
                 "-DZORN_MPSS_PASSIVE_OPEN=1",
                 "-DZORN_MPSS_IPA_TABLES=1",
                 "-DZORN_QCOM_BASEBAND=1",
                 *ipa_flags,
             )
+        elif src.name == "ZornSensorFastRpc.cpp":
+            extra = (*extra, "-I", str(OUT))
         elif src.name == "ZornAudioProbe27.cpp":
             extra = (*extra, "-DZORN_QCOM_BASEBAND=1")
         compile_from_record(cxx_recipe, src, obj, extra=extra)

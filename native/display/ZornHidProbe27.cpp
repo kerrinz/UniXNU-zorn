@@ -2,6 +2,8 @@
 // Redmi K80 (zorn) iOS/iPadOS 27 (24A446) IOHIDDevice late registration probe.
 #include <IOKit/IOLib.h>
 #include <IOKit/IOService.h>
+#include <IOKit/IODeviceTreeSupport.h>
+#include <IOKit/IOPlatformExpert.h>
 #include <kern/thread.h>
 #include <libkern/c++/OSIterator.h>
 #include <libkern/c++/OSKext.h>
@@ -16,7 +18,9 @@ extern "C" {
 extern kmod_info_t g_kernel_kmod_info;
 kern_return_t OSKextLoadKextWithIdentifier(const char *identifier);
 void zorn_hid_input27_static_init(void) __asm__("__GLOBAL__sub_I_ZornHidInput27.cpp");
+void zorn_spu_static_init(void) __asm__("__GLOBAL__sub_I_ZornSpuClient.cpp");
 IOService *zorn_hid_input27_allocate(void);
+bool zorn_hid27_start_motion(IOService *resource);
 void zorn_hid27_install_edge(IORegistryEntry *driver);
 extern volatile uint32_t zorn_touch27_edge_install[3];
 void zorn_input_worker27_start(void);
@@ -29,6 +33,27 @@ volatile uint32_t zorn_hid27_device_size;
 volatile int zorn_hid27_meta_status = -1;
 volatile uint32_t zorn_hid27_started;
 volatile uint64_t zorn_hid27_device;
+
+
+static void publishSensorProductNodes() {
+    IORegistryEntry *product = IORegistryEntry::fromPath("/product", gIODTPlane);
+    if (!product) return;
+    const char *names[] = {"accel", "gyro"};
+    const uint32_t usages[] = {3, 9};
+    for (unsigned i = 0; i < 2; ++i) {
+        if (product->childFromPath(names[i], gIODTPlane)) continue;
+        IORegistryEntry *node = OSTypeAlloc(IORegistryEntry);
+        if (!node || !node->init()) { OSSafeReleaseNULL(node); continue; }
+        node->setName(names[i], gIODTPlane);
+        node->setProperty("device_type", names[i]);
+        node->setProperty("device-usage-page", 0xff00u, 32);
+        node->setProperty("device-usage", usages[i], 32);
+        node->setProperty("transport", "ADSP");
+        node->attachToParent(product, gIODTPlane);
+        node->release();
+    }
+    product->release();
+}
 
 static IORegistryEntry *findEventDriver(IORegistryEntry *parent, unsigned depth) {
     if (!parent || !depth) return nullptr;
@@ -146,8 +171,13 @@ void zorn_hid_probe27(void) {
             void *handle = OSMetaClass::preModLoad(g_kernel_kmod_info.name);
             if (handle) {
                 zorn_hid_input27_static_init();
+                zorn_spu_static_init();
                 zorn_hid27_meta_status = OSMetaClass::postModLoad(handle);
                 if (zorn_hid27_meta_status == 0) {
+                    unsigned sensors = 0;
+                    if (PE_parse_boot_argn("sensors", &sensors, sizeof(sensors)) && sensors == 1) {
+                        if (zorn_hid27_start_motion(resource)) publishSensorProductNodes();
+                    }
                     IOService *device = zorn_hid_input27_allocate();
                     bool attached = false;
                     bool started = false;
